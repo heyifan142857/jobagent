@@ -71,7 +71,7 @@ def _build_match_request(resolved_args: dict[str, Any]) -> MatchRequest:
 
 
 def iter_match_tool_events(resolved_args: dict[str, Any]) -> Iterator[tuple[str, Any]]:
-    """Stream match workflow events for AgentCore (trace before result)."""
+    """Stream match workflow events for chat (trace before result)."""
     request = _build_match_request(resolved_args)
     yield from iter_match_events(request)
 

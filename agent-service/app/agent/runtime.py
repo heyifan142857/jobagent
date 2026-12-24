@@ -17,7 +17,7 @@ class BaseAgentRuntime:
 
     This class owns tool scoping, tool execution, confirmation handling, and
     generic result presentation. Domain-specific planning and response logic
-    stays in concrete agents such as AgentCore or InterviewAgent.
+    stays in concrete agents such as InterviewAgent.
     """
 
     def __init__(

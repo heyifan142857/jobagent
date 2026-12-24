@@ -1,6 +1,5 @@
 """Workflow Executor — deterministic workflow tool invocation.
 
-Unlike AgentCore which uses LLM decide() to choose tools, the
 WorkflowExecutor receives an explicit tool_name and builds arguments
 from the context's working memory (populated by Memory/Research agents).
 

@@ -1,4 +1,4 @@
-"""Audit logging for tools invoked from LangGraph / workflow code (not AgentCore._execute_tool)."""
+"""Audit logging for tools invoked from LangGraph / workflow code."""
 
 from __future__ import annotations
 

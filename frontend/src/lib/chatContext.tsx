@@ -13,7 +13,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 
 import { clearSessionFiles } from './fileSession';
-import type { ChatAction, ChatResponse, TraceStep } from './types';
+import type { ChatAction, ChatResponse, ResumeUploadResponse, TraceStep } from './types';
 import { clearAllWorkflowSessionStorage } from './syncWorkflowStoresFromChatResume';
 
 export type MessageMeta = {
@@ -318,4 +318,28 @@ export function useWorkflowResumeSyncTick(): number {
 export function useChatSessionId(): number | null {
   const store = useChatStoreApi();
   return useStore(store, (s) => s.sessionId);
+}
+
+export function useChatResumeSync(): {
+  getChatSessionId: () => number | null;
+  syncUploadedResume: (result: ResumeUploadResponse, fileName: string) => void;
+} {
+  const store = useChatStoreApi();
+  return useMemo(
+    () => ({
+      getChatSessionId: () => store.getState().sessionId,
+      syncUploadedResume: (result, fileName) => {
+        store.setState((s) => ({
+          sessionId: result.sessionId ?? s.sessionId,
+          resumeText: result.extractedText,
+          profile: {
+            ...s.profile,
+            uploadFileName: fileName,
+            resumeUploaded: true,
+          },
+        }));
+      },
+    }),
+    [store],
+  );
 }

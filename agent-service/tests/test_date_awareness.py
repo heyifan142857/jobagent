@@ -12,10 +12,7 @@ sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 from app import llm as llm_module
 from app.agent.prompts import (
-    DECISION_PROMPT,
-    PLAN_PROMPT,
     RESPONSE_PROMPT,
-    SYSTEM_PROMPT,
     get_current_date_string,
 )
 from app.agent.intent_gate import (
@@ -89,35 +86,13 @@ SAMPLE_DATE = "2026年6月5日（星期五，北京时间）"
 
 
 class TestPromptDateInjection:
-    def test_system_prompt_accepts_current_date(self):
-        rendered = SYSTEM_PROMPT.format(
-            tool_descriptions="test tools",
-            context_summary="test context",
-            current_date=SAMPLE_DATE,
-        )
-        assert SAMPLE_DATE in rendered
+    def test_current_planners_include_date(self, monkeypatch):
+        from app.agent import intent_planner, research_planner
 
-    def test_plan_prompt_accepts_current_date(self):
-        rendered = PLAN_PROMPT.format(
-            history="test history",
-            message="test message",
-            context_summary="test context",
-            tool_descriptions="test tools",
-            current_date=SAMPLE_DATE,
-        )
-        assert SAMPLE_DATE in rendered
-
-    def test_decision_prompt_accepts_current_date(self):
-        rendered = DECISION_PROMPT.format(
-            history="test history",
-            message="test message",
-            context_summary="test context",
-            current_plan="test_plan",
-            current_step="test_step",
-            tool_descriptions="test tools",
-            current_date=SAMPLE_DATE,
-        )
-        assert SAMPLE_DATE in rendered
+        for module in (intent_planner, research_planner):
+            monkeypatch.setattr(module, "get_current_date_string", lambda: SAMPLE_DATE)
+        assert SAMPLE_DATE in intent_planner._build_llm_prompt("今天", "", None)
+        assert SAMPLE_DATE in research_planner._build_llm_plan_prompt("今天", "", None)
 
     def test_response_prompt_accepts_current_date(self):
         rendered = RESPONSE_PROMPT.format(
@@ -130,33 +105,6 @@ class TestPromptDateInjection:
         )
         assert SAMPLE_DATE in rendered
 
-    def test_system_prompt_has_temporal_instructions(self):
-        rendered = SYSTEM_PROMPT.format(
-            tool_descriptions="test tools",
-            context_summary="test context",
-            current_date=SAMPLE_DATE,
-        )
-        assert "训练数据截止" in rendered
-        assert "当前日期" in rendered
-
-    def test_system_prompt_mentions_web_search_for_time_sensitive(self):
-        rendered = SYSTEM_PROMPT.format(
-            tool_descriptions="test tools",
-            context_summary="test context",
-            current_date=SAMPLE_DATE,
-        )
-        assert "web_search" in rendered
-
-    def test_plan_prompt_lists_get_current_date_tool(self):
-        rendered = PLAN_PROMPT.format(
-            history="test history",
-            message="test message",
-            context_summary="test context",
-            tool_descriptions="test tools",
-            current_date=SAMPLE_DATE,
-        )
-        assert "get_current_date" in rendered
-        assert "fetch_webpage" in rendered
 
 
 # ---------------------------------------------------------------------------

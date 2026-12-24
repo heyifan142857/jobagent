@@ -610,6 +610,7 @@ export type ChatSessionDetail = ChatSessionSummary & {
   } | null;
   resumeText?: string | null;
   activeResumeAssetId?: number | null;
+  resumeBindingMode?: 'auto' | 'manual' | 'none';
   artifacts?: Array<Record<string, unknown>>;
   activeArtifacts?: Record<string, string>;
   targetJobId?: string | null;

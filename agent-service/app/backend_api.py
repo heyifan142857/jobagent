@@ -2380,7 +2380,17 @@ def create_chat_session() -> dict[str, Any]:
         "weakPoints": user_profile.get("weakPoints") or user_profile.get("weaknesses") or [],
         "targetRoles": user_profile.get("careerGoals", {}).get("targetRoles") or [],
     }
-    session_id = store.create_conversation(context.to_dict())
+    from .domain.resume.binding import RESUME_BINDING_KEY
+    from .domain.resume.snapshot import ActiveResumeSnapshot, apply_active_resume_to_context
+
+    default_asset = store.get_default_or_latest_resume_asset(None)
+    if default_asset is not None:
+        snapshot = ActiveResumeSnapshot.from_asset_row(default_asset)
+        if snapshot is not None:
+            apply_active_resume_to_context(context, snapshot)
+    context.working_memory[RESUME_BINDING_KEY] = "auto"
+
+    session_id = store.create_conversation(context.to_dict(), candidate_id=None)
     context.session_id = session_id
     portrait = {**(context.portrait or {}), "sessionId": session_id}
     return {
@@ -2389,10 +2399,13 @@ def create_chat_session() -> dict[str, Any]:
         "title": "新会话",
         "summary": "",
         "messages": [],
+        "completedWorkflows": context.completed_workflows,
         "profile": user_profile,
         "userProfile": user_profile,
         "displayProfile": _display_profile_from_session(context.to_dict(), user_profile, portrait, session_id=session_id, candidate_id=None),
-        "resumeText": None,
+        "resumeText": context.resume_text,
+        "activeResumeAssetId": context.active_resume_asset_id,
+        "resumeBindingMode": "auto",
         "portrait": portrait,
         "archivedAt": None,
         "pinnedAt": None,
@@ -2403,6 +2416,12 @@ def create_chat_session() -> dict[str, Any]:
         "agentPreferences": _agent_preferences_from_context(context.to_dict()),
         "trace": [],
     }
+
+
+def _resume_binding_mode(context: dict[str, Any]) -> str:
+    from .domain.resume.binding import get_resume_binding_mode
+
+    return get_resume_binding_mode(context)
 
 
 def get_chat_session(session_id: int) -> dict[str, Any]:
@@ -2459,6 +2478,7 @@ def get_chat_session(session_id: int) -> dict[str, Any]:
         "displayProfile": display_profile,
         "resumeText": context.get("resume_text"),
         "activeResumeAssetId": context.get("active_resume_asset_id"),
+        "resumeBindingMode": _resume_binding_mode(context),
         "artifacts": context.get("artifacts") or [],
         "activeArtifacts": context.get("active_artifacts") or {},
         "targetJobId": context.get("target_job_id"),
@@ -2564,6 +2584,20 @@ def delete_chat_session(session_id: int) -> dict[str, Any]:
     if not deleted:
         raise HTTPException(status_code=404, detail="Chat session not found")
     return {"deleted": True, "sessionId": session_id}
+
+
+def bind_chat_session_resume(session_id: int, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    from .services.resume_binding_service import update_session_resume_binding
+
+    try:
+        update_session_resume_binding(get_backend_store(), session_id, payload)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Chat session not found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return get_chat_session(session_id)
 
 
 def abandon_chat_interview_session(session_id: int) -> dict[str, Any]:

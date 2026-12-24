@@ -43,9 +43,13 @@ class ContextFactory:
             self._profiles.bind_user_id(context, user_id)
 
         context.portrait = snapshot.get("portrait")
+        from ..domain.resume.binding import RESUME_BINDING_KEY, get_resume_binding_mode
+
+        binding_mode = get_resume_binding_mode(context.to_dict())
         resume = ActiveResumeSnapshot.from_asset_row(snapshot.get("latestResumeAsset"))
         if resume:
             apply_active_resume_to_context(context, resume)
+        context.working_memory[RESUME_BINDING_KEY] = binding_mode
         context.profile_summary = build_profile_summary(context.user_profile, fallback="name=同学")
         return resume
 

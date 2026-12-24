@@ -924,4 +924,85 @@ describe('ResumePage', () => {
       expect(screen.getByRole('button', { name: /同意/ })).toBeInTheDocument();
     });
   });
+
+  it('uploads resume files into the active chat session and syncs chat resume state', async () => {
+    sessionStorage.setItem('jobagent_chat_state', JSON.stringify({ sessionId: 88 }));
+    const uploadedSessionIds: Array<string | null> = [];
+
+    fetchMock.mockImplementation((input, init) => {
+      const url = requestUrl(input);
+      if (url.includes('/api/jobs/search')) return jsonResponse(jobsPayload);
+      if (url.includes('/api/jobs/external-search')) return jsonResponse({ jobs: [] });
+      if (url.includes('/api/resumes/parse-upload')) {
+        const form = init?.body instanceof FormData ? init.body : null;
+        const sessionIdEntry = form?.get('sessionId');
+        uploadedSessionIds.push(typeof sessionIdEntry === 'string' ? sessionIdEntry : null);
+        return jsonResponse({
+          assetId: 33,
+          sessionId: 88,
+          extractedText: '同步到对话的简历正文 Python',
+          structuredResume: { headline: '', summary: '同步测试', skills: ['Python'], projects: [], education: [] },
+          trace: [],
+          warnings: [],
+        });
+      }
+      if (url.includes('/api/resumes/generate/stream')) {
+        return ndjsonResponse([
+          {
+            event: 'result',
+            result: {
+              candidateId: 1,
+              baseResumeAssetId: 11,
+              targetedResumeAssetId: 12,
+              status: 'needs_review',
+              reviewSessionId: 'review-sync',
+              structuredResume: { headline: '', summary: '', skills: ['Python'], education: [], projects: [] },
+              baseResume: { title: '基础版', markdown: '# 基础版' },
+              targetedResume: { title: '定制版', markdown: '# 定制版' },
+              reviewItems: [
+                {
+                  id: 'r1',
+                  section: 'project',
+                  originalSentence: '原文',
+                  suggestedSentence: '建议',
+                  reason: '原因',
+                  status: 'pending',
+                  evidence: [],
+                  riskLevel: 'low',
+                },
+              ],
+              suggestions: [],
+              modifications: [],
+              factChecks: [],
+              typoChecks: [],
+              needsUserInput: [],
+              atsKeywords: [],
+              qualityChecks: [],
+              scoreBreakdown: null,
+              trace: [],
+              warnings: [],
+            },
+          },
+        ]);
+      }
+      if (url.includes('/api/resumes')) return jsonResponse([]);
+      return jsonResponse({ message: 'unexpected request' }, 500);
+    });
+
+    renderWithRouter(<ResumePage />);
+    await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
+    await userEvent.upload(screen.getByLabelText('上传简历'), new File(['resume'], 'sync.txt', { type: 'text/plain' }));
+    await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
+
+    await waitFor(() => expect(uploadedSessionIds).toEqual(['88']));
+    await waitFor(() => {
+      const saved = JSON.parse(sessionStorage.getItem('jobagent_chat_state') || '{}') as {
+        resumeText?: string;
+        profile?: { resumeUploaded?: boolean; uploadFileName?: string };
+      };
+      expect(saved.resumeText).toBe('同步到对话的简历正文 Python');
+      expect(saved.profile?.resumeUploaded).toBe(true);
+      expect(saved.profile?.uploadFileName).toBe('sync.txt');
+    });
+  });
 });

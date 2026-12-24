@@ -241,9 +241,9 @@ def test_conversation_metadata_supports_rename_pin_and_archive(temp_store) -> No
     assert any(item["id"] == first_id and item["archivedAt"] for item in archived)
 
 
-def test_memory_snapshot_uses_session_asset_and_does_not_fallback_to_global_latest(temp_store) -> None:
+def test_memory_snapshot_auto_uses_library_resume_and_respects_explicit_unbind(temp_store) -> None:
     store = temp_store
-    store.save_resume_asset(
+    global_asset_id = store.save_resume_asset(
         candidate_id=None,
         session_id=None,
         source_type="UPLOAD",
@@ -252,8 +252,15 @@ def test_memory_snapshot_uses_session_asset_and_does_not_fallback_to_global_late
     )
     empty_session_id = store.create_conversation({"history": [], "conversation_messages": [], "session_id": None})
 
-    empty_snapshot = store.load_memory_snapshot(session_id=empty_session_id)
-    assert empty_snapshot["latestResumeAsset"] is None
+    auto_snapshot = store.load_memory_snapshot(session_id=empty_session_id)
+    assert auto_snapshot["latestResumeAsset"]["id"] == global_asset_id
+
+    store.update_conversation(
+        empty_session_id,
+        {"history": [], "conversation_messages": [], "working_memory": {"resumeBindingMode": "none"}},
+    )
+    unbound_snapshot = store.load_memory_snapshot(session_id=empty_session_id)
+    assert unbound_snapshot["latestResumeAsset"] is None
 
     session_asset_id = store.save_resume_asset(
         candidate_id=None,
@@ -262,7 +269,15 @@ def test_memory_snapshot_uses_session_asset_and_does_not_fallback_to_global_late
         file_name="session.txt",
         rendered_markdown="session resume",
     )
-
+    store.update_conversation(
+        empty_session_id,
+        {
+            "history": [],
+            "conversation_messages": [],
+            "active_resume_asset_id": session_asset_id,
+            "working_memory": {"resumeBindingMode": "manual"},
+        },
+    )
     session_snapshot = store.load_memory_snapshot(session_id=empty_session_id)
     assert session_snapshot["latestResumeAsset"]["id"] == session_asset_id
     assert session_snapshot["latestResumeAsset"]["renderedMarkdown"] == "session resume"

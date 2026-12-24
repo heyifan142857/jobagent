@@ -28,7 +28,7 @@ class AgentContextAdapter(Protocol):
 class ChatContextAdapter:
     """Resolve tool arguments from the chat AgentContext.
 
-    This owns the context-to-tool-parameter policy for Chat Agent. AgentCore
+    This owns the context-to-tool-parameter policy for Chat Agent. The orchestrator
     remains responsible for deciding which tool to call.
     """
 

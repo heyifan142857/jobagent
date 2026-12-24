@@ -5,7 +5,7 @@ import { SearchableSelect } from '@/components/SearchableSelect';
 import { SkillTagInput } from '@/components/SkillTagInput';
 import { ResumeLivePreview } from '@/components/ResumeLivePreview';
 import { TraceTimeline } from '@/components/TraceTimeline';
-import { useChatProfile, useWorkflowResumeSyncTick } from '@/lib/chatContext';
+import { useChatProfile, useChatResumeSync, useWorkflowResumeSyncTick } from '@/lib/chatContext';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -74,6 +74,7 @@ export function ResumePage() {
   } | null;
   const { profile: chatProfile, resumeText: chatResumeText } = useChatProfile();
   const workflowResumeSyncTick = useWorkflowResumeSyncTick();
+  const { getChatSessionId, syncUploadedResume } = useChatResumeSync();
 
   const [jobs, setJobs] = useState<JobSummary[]>([]);
   const [externalJobs, setExternalJobs] = useState<JobSummary[]>([]);
@@ -364,10 +365,11 @@ export function ResumePage() {
       let nextAssetId = selectedResumeAssetId;
       if (inputMode === 'upload' && selectedUploadFile) {
         setLoadingUpload(true);
-        const uploadResponse = await parseResumeUpload(selectedUploadFile, targetRole);
+        const uploadResponse = await parseResumeUpload(selectedUploadFile, targetRole, getChatSessionId());
         setUploadResult(uploadResponse);
         setResumeText(uploadResponse.extractedText);
         setSelectedResumeAssetId(uploadResponse.assetId);
+        syncUploadedResume(uploadResponse, selectedUploadFile.name);
         nextAssetId = uploadResponse.assetId;
         nextResumeText = uploadResponse.extractedText;
       }

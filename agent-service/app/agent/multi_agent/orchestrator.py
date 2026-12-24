@@ -159,7 +159,8 @@ class MultiAgentOrchestrator:
             },
         )
 
-        if not intent_plan.should_call_tool or not any(s.owner != "answer" for s in stages):
+        recall_only = [t.kind for t in intent_plan.tasks] == ["match_recall"]
+        if (not intent_plan.should_call_tool and not recall_only) or not any(s.owner != "answer" for s in stages):
             yield from self._compose_reply(context, message, warnings)
             return
 

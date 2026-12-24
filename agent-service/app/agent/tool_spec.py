@@ -15,7 +15,7 @@ ToolPlanAdjustmentHandler = Callable[[Any, Any], dict | None]
 class ToolSpec:
     """Single source of truth for an LLM-callable tool.
 
-    The same spec can feed AgentCore's registry, OpenAI-style function schemas,
+    The same spec can feed the chat tool registry, OpenAI-style function schemas,
     future agent-specific allowlists, and workflow adapters.
     """
 

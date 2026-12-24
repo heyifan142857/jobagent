@@ -955,6 +955,25 @@ class BackendStore:
             return None
         return self._resume_asset_row_to_dict(row)
 
+    def get_default_or_latest_resume_asset(self, candidate_id: int | None = None) -> dict[str, Any] | None:
+        if candidate_id is not None:
+            default_asset = self.get_default_resume_asset(candidate_id)
+            if default_asset is not None:
+                return default_asset
+            return self.get_latest_resume_asset(candidate_id)
+        with self._connect() as connection:
+            row = connection.execute(
+                """
+                select * from resume_asset
+                where is_default = 1 and archived_at is null and deleted_at is null
+                order by updated_at desc, id desc
+                limit 1
+                """
+            ).fetchone()
+        if row is not None:
+            return self._resume_asset_row_to_dict(row)
+        return self.get_latest_resume_asset(None)
+
     def get_latest_resume_asset(self, candidate_id: int | None = None, *, include_archived: bool = False) -> dict[str, Any] | None:
         filters = ["deleted_at is null"]
         params: list[Any] = []
@@ -1341,21 +1360,29 @@ class BackendStore:
         session_id: int | None,
         candidate_id: int | None,
     ) -> dict[str, Any] | None:
-        active_asset_id = self._context_resume_asset_id(conversation.get("context") if conversation else None)
-        if active_asset_id is not None:
-            asset = self.get_resume_asset(active_asset_id)
-            if asset is not None:
-                return asset
-        if session_id is not None:
-            asset = self.get_latest_resume_asset_for_session(session_id)
-            if asset is not None:
-                return asset
+        from .domain.resume.binding import get_resume_binding_mode
+
+        context = conversation.get("context") if conversation else None
+        mode = get_resume_binding_mode(context)
+        if mode == "none":
             return None
-        if candidate_id is not None:
-            default_asset = self.get_default_resume_asset(candidate_id)
-            if default_asset is not None:
-                return default_asset
-            return self.get_latest_resume_asset(candidate_id)
+
+        if mode == "manual":
+            active_asset_id = self._context_resume_asset_id(context)
+            if active_asset_id is not None:
+                asset = self.get_resume_asset(active_asset_id)
+                if asset is not None:
+                    return asset
+            if session_id is not None:
+                asset = self.get_latest_resume_asset_for_session(session_id)
+                if asset is not None:
+                    return asset
+
+        default_asset = self.get_default_or_latest_resume_asset(candidate_id)
+        if default_asset is not None:
+            return default_asset
+        if session_id is not None:
+            return self.get_latest_resume_asset_for_session(session_id)
         return None
 
     def _context_resume_asset_id(self, context: dict[str, Any] | None) -> int | None:

@@ -16,7 +16,7 @@ import pytest
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 from app import llm as llm_module
-from app.agent import AgentContext, AgentCore, MultiAgentOrchestrator
+from app.agent import AgentContext, MultiAgentOrchestrator
 from app.agent.match_recall import set_last_match_report
 from app.agent.registry import ToolRegistry
 from app.domain_tools.job import search_jobs
@@ -53,7 +53,7 @@ def disable_real_llm_calls(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(llm_module, "get_settings", lambda: unconfigured)
 
 
-def _make_core() -> AgentCore:
+def _make_mock_agent() -> MultiAgentOrchestrator:
     registry = ToolRegistry()
 
     mock_match_payload = {
@@ -89,12 +89,12 @@ def _make_core() -> AgentCore:
         handler=mock_match_jobs,
         display_name="岗位匹配",
     )
-    core = AgentCore(engine=llm_module.NarrativeEngine(), registry=registry)
+    core = MultiAgentOrchestrator(engine=llm_module.NarrativeEngine(), registry=registry)
 
     return core
 
 
-def _collect_events(core: AgentCore, context: AgentContext, message: str) -> dict:
+def _collect_events(core: MultiAgentOrchestrator, context: AgentContext, message: str) -> dict:
     started = time.perf_counter()
     traces: list[TraceStep] = []
     deltas: list[str] = []
@@ -157,7 +157,7 @@ def _seed_match_report(context: AgentContext) -> None:
 
 def test_persona_a_rapid_recall_no_remach():
     """急躁用户连发 3 次回顾，应走快路径且不执行 match_jobs。"""
-    core = _make_core()
+    core = _make_mock_agent()
     ctx = AgentContext(session_id=101)
     _seed_match_report(ctx)
 
@@ -167,7 +167,7 @@ def test_persona_a_rapid_recall_no_remach():
         latencies.append(out["elapsed_ms"])
         assert "未重新检索" in out["message"]
         assert "agent.tool.match_jobs" not in out["tool_steps"]
-        assert any("回顾已有匹配结果" in s for s in out["trace_summaries"])
+        assert any("已回顾本会话的岗位匹配记录" in s for s in out["trace_summaries"])
         assert "正在制定执行计划" not in " ".join(out["trace_summaries"])
 
     assert max(latencies) < 500, f"回顾路径过慢: {latencies}ms"
@@ -175,7 +175,7 @@ def test_persona_a_rapid_recall_no_remach():
 
 def test_persona_a_recall_without_history_is_instant():
     """无历史时立刻追问，应秒回提示而非空等。"""
-    core = _make_core()
+    core = _make_mock_agent()
     ctx = AgentContext(session_id=102)
     out = _collect_events(core, ctx, "之前匹配了哪些岗位")
     assert "还没有岗位匹配记录" in out["message"]
@@ -188,7 +188,7 @@ def test_persona_a_recall_without_history_is_instant():
 
 def test_persona_b_new_user_guided_flow():
     """新手先问结果→被引导→匹配→再回顾。"""
-    core = _make_core()
+    core = _make_mock_agent()
     ctx = AgentContext(session_id=201, candidate={"targetRole": "后端开发"})
 
     step1 = _collect_events(core, ctx, "匹配结果怎么样")
@@ -198,7 +198,7 @@ def test_persona_b_new_user_guided_flow():
     step2 = _collect_events(core, ctx, "帮我匹配后端岗位")
     assert step2["result"] is not None
     intent_plans = [
-        t.tool_calls for t in step2["traces"] if t.step == "agent.intent_gate"
+        t.tool_calls for t in step2["traces"] if t.step == "agent.intent_plan"
     ]
     ran_match = "agent.tool.match_jobs" in step2["tool_steps"] or any(
         "match_jobs" in (calls or []) for calls in intent_plans
@@ -211,7 +211,7 @@ def test_persona_b_new_user_guided_flow():
 
 def test_persona_b_rematch_not_confused_with_recall():
     """新手说「重新匹配」应走工作流而非回顾。"""
-    core = _make_core()
+    core = _make_mock_agent()
     ctx = AgentContext(session_id=202)
     _seed_match_report(ctx)
     out = _collect_events(core, ctx, "帮我重新匹配岗位")
@@ -223,7 +223,7 @@ def test_persona_b_rematch_not_confused_with_recall():
 
 def test_persona_c_long_session_then_recall():
     """长对话后回顾最高分岗位，摘要应含匹配信息。"""
-    core = _make_core()
+    core = _make_mock_agent()
     ctx = AgentContext(session_id=301, candidate={"targetRole": "后端"})
     _seed_match_report(ctx)
 
@@ -242,7 +242,7 @@ def test_persona_c_long_session_then_recall():
 
 def test_persona_c_expand_all_results():
     """深度用户要求展开全部匹配结果。"""
-    core = _make_core()
+    core = _make_mock_agent()
     ctx = AgentContext(session_id=302)
     matches = [
         {

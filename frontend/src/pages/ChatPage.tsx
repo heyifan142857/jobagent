@@ -1,5 +1,6 @@
 import {
   archiveChatSession,
+  createChatSession,
   deleteAllChatSessions,
   deleteChatSession,
   fetchChatSession,
@@ -7,10 +8,12 @@ import {
   fetchJobs,
   fetchMemoryConfig,
   fetchPendingMemoryUpdates,
+  fetchResumeAssets,
   isAbortError,
   parseResumeUpload,
   sendChatStream,
   updateChatSession,
+  updateChatSessionResume,
   updateMemoryConfig,
 } from '@/lib/api';
 import { normalizeTargetRole } from '@/lib/targetRole';
@@ -18,7 +21,15 @@ import { useChatContext } from '@/lib/chatContext';
 import { useSettings } from '@/lib/settings';
 import type { MessageMeta } from '@/lib/chatContext';
 import { syncWorkflowStoresFromChatResume } from '@/lib/syncWorkflowStoresFromChatResume';
-import { type ChatAction, type ChatSessionSummary, type ResumeUploadResponse, type TraceStep } from '@/lib/types';
+import {
+  type ChatAction,
+  type ChatSessionDetail,
+  type ChatSessionSummary,
+  type ResumeAsset,
+  type ResumeUploadResponse,
+  type TraceStep,
+} from '@/lib/types';
+import { resumeAssetTitle } from '@/features/resume/utils';
 import { cn, extractResumeSnapshot, finalizeTrace, upsertTraceStep } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -103,6 +114,11 @@ export function ChatPage() {
   const [savingSessionId, setSavingSessionId] = useState<number | null>(null);
   const [showSessionDrawer, setShowSessionDrawer] = useState(false);
   const [stickToBottom, setStickToBottom] = useState(true);
+  const [resumeAssets, setResumeAssets] = useState<ResumeAsset[]>([]);
+  const [activeResumeAssetId, setActiveResumeAssetId] = useState<number | null>(null);
+  const [resumeBindingMode, setResumeBindingMode] = useState<'auto' | 'manual' | 'none'>('auto');
+  const [resumeBindingLoading, setResumeBindingLoading] = useState(false);
+  const [resumeBindingError, setResumeBindingError] = useState('');
   const [loadingSession, setLoadingSession] = useState(false);
   const [pendingMemoryUpdates, setPendingMemoryUpdates] = useState<MemoryUpdateItem[]>([]);
   const [pendingMemoryLoading, setPendingMemoryLoading] = useState(false);
@@ -210,6 +226,8 @@ export function ChatPage() {
         setChatDurationMs(null);
       }
       setProfile(buildProfileFromSession(session));
+      setActiveResumeAssetId(session.activeResumeAssetId ?? null);
+      setResumeBindingMode(session.resumeBindingMode ?? 'auto');
       setMemoryConfigEnabled(session.memorySharingEnabled ?? true);
       setProfileWriteEnabled(session.profileWriteEnabled ?? true);
       if (session.agentPreferences?.crossSessionRetrievalEnabled !== undefined) {
@@ -222,6 +240,30 @@ export function ChatPage() {
     },
     [setAgentPreferences, setChatDurationMs, setMessages, setProfile, setResumeText, setSessionId, setStreamTrace],
   );
+
+  const applyResumeSessionDetail = useCallback(
+    (session: ChatSessionDetail) => {
+      setResumeText(session.resumeText ?? null);
+      setProfile((prev) => ({ ...prev, ...buildProfileFromSession(session) }));
+      setActiveResumeAssetId(session.activeResumeAssetId ?? null);
+      setResumeBindingMode(session.resumeBindingMode ?? 'auto');
+    },
+    [setProfile, setResumeText],
+  );
+
+  useEffect(() => {
+    let active = true;
+    fetchResumeAssets({ limit: 20 })
+      .then((items) => {
+        if (active) setResumeAssets(Array.isArray(items) ? items : []);
+      })
+      .catch(() => {
+        if (active) setResumeAssets([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeResumeAssetId, profile.resumeUploaded, sessionId]);
 
   const handleToggleMemoryConfig = useCallback(async () => {
     setMemoryConfigSaving(true);
@@ -302,7 +344,12 @@ export function ChatPage() {
         if (sessionId) {
           // 已有 sessionId：恢复该会话并拉取会话列表
           const [session] = await Promise.all([fetchChatSession(sessionId), refreshSessions()]);
-          applySession(session, { preserveRichMessages: true, preserveStreamTrace: true });
+          if (session.messages.length === 0 && messages.length > 0) {
+            applyResumeSessionDetail(session);
+            setProfileReady(true);
+          } else {
+            applySession(session, { preserveRichMessages: true, preserveStreamTrace: true });
+          }
           void refreshPendingMemoryUpdates();
           return;
         }
@@ -394,6 +441,8 @@ export function ChatPage() {
       const result: ResumeUploadResponse = await parseResumeUpload(file, profile.targetRole || undefined, sessionId, {
         quick: true,
       });
+      setActiveResumeAssetId(result.assetId ?? null);
+      setResumeBindingMode('manual');
       if (result.sessionId) {
         setSessionId(result.sessionId);
         setProfile((prev) => ({
@@ -560,6 +609,9 @@ export function ChatPage() {
                 ...sessionProfile,
               }));
             }
+            setResumeText(session.resumeText ?? null);
+            setActiveResumeAssetId(session.activeResumeAssetId ?? null);
+            setResumeBindingMode(session.resumeBindingMode ?? 'auto');
           })
           .catch(() => undefined);
       }
@@ -637,7 +689,15 @@ export function ChatPage() {
     setMessages([]);
     setStreamTrace([]);
     setChatDurationMs(null);
+    setActiveResumeAssetId(null);
+    setResumeBindingMode('auto');
     inputRef.current?.focus();
+    void createChatSession()
+      .then((session) => {
+        setSessionId(session.sessionId);
+        applyResumeSessionDetail(session);
+      })
+      .catch(() => undefined);
   }
 
   async function handleRestoreSession(id: number) {
@@ -1020,6 +1080,31 @@ export function ChatPage() {
       container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
     }
   }, [lastMessageContentLength, lastMessageStreaming, lastMessageTraceLength, settings.autoScrollChat, stickToBottom]);
+
+  async function handleResumeBindingChange(value: string) {
+    const payload =
+      value === '__auto__'
+        ? { mode: 'auto' as const }
+        : value === '__none__'
+          ? { mode: 'none' as const }
+          : { mode: 'manual' as const, assetId: Number(value.slice(6)) };
+    setResumeBindingLoading(true);
+    setResumeBindingError('');
+    try {
+      let targetSessionId = sessionId;
+      if (!targetSessionId) {
+        const created = await createChatSession();
+        targetSessionId = created.sessionId;
+        setSessionId(targetSessionId);
+      }
+      const updated = await updateChatSessionResume(targetSessionId, payload);
+      applyResumeSessionDetail(updated);
+    } catch (err) {
+      setResumeBindingError(err instanceof Error ? err.message : '切换简历失败，请稍后再试。');
+    } finally {
+      setResumeBindingLoading(false);
+    }
+  }
 
   return (
     <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -1646,15 +1731,71 @@ export function ChatPage() {
               </div>
             )}
 
-            <div>
-              <p className="font-medium text-slate-950">简历</p>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-medium text-slate-950">简历</p>
+                {profile.resumeUploaded ? (
+                  <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[10px] font-medium text-brand-700 ring-1 ring-inset ring-brand-200">
+                    {resumeBindingMode === 'auto' ? '简历库默认' : '当前会话专用'}
+                  </span>
+                ) : resumeBindingMode === 'none' ? (
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-500">已解绑</span>
+                ) : null}
+              </div>
               <p className="text-xs text-slate-500">
                 {profile.resumeUploaded
                   ? profile.uploadFileName
-                    ? `已上传「${profile.uploadFileName}」`
-                    : '已上传简历'
-                  : '未上传，点击输入框旁按钮上传'}
+                    ? `已就绪「${profile.uploadFileName}」`
+                    : '已绑定简历，可直接用于匹配与优化'
+                  : resumeBindingMode === 'none'
+                    ? '当前对话不使用简历'
+                    : '未上传，可点击下方选择简历库简历或直接上传'}
               </p>
+              {(() => {
+                const selectValue =
+                  resumeBindingMode === 'auto'
+                    ? '__auto__'
+                    : resumeBindingMode === 'none'
+                      ? '__none__'
+                      : activeResumeAssetId
+                        ? `asset:${activeResumeAssetId}`
+                        : '__manual__';
+                const hasSelectedAsset =
+                  activeResumeAssetId !== null && resumeAssets.some((asset) => asset.id === activeResumeAssetId);
+                return (
+                  <select
+                    aria-label="当前对话简历"
+                    value={selectValue}
+                    disabled={resumeBindingLoading || loading}
+                    onChange={(event) => void handleResumeBindingChange(event.target.value)}
+                    className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700 transition-colors focus:border-brand-400 focus:outline-none disabled:opacity-60"
+                  >
+                    <option value="__auto__">自动使用简历库默认/最新简历</option>
+                    {selectValue === '__manual__' ? (
+                      <option value="__manual__" disabled>
+                        当前会话自定义简历
+                      </option>
+                    ) : null}
+                    {resumeAssets.map((asset) => (
+                      <option key={asset.id} value={`asset:${asset.id}`}>
+                        {resumeAssetTitle(asset)}
+                        {asset.isDefault ? '（默认）' : ''}
+                      </option>
+                    ))}
+                    {activeResumeAssetId !== null && !hasSelectedAsset && selectValue.startsWith('asset:') ? (
+                      <option value={selectValue}>当前已绑定简历</option>
+                    ) : null}
+                    <option value="__none__">不在当前对话使用简历（解绑）</option>
+                  </select>
+                );
+              })()}
+              {resumeBindingLoading ? <p className="text-[11px] text-slate-400">正在更新简历绑定…</p> : null}
+              {resumeBindingError ? <p className="text-[11px] leading-4 text-rose-600">{resumeBindingError}</p> : null}
+              {sessionId ? (
+                <p className="text-[10px] leading-4 text-slate-400">
+                  切换或解绑只影响当前对话，不会删除简历库中的文件。
+                </p>
+              ) : null}
             </div>
 
             {messages.length > 0 && (

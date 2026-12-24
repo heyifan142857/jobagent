@@ -95,7 +95,6 @@ def test_route_chat_to_chat_specialist():
 def test_orchestrator_emits_router_and_specialist_traces(monkeypatch: pytest.MonkeyPatch):
     from app.models import MatchItem, MatchResponse
 
-    monkeypatch.setattr("app.agent.core.AgentCore.run_tail", lambda *a, **kw: pytest.fail("unexpected replanning"))
 
     registry = ToolRegistry()
     registry.register(
@@ -147,7 +146,6 @@ def test_handoff_message_prompts():
 
 
 def test_full_workflow_pipeline_emits_handoff_traces(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr("app.agent.core.AgentCore.run_tail", lambda *a, **kw: pytest.fail("unexpected replanning"))
 
     registry = ToolRegistry()
     registry.register(
@@ -636,7 +634,6 @@ def test_workflow_executor_match_jobs_uses_llm_target_args(monkeypatch: pytest.M
                 )
             return "{}"
 
-    monkeypatch.setattr("app.agent.core.AgentCore.run_tail", lambda *a, **kw: pytest.fail("unexpected replanning"))
 
     registry = ToolRegistry()
     registry.register(
@@ -679,7 +676,6 @@ def test_workflow_executor_match_jobs_keeps_profile_when_llm_has_no_override(mon
                 return '{"tool_calls": [{"tool": "match_jobs", "arguments": {}, "confidence": 0.8}]}'
             return "{}"
 
-    monkeypatch.setattr("app.agent.core.AgentCore.run_tail", lambda *a, **kw: pytest.fail("unexpected replanning"))
 
     registry = ToolRegistry()
     registry.register(
@@ -718,7 +714,6 @@ def test_workflow_executor_start_interview_uses_llm_args(monkeypatch: pytest.Mon
                 )
             return "{}"
 
-    monkeypatch.setattr("app.agent.core.AgentCore.run_tail", lambda *a, **kw: pytest.fail("unexpected replanning"))
 
     registry = ToolRegistry()
     registry.register(
@@ -846,7 +841,7 @@ def test_chat_quick_interview_uses_confirmed_config(monkeypatch: pytest.MonkeyPa
 
 
 def test_initial_interview_recommendation_uses_argument_planner():
-    from app.agent.core import _recommended_interview_config_from_message
+    from app.agent.interview_choice import _recommended_interview_config_from_message
     from app.agent.registry import ToolRegistry
 
     class InterviewConfigEngine:
@@ -1281,15 +1276,11 @@ def test_forced_research_stage_executes_selected_tool_directly():
     assert source_events[0][0]["kind"] == "knowledge"
 
 
-def test_research_stage_does_not_delegate_to_nested_agent_core(monkeypatch: pytest.MonkeyPatch):
+def test_research_stage_executes_selected_tools_directly():
     from app.agent.execution_logger import AgentExecutionLogger
     from app.agent.multi_agent.orchestrator import ExecutionStage, MultiAgentOrchestrator
     from app.agent.registry import ToolRegistry
 
-    def fail_run_tail(*args, **kwargs):
-        raise AssertionError("research stage should execute selected tools directly")
-
-    monkeypatch.setattr("app.agent.core.AgentCore.run_tail", fail_run_tail)
 
     registry = ToolRegistry()
     registry.register(
@@ -2031,7 +2022,6 @@ def test_compound_answer_uses_composer_once_without_extra_agent(monkeypatch):
 
     monkeypatch.setattr(agent, "_run_stage", stage)
     monkeypatch.setattr(orchestrator.ResponseComposer, "chunks", render)
-    monkeypatch.setattr("app.agent.core.AgentCore.run_tail", lambda *a, **kw: pytest.fail("unexpected agent"))
     events = list(agent.run(session, "检索后匹配"))
     assert rendered == [["找到岗位", "匹配完成"]]
     assert [v for k, v in events if k == "delta"] == ["汇总"]

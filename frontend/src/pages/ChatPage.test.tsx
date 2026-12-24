@@ -467,4 +467,79 @@ describe('ChatPage', () => {
     await userEvent.click(screen.getByRole('button', { name: '切换页面' }));
     expect(await screen.findByText(durationText)).toBeInTheDocument();
   });
+
+  it('shows library default resume source and supports manual switch and session-only unbind', async () => {
+    sessionStorage.setItem('jobagent_chat_state', JSON.stringify({ sessionId: 7 }));
+    const putBodies: Array<{ mode: string; assetId?: number }> = [];
+
+    function sessionDetail(input: { mode: string; assetId?: number }) {
+      const isNone = input.mode === 'none';
+      const assetId = input.mode === 'manual' ? (input.assetId ?? 2) : isNone ? null : 1;
+      const fileName = assetId === 2 ? 'other.pdf' : assetId === 1 ? 'default.pdf' : undefined;
+      const text = isNone ? null : assetId === 2 ? '外企简历正文' : '默认简历正文';
+      return {
+        id: 7,
+        sessionId: 7,
+        title: '测试会话',
+        summary: '',
+        createdAt: '',
+        updatedAt: '',
+        messages: [],
+        completedWorkflows: [],
+        resumeText: text,
+        activeResumeAssetId: assetId,
+        resumeBindingMode: input.mode,
+        displayProfile: {
+          name: '同学',
+          targetRole: '后端工程师',
+          skills: [],
+          resumeUploaded: !isNone,
+          uploadFileName: fileName,
+          memorySummary: '',
+        },
+      };
+    }
+
+    fetchMock.mockImplementation((input, init) => {
+      const url = requestUrl(input);
+      if (url.includes('/api/resumes')) {
+        return jsonResponse([
+          { id: 1, title: '默认简历', fileName: 'default.pdf', sourceType: 'UPLOAD', isDefault: true, createdAt: '' },
+          { id: 2, title: '外企简历', fileName: 'other.pdf', sourceType: 'UPLOAD', isDefault: false, createdAt: '' },
+        ]);
+      }
+      if (url.includes('/api/memory/pending')) return jsonResponse({ items: [] });
+      if (url.includes('/api/memory/config')) {
+        return jsonResponse({ config: { shared_memory: true, profile_write: true } });
+      }
+      if (url.includes('/api/chat/sessions/7/resume') && init?.method === 'PUT') {
+        const body = requestBody<{ mode: string; assetId?: number }>(init);
+        putBodies.push(body);
+        return jsonResponse(sessionDetail(body));
+      }
+      if (url.includes('/api/chat/sessions/7')) {
+        return jsonResponse(sessionDetail({ mode: 'auto' }));
+      }
+      if (url.includes('/api/chat/sessions')) return jsonResponse([]);
+      return jsonResponse([]);
+    });
+
+    renderWithRouter(<ChatPage />);
+
+    const select = await screen.findByLabelText('当前对话简历');
+    expect(await screen.findByText('简历库默认')).toBeInTheDocument();
+    expect(screen.getByText('已就绪「default.pdf」')).toBeInTheDocument();
+    expect(select).toHaveValue('__auto__');
+
+    await userEvent.selectOptions(select, '__none__');
+    await waitFor(() => expect(putBodies[0]).toEqual({ mode: 'none' }));
+    expect(await screen.findByText('当前对话不使用简历')).toBeInTheDocument();
+    expect(select).toHaveValue('__none__');
+
+    await userEvent.selectOptions(select, 'asset:2');
+    await waitFor(() => expect(putBodies[1]).toEqual({ mode: 'manual', assetId: 2 }));
+    expect(await screen.findByText('已就绪「other.pdf」')).toBeInTheDocument();
+    expect(screen.getByText('当前会话专用')).toBeInTheDocument();
+    expect(select).toHaveValue('asset:2');
+  });
 });

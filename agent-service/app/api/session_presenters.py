@@ -126,7 +126,7 @@ def display_profile_from_session(
     if active_resume_artifact_id:
         for artifact in context.get("artifacts") or []:
             if artifact.get("id") == active_resume_artifact_id:
-                upload_file_name = artifact.get("fileName") or None
+                upload_file_name = artifact.get("fileName") or artifact.get("title") or None
                 break
     return {
         "candidateId": candidate_id,

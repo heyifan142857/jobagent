@@ -820,6 +820,23 @@ export async function fetchChatSession(sessionId: number): Promise<ChatSessionDe
   return handleResponse(await apiFetch(`${API_BASE}/api/chat/sessions/${sessionId}`));
 }
 
+export async function createChatSession(): Promise<ChatSessionDetail> {
+  return handleResponse(await apiFetch(`${API_BASE}/api/chat/sessions`, { method: 'POST' }));
+}
+
+export async function updateChatSessionResume(
+  sessionId: number,
+  payload: { mode: 'auto' | 'manual' | 'none'; assetId?: number | null },
+): Promise<ChatSessionDetail> {
+  return handleResponse(
+    await apiFetch(`${API_BASE}/api/chat/sessions/${sessionId}/resume`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  );
+}
+
 export async function updateChatSession(
   sessionId: number,
   payload: {

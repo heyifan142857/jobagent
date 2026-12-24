@@ -7,7 +7,7 @@ import pytest
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 from app import llm as llm_module
-from app.agent import AgentContext, AgentCore
+from app.agent import AgentContext, MultiAgentOrchestrator
 from app.agent.registry import ToolRegistry
 from app.models import TraceStep
 
@@ -78,20 +78,22 @@ def test_match_jobs_streams_sub_traces_before_completion(monkeypatch: pytest.Mon
         description="岗位匹配",
         parameters={"type": "object", "properties": {}, "required": []},
         handler=lambda **_: {},
+        stream_handler=lambda **args: fake_iter_match_tool_events(args),
     )
-    core = AgentCore(engine=llm_module.NarrativeEngine(), registry=registry)
+    core = MultiAgentOrchestrator(engine=llm_module.NarrativeEngine(), registry=registry)
     ctx = AgentContext(session_id=1, candidate={"targetRole": "前端开发", "skills": ["React"]})
 
     streamed_substeps: list[str] = []
-    tool_completed = False
+    completion_index = None
     for event, payload in core.run(ctx, "帮我匹配岗位"):
         if event == "trace" and isinstance(payload, TraceStep):
             streamed_substeps.append(payload.step)
             if payload.step == "agent.tool.match_jobs" and payload.status == "completed":
-                tool_completed = True
+                completion_index = len(streamed_substeps) - 1
         if event == "result":
             break
 
-    assert "agent.match_prepare" in streamed_substeps
-    assert "agent.tool.match_jobs" in streamed_substeps
-    assert tool_completed
+    assert completion_index is not None
+    parse_index = streamed_substeps.index("react.parse_resume")
+    search_index = streamed_substeps.index("react.search_external_jobs")
+    assert parse_index < search_index < completion_index

@@ -421,8 +421,6 @@ def _infer_job_query(
 ) -> str:
     """Infer a search query from user message, session memory, profile, or resume.
 
-    This is the single source of truth for job-query inference — also called
-    by AgentCore._infer_search_query to avoid divergent keyword lists.
     """
     if message:
         from ..session_target_role import extract_target_role_from_message

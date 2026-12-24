@@ -53,6 +53,7 @@ class UploadService:
     ) -> dict[str, Any]:
         context.candidate = candidate_payload
         context.resume_text = extracted_text
+        context.working_memory["resumeBindingMode"] = "manual"
         self._profiles.bind_user_id(context, self._profiles.user_id_for_name(candidate_payload.get("name")))
         artifact = context.add_artifact(
             kind="resume",
@@ -97,6 +98,7 @@ class UploadService:
             structured_content=structured,
         )
         context.active_resume_asset_id = asset_id
+        context.working_memory["resumeBindingMode"] = "manual"
         context.portrait = self._store.update_portrait(
             candidate_id=candidate_id, session_id=context.session_id,
             summary=build_resume_memory_summary(structured, extracted_text),
@@ -211,7 +213,7 @@ class UploadService:
             structured=structured,
             file_name=file_name,
             target_role_form=target_role_form,
-            session_id=session_id,
+            session_id=context.session_id,
             candidate_payload=candidate_payload,
             inferred_target_role=inferred_target_role,
             create_if_missing=create_if_missing,

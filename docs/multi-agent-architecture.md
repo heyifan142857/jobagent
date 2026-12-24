@@ -2,7 +2,54 @@
 
 聊天入口为 `POST /api/chat` 和 `POST /api/chat/stream`。以下文件路径相对 `agent-service/app/`。独立页面直接调用匹配、简历、面试或全流程 API，见[项目文档](project-docs.md)。
 
-## 一轮对话
+## 一轮对话的调用路径
+
+```mermaid
+flowchart TD
+    API["聊天 API"] --> Chat["workflows/chat.py<br/>加载会话、画像、简历和相关历史"]
+    Chat --> Route{"请求类型"}
+    Route -->|确认已有操作| Confirm["run_confirmed_tool<br/>校验并领取确认令牌"]
+    Route -->|面试桥接可处理| Interview["启动或接续面试"]
+    Route -->|普通消息| Agent["MultiAgentOrchestrator.run"]
+    Agent --> Plan["plan_intent → build_execution_plan<br/>识别意图并按依赖排序"]
+    Plan -->|直接回复| Compose["ResponseComposer"]
+    Plan -->|逐阶段调度| Owner{"当前阶段由谁执行"}
+    Owner --> Memory["MemorySpecialist<br/>读取上下文或提出画像更新"]
+    Owner --> Research["ResearchSpecialist<br/>检索岗位、知识库或网页"]
+    Owner --> Workflow["WorkflowExecutor<br/>岗位匹配、简历优化或面试准备"]
+    Owner --> Recall["编排器回顾本会话匹配记录"]
+    Memory --> Collect["收集 StageResult<br/>检查依赖和停止条件"]
+    Research --> Collect
+    Workflow --> Collect
+    Recall --> Collect
+    Collect -->|还有可执行阶段| Owner
+    Collect -->|需要汇总| Compose
+    Collect -->|已有完整答复| Save["按版本保存会话"]
+    Compose --> Save
+    Confirm --> Save
+    Interview --> Save
+    Save --> Result["返回最终 result"]
+```
+
+例如，用户问“刚才推荐了哪些岗位”时，编排器读取本会话的匹配报告。没有报告就提示先匹配。用户说“重新匹配”时才进入新的匹配流程。流式请求在执行期间可以发出 `trace` 和 `delta`，最终 `result` 在保存成功后发出。
+
+## 自研模块与框架的分工
+
+```mermaid
+flowchart LR
+    A["自研编排器和业务工作流"] --> M["NarrativeEngine"]
+    M -->|已配置模型| L["langchain-openai · ChatOpenAI"]
+    M -->|未配置模型| F["启发式回退"]
+    M --> C["langchain-core · 消息类型"]
+    T["ToolSpec"] --> R["自研 ToolRegistry<br/>供聊天执行器使用"]
+    T -->|工作流工具适配| S["langchain-core · StructuredTool"]
+    I["面试结束或提前退出"] --> G["LangGraph · StateGraph"]
+    G --> Review["START → review → END"]
+```
+
+聊天阶段的执行顺序由 [execution_plan.py](../agent-service/app/agent/multi_agent/execution_plan.py) 和 [orchestrator.py](../agent-service/app/agent/multi_agent/orchestrator.py) 控制。[面试反思图](../agent-service/app/workflows/interview/reflection.py) 只负责面试复盘。模型和工具适配分别见 [llm.py](../agent-service/app/llm.py) 和 [tool_spec.py](../agent-service/app/agent/tool_spec.py)。
+
+## 关键实现
 
 1. `workflows/chat.py` 通过 `services/context_factory.py` 加载会话、画像和当前简历，应用用户偏好并按需检索历史。
 2. 已确认的工具请求走 `run_confirmed_tool`。面试接续和直接响应可提前返回。普通对话交给 `MultiAgentOrchestrator`。
