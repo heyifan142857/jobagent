@@ -239,20 +239,26 @@ def load_history_chunks(
     profile_user_id: str | None = None,
     limit: int = 40,
 ) -> list[HistoryChunk]:
-    from ..profile_identity import context_profile_user_id
+    from ..profile_identity import DEFAULT_PROFILE_USER_ID, context_profile_user_id
 
     chunks: list[HistoryChunk] = []
+    profile_user_id = profile_user_id or DEFAULT_PROFILE_USER_ID
+    after_chat, after_interview = store.history_boundary(profile_user_id)
+
+    def visible(saved: dict[str, Any]) -> bool:
+        ctx = saved.get("context") or {}
+        return bool(saved and not saved.get("archivedAt") and ctx.get("memory_sharing_enabled", True)
+                    and context_profile_user_id(ctx) == profile_user_id)
+
 
     for conv in store.list_conversations(limit=limit, include_archived=False):
         conv_id = conv.get("id")
-        if exclude_session_id is not None and conv_id == exclude_session_id:
+        if conv_id <= after_chat or conv_id == exclude_session_id:
             continue
         saved = store.get_conversation(int(conv_id))
-        if not saved:
+        if not saved or not visible(saved):
             continue
-        ctx = saved.get("context") if isinstance(saved.get("context"), dict) else {}
-        if profile_user_id is not None and context_profile_user_id(ctx) != profile_user_id:
-            continue
+        ctx = saved.get("context") or {}
         text = _conversation_chunk_text(saved, ctx)
         if not text:
             continue
@@ -269,16 +275,17 @@ def load_history_chunks(
 
     for interview in store.list_interview_sessions(status="completed", limit=limit):
         interview_id = interview.get("sessionId")
-        if interview_id is None:
+        if interview_id is None or interview_id <= after_interview:
             continue
         interview_conv_id = interview.get("conversationSessionId")
         if exclude_session_id is not None and interview_conv_id == exclude_session_id:
             continue
-        if profile_user_id is not None and interview_conv_id is not None:
-            conv_row = store.get_conversation(int(interview_conv_id))
-            conv_ctx = (conv_row or {}).get("context") if isinstance((conv_row or {}).get("context"), dict) else {}
-            if context_profile_user_id(conv_ctx) != profile_user_id:
+        if interview_conv_id is not None:
+            if not visible(store.get_conversation(int(interview_conv_id)) or {}):
                 continue
+        elif profile_user_id != DEFAULT_PROFILE_USER_ID:
+            # An unlinked interview has no verified person binding.
+            continue
         text, weak_points = _interview_chunk_text(interview)
         if not text:
             continue
@@ -323,7 +330,7 @@ def retrieve_cross_session_history(
             scored.append(chunk)
 
     # Higher score first; when tied prefer the most recently updated session/interview.
-    scored.sort(key=lambda item: (-item.score, item.updated_at or ""), reverse=True)
+    scored.sort(key=lambda item: (item.score, item.updated_at or ""), reverse=True)
     return scored[:max_chunks]
 
 
@@ -333,7 +340,7 @@ def attach_cross_session_history(context: AgentContext, message: str, store: Bac
 
     settings = get_settings()
     wm = context.working_memory or {}
-    if wm.get("crossSessionRetrievalEnabled") is False:
+    if not context.memory_sharing_enabled or wm.get("crossSessionRetrievalEnabled") is False:
         context.retrieved_history_chunks = []
         return []
     if not settings.agent_context_cross_session_enabled:

@@ -192,6 +192,12 @@ class BackendStore:
                     updated_at text default current_timestamp
                 );
 
+                create table if not exists memory_history_boundary (
+                    user_id text primary key,
+                    conversation_id integer not null,
+                    interview_id integer not null
+                );
+
                 create table if not exists memory_note (
                     id integer primary key autoincrement,
                     user_id text not null,
@@ -1430,9 +1436,23 @@ class BackendStore:
             if not changed.rowcount:
                 raise ProfileConflict("记忆已失效，请刷新后重试")
 
+    def history_boundary(self, user_id: str) -> tuple[int, int]:
+        with self._chat_connection() as db:
+            row = db.execute(
+                "select conversation_id, interview_id from memory_history_boundary where user_id=?",
+                (user_id,),
+            ).fetchone()
+        return (row[0], row[1]) if row else (0, 0)
+
     def clear_long_term_memory(self, user_id: str) -> None:
         """Keep original chats, files, interviews, identity bindings and preferences."""
         with self.chat_transaction(None, None) as db:
+            # IDs are monotonic even if an old session is subsequently renamed or reopened.
+            db.execute(
+                """insert or replace into memory_history_boundary(user_id,conversation_id,interview_id)
+                   values (?, (select coalesce(max(id),0) from conversation_session),
+                              (select coalesce(max(id),0) from interview_session))""", (user_id,),
+            )
             for table in ("memory_note", "pending_profile_update", "user_profile_event", "user_profile"):
                 db.execute(f"delete from {table} where user_id=?", (user_id,))
             # Invalidate cached profile data and in-flight saves for the same owner.
@@ -1442,10 +1462,28 @@ class BackendStore:
                 ctx = json.loads(row["context_json"])
                 if resolve_profile_user_id(context=ctx, candidate=ctx.get("candidate")) != user_id:
                     continue
-                ctx.pop("user_profile", None)
+                cached_profile = ctx.pop("user_profile", None) or {}
                 ctx.pop("profile_summary", None)
+                ctx.pop("retrieved_history_chunks", None)
+                ctx.pop("portrait", None)
+                db.execute("delete from user_portrait where session_id=?", (row["id"],))
+                # Remove only values copied from the profile. Keep standalone candidate inputs.
+                if cached_profile and not (ctx.get("active_resume_asset_id") or ctx.get("resume_text") or
+                                           (ctx.get("active_artifacts") or {}).get("resume")):
+                    candidate = ctx.get("candidate") or {}
+                    derived = self.profile_to_candidate(cached_profile) or {}
+                    for key, value in derived.items():
+                        if candidate.get(key) == value and key != "projects":
+                            candidate.pop(key, None)
+                    # Preserve the identity even when the cached candidate name is cleared.
+                    ctx["profile_user_id"] = user_id
                 wm = ctx.get("working_memory") or {}
-                for key in ("memorySummary", "weakPointItems", "candidateStrengths", "candidateSkills"):
+                wm.pop("constraints", None)
+                if not wm.get("sessionTargetRoleOverride"):
+                    wm.pop("sessionTargetRole", None)
+                    wm.pop("targetRole", None)
+                for key in ("memorySummary", "weakPointItems", "candidateStrengths", "candidateSkills",
+                            "crossSessionHistoryLatch", "candidateName"):
                     wm.pop(key, None)
                 db.execute("update conversation_session set context_json=?, chat_revision=chat_revision+1 where id=?",
                            (json.dumps(ctx, ensure_ascii=False), row["id"]))
@@ -1742,6 +1780,47 @@ class BackendStore:
             for row in rows
         ]
 
+    def edit_profile_fields(self, user_id: str, changes: list[dict[str, Any]],
+                            session_id: int | None) -> dict[str, Any]:
+        """Check each original value inside the same transaction as the audit writes."""
+        if not changes or len(changes) > len(self._ALLOWED_PROFILE_PATHS):
+            raise ValueError("请提交有效的画像字段")
+        with self.chat_transaction(None, None):
+            profile = self.read_user_profile(user_id)
+            seen = set()
+            events = []
+            for change in changes:
+                if not isinstance(change, dict):
+                    raise ValueError("画像字段格式有误")
+                path = change.get("path")
+                if (not isinstance(path, str) or path in seen or "value" not in change
+                        or path in {"updatedAt", "memorySummaryStructured"}):
+                    raise ValueError("画像字段缺失或重复")
+                self._validate_profile_path(path)
+                seen.add(path)
+                original = profile
+                for key in path.split("."):
+                    original = original.get(key) if isinstance(original, dict) else None
+                if "expectedValue" not in change or original != change["expectedValue"]:
+                    raise ProfileConflict("画像已在其他地方修改，请刷新并核对后再保存")
+                value = change["value"]
+                if path == "interviewWeakPointItems":
+                    if not isinstance(value, list) or not all(isinstance(v, dict) and v.get("label") for v in value):
+                        raise ValueError("面试薄弱点格式不正确")
+                elif isinstance(original, list):
+                    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+                        raise ValueError("列表字段需要填写文本")
+                elif not isinstance(original, str) or not isinstance(value, str):
+                    raise ValueError("画像字段类型不匹配")
+                result = self._commit_profile_update(
+                    user_id=user_id, operation="update", path=path, new_value=value,
+                    session_id=session_id, reason=str(change.get("reason") or "手动编辑画像"),
+                    evidence=["memory_management_page"], confidence=1.0,
+                )
+                profile = result["profile"]
+                events.append(result["event"])
+            return {"profile": profile, "events": events}
+
     def commit_profile_update(self, **kwargs: Any) -> dict[str, Any]:
         with self.chat_transaction(None, None):
             return self._commit_profile_update(**kwargs)
@@ -1765,6 +1844,7 @@ class BackendStore:
         for key in path.split("."):
             old_value = old_value.get(key) if isinstance(old_value, dict) else None
         updated = self._apply_profile_operation(current, operation, path, new_value)
+        updated["updatedAt"] = _now()
         updated.setdefault("sourceMap", {})[path] = (evidence or ["profile_update"])[0]
         if path == "interviewWeakPointItems":
             from .profile_update_quality import active_weak_point_labels
@@ -1772,6 +1852,12 @@ class BackendStore:
             updated["interviewWeakPoints"] = active_weak_point_labels(
                 updated.get("interviewWeakPointItems") or [],
             )
+        if path == "memorySummary":
+            # A plain-text replacement must also supersede the previous structured version.
+            updated["memorySummaryStructured"] = {
+                "stableFacts": [], "rollingSummary": updated.get("memorySummary") or "",
+                "recentFocus": [], "lastCompactedAt": None,
+            }
         if path == "memorySummaryStructured":
             from .profile_update_quality import render_memory_summary
 

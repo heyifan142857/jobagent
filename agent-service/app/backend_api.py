@@ -1210,6 +1210,18 @@ def _profile_path_value(profile: dict[str, Any], path: str) -> Any:
 
 
 def update_memory_profile(payload: dict[str, Any] = Body(...), sessionId: int | None = None) -> dict[str, Any]:
+    if "changes" in payload:
+        from .backend_store import ProfileConflict
+
+        owner = _checked_memory_owner(sessionId, payload)
+        if not isinstance(payload["changes"], list):
+            raise HTTPException(status_code=400, detail="画像修改需要使用列表")
+        try:
+            return get_backend_store().edit_profile_fields(owner, payload["changes"], sessionId)
+        except ProfileConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     operation = str(payload.get("operation") or "update").strip()
     path = str(payload.get("path") or "").strip()
     if not path:

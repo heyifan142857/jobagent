@@ -124,10 +124,19 @@ class ContextFactory:
         profile = context.user_profile or {}
         sources = profile.get("sourceMap") or {}
         if context.candidate and context.memory_sharing_enabled:
+            if "basicInfo.name" in sources:
+                context.candidate["name"] = profile.get("basicInfo", {}).get("name") or "同学"
+            if "careerGoals.preferredCities" in sources:
+                context.candidate["preferredCity"] = (profile.get("careerGoals", {}).get("preferredCities") or [None])[0]
+                if not context.candidate["preferredCity"]:
+                    (context.working_memory.get("constraints") or {}).pop("city", None)
             if "skills" in sources:
                 context.candidate["skills"] = profile.get("skills") or []
             if "careerGoals.targetRoles" in sources and not (context.working_memory or {}).get("sessionTargetRoleOverride"):
-                context.candidate["targetRole"] = (profile.get("careerGoals", {}).get("targetRoles") or [""])[0]
+                role = (profile.get("careerGoals", {}).get("targetRoles") or [""])[0]
+                context.candidate["targetRole"] = role
+                context.working_memory.pop("sessionTargetRole", None)
+                context.working_memory.pop("targetRole", None)
 
         if request.resume_text:
             context.resume_text = request.resume_text
@@ -145,7 +154,10 @@ class ContextFactory:
             if recovered is not None:
                 context.active_interview_session_id = recovered
 
-        if context.memory_sharing_enabled and not cross_session_disabled:
+        history_enabled = request.cross_session_retrieval_enabled
+        if history_enabled is None:
+            history_enabled = (context.working_memory or {}).get("crossSessionRetrievalEnabled", True)
+        if context.memory_sharing_enabled and history_enabled:
             context.memory_notes = [
                 note["content"] for note in self._store.memory_notes(snapshot["userId"])
             ]

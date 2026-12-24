@@ -1412,3 +1412,32 @@ def test_clear_requires_confirmation_and_preserves_other_owners_and_history(temp
     assert temp_store.memory_notes("default-user")
     assert temp_store.list_pending_profile_updates()
     assert temp_store.list_user_profile_events()
+
+
+def test_batch_profile_edits_rollback_on_conflict_and_record_actual_changes(temp_store):
+    client = TestClient(app)
+    url = "/api/memory/profile"
+    edits = [
+        {"path": "skills", "expectedValue": [], "value": ["Python"]},
+        {"path": "careerGoals.preferredCities", "expectedValue": ["上海"], "value": ["广州"]},
+    ]
+    body = {"expectedUserId": "default-user", "changes": edits}
+    assert client.patch(url, json=body).status_code == 409
+    assert temp_store.read_user_profile()["skills"] == []
+    assert not temp_store.list_user_profile_events()
+    edits[1]["expectedValue"] = []
+    result = client.patch(url, json=body)
+    assert result.status_code == 200
+    assert result.json()["profile"]["careerGoals"]["preferredCities"] == ["广州"]
+    assert result.json()["profile"]["skills"] == ["Python"]
+    assert len(temp_store.list_user_profile_events()) == 2
+    assert client.patch(url, json=body).status_code == 409
+
+
+def test_removing_summary_does_not_restore_old_structured_text(temp_store):
+    temp_store.commit_profile_update(path="memorySummaryStructured", operation="update",
+                                     new_value={"rollingSummary": "旧摘要"})
+    temp_store.commit_profile_update(path="memorySummary", operation="update", new_value="新摘要")
+    assert temp_store.read_user_profile()["memorySummaryStructured"]["rollingSummary"] == "新摘要"
+    temp_store.commit_profile_update(path="memorySummary", operation="remove")
+    assert not temp_store.read_user_profile()["memorySummary"]
