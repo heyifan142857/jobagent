@@ -11,7 +11,7 @@ MATCH_TOOL_SCHEMA = {
     ),
     "properties": {
         "candidate": {"type": "object", "description": "Candidate profile. Optional when session_id has enough context."},
-        "resume_text": {"type": "string", "description": "Resume text. Prefer session context instead of passing this manually."},
+        "resume_text": {"type": "string", "description": "Optional resume text. Omit to use the session active/latest draft."},
         "target_role": {"type": "string", "description": "Optional role to narrow matching when the user gives one; leave empty for open-ended profile/resume matching."},
         "preferred_city": {"type": "string", "description": "Optional city to narrow matching when explicitly requested."},
         "use_external_jobs": {"type": "boolean", "description": "Whether matching may include external job sources after profile/resume fit scoring.", "default": True},
@@ -30,6 +30,8 @@ RESUME_TOOL_SCHEMA = {
         "job_snapshot": {"type": "object", "description": "Optional JobSnapshot dict (summaryOrJD, jobRef) from match/JD fetch."},
         "phase": {"type": "string", "description": "Workflow phase: 'draft' to generate review items, 'finalize' to apply decisions and build final resume.", "enum": ["draft", "finalize"], "default": "draft"},
         "reviewSessionId": {"type": "string", "description": "Review session id from draft response. Required for finalize phase."},
+        "modification_request": {"type": "string", "description": "User current revision instruction when editing an existing resume, e.g. simplify a project or emphasize Redis."},
+        "supplement_text": {"type": "string", "description": "New factual project/experience details explicitly provided by the user in chat."},
     },
 }
 
@@ -241,7 +243,7 @@ PROPOSE_PROFILE_UPDATE_SCHEMA = {
                 "basicInfo.name, basicInfo.email, basicInfo.phone, basicInfo.education, "
                 "careerGoals.targetRoles, careerGoals.targetCompanies, "
                 "careerGoals.preferredCities, careerGoals.preferredIndustries. "
-                "For chat-driven profile suggestions, prefer propose_profile_update and only use stable "
+                "Pass only stable user facts for propose_profile_update; when profile write is enabled it saves immediately. "
                 "user facts. New values for target roles, companies, cities, industries, skills, "
                 "strengths, weaknesses, resume issues, and education should be arrays; name and "
                 "memorySummary should be strings."

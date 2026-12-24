@@ -4,6 +4,18 @@ from types import SimpleNamespace
 
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def _isolated_backend_store(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from app import backend_store as bsm
+
+    settings = SimpleNamespace(log_dir=str(tmp_path / "logs"))
+    monkeypatch.setattr(bsm, "get_settings", lambda: settings)
+    store = bsm.BackendStore()
+    monkeypatch.setattr(bsm, "_store", store)
+    return store
+
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 from app import llm as llm_module
@@ -352,12 +364,9 @@ def test_run_with_plan_explicit_profile_update_proposes_update():
     assert ctx.tool_results.get("propose_profile_update") is not None
     assert ctx.tool_results["propose_profile_update"].get("path") == "careerGoals.targetRoles"
     assert ctx.tool_results["propose_profile_update"].get("sourceType") == "agent_profile_suggestion"
-    pending = get_backend_store().list_pending_profile_updates(
-        evidence="请更新我的画像，我的目标岗位是Java后端",
-        source_type="agent_profile_suggestion",
-    )
-    assert pending
-    assert pending[0]["path"] == "careerGoals.targetRoles"
+    assert get_backend_store().list_pending_profile_updates() == []
+    roles = get_backend_store().read_user_profile().get("careerGoals", {}).get("targetRoles") or []
+    assert "Java后端" in roles
 
 
 def test_profile_update_stage_uses_generic_llm_arguments():

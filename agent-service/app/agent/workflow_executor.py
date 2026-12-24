@@ -298,6 +298,14 @@ def build_workflow_args(
             wm.get("activeResumeAssetId")
             or getattr(context, "active_resume_asset_id", None)
         )
+        prior_resume = context.tool_results.get("generate_resume") or {}
+        messages = context.conversation_messages or context.history
+        last_user = next(
+            (str(item.get("content") or "").strip() for item in reversed(messages) if item.get("role") == "user"),
+            "",
+        )
+        if prior_resume.get("optimizedResume") and last_user and len(last_user) < 600:
+            args["modification_request"] = last_user
 
     elif tool_name == "start_interview":
         if role:

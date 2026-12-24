@@ -115,6 +115,15 @@ class AgentContext:
 
     def add_tool_result(self, tool_name: str, result: Any) -> None:
         self.tool_results[tool_name] = result
+        if tool_name == "generate_resume" and isinstance(result, dict) and result.get("status") == "completed":
+            optimized = result.get("optimizedResume") or {}
+            markdown = optimized.get("markdown") if isinstance(optimized, dict) else None
+            if isinstance(markdown, str) and markdown.strip():
+                self.resume_text = markdown
+                active_artifact = self.get_active_artifact("resume")
+                if active_artifact is not None:
+                    active_artifact["content"] = markdown
+                self.working_memory["latestOptimizedResumeMarkdown"] = markdown
 
     def add_tool_call(
         self,

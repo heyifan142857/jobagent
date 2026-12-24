@@ -11,11 +11,18 @@ import pytest
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 from app import llm as llm_module
-from app.main import app
+from app.main import app, limiter
 from app.workflows.resume import _fact_check_optimized, _fact_review_item_id, _store_draft_state
 
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limiter():
+    limiter.reset()
+    yield
+    limiter.reset()
 
 
 def sample_candidate() -> dict:
@@ -384,6 +391,95 @@ def test_resume_endpoint_requests_project_supplement_when_project_missing() -> N
     assert response.status_code == 200
     needs_input = response.json()["needsUserInput"]
     assert any(item["type"] == "missing_project" for item in needs_input)
+    payload = response.json()
+    assert payload["baseResume"]["markdown"]
+    assert not payload["targetedResume"]["markdown"]
+    assert not payload["reviewSessionId"]
+    assert payload["trace"][-1]["step"] == "resume.user_input_gate"
+
+
+def test_resume_clarification_auto_review_completes_with_delivery_checks(monkeypatch):
+    from app.workflows import resume
+
+    base_markdown = "# 简历\n\n## 项目\n\n### 电商系统\n\n- 负责电商系统的后端开发，使用 Redis 优化系统性能。"
+    preview = client.post("/agent/resume", json={
+        "candidate": sample_candidate(), "targetJobId": "job-002",
+        "resumeText": "电商系统\n使用 Redis 缓存商品信息\n负责电商系统的后端开发。",
+        "planMode": "preview",
+    })
+    assert preview.status_code == 200
+    preview_payload = preview.json()
+    questions = preview_payload["needsUserInput"]
+    assert preview_payload["status"] == "needs_input"
+    assert preview_payload["optimizationPlan"]
+    assert len(questions) >= 1 and all("hint" in q for q in questions)
+
+    def fake_rewrite(*args):
+        variant = resume.ResumeVariant(
+            title="优化版",
+            markdown="# 优化版\n\n## 项目\n\n- 使用 Redis 缓存商品信息，性能提升 99%。",
+        )
+        return variant, [resume.ResumeModification(
+            original="使用 Redis 缓存商品信息", optimized="使用 Redis 缓存商品信息，性能提升 99%。", reason="测试",
+        )], [], variant.markdown.splitlines()
+
+    monkeypatch.setattr(resume, "_build_optimized_resume_with_sections", fake_rewrite)
+    monkeypatch.setattr(resume, "_detect_vague_content", lambda *args: [])
+    monkeypatch.setattr(resume, "_detect_tone_issues", lambda *args: [])
+
+    response = client.post("/agent/resume", json={
+        "candidate": sample_candidate(), "targetJobId": "job-002",
+        "resumeText": "电商系统\n使用 Redis 缓存商品信息\n负责电商系统的后端开发。",
+        "structuredResume": preview_payload["structuredResume"], "structuredResumeEdited": True,
+        "planMode": "continue", "autoReview": True,
+        "clarifications": [{
+            "questionId": questions[0]["id"], "field": "results",
+            "answer": "热点接口平均耗时从 120ms 降至 40ms",
+            "projectIndex": 0, "projectKey": "outline:0", "originalText": "使用 Redis 缓存商品信息",
+        }],
+    })
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "completed"
+    assert "99%" not in payload["optimizedResume"]["markdown"]
+    assert "120ms" in payload["structuredResume"]["projects"][-1] or "120ms" in " ".join(payload["structuredResume"]["projects"])
+    assert payload["qualityChecks"] and payload["suggestions"]
+    assert payload["trace"][-1]["step"] == "resume.finalize"
+
+
+def test_resume_without_review_runs_delivery_checks(monkeypatch):
+    from app.workflows import resume
+
+    variant = resume.ResumeVariant(title="优化版", markdown="- 开发校园活动平台。")
+    monkeypatch.setattr(resume, "_build_optimized_resume_with_sections",
+                        lambda *args: (variant, [], [], variant.markdown.splitlines()))
+    monkeypatch.setattr(resume, "_detect_vague_content", lambda *args: [])
+    monkeypatch.setattr(resume, "_detect_tone_issues", lambda *args: [])
+    response = client.post("/agent/resume", json={
+        "candidate": sample_candidate(), "targetJobId": "job-002",
+        "resumeText": "项目经历：开发校园活动平台。",
+    })
+    payload = response.json()
+    assert payload["status"] == "completed"
+    assert [step["step"] for step in payload["trace"]][-2:] == ["resume.ats", "resume.finalize"]
+    assert payload["qualityChecks"] and payload["suggestions"]
+
+
+@pytest.mark.parametrize("claim,source", [
+    ("性能提升30%", "开发30个接口"),
+    ("耗时10ms", "耗时110ms"),
+    ("使用Java开发", "使用JavaScript开发"),
+    ("引入Redis缓存", "使用MySQL"),
+])
+def test_resume_rejects_partial_evidence(claim, source):
+    checks, _ = _fact_check_optimized("- " + claim, source)
+    assert checks and not checks[0].passed
+
+
+def test_resume_accepts_equivalent_units_and_technology():
+    checks, _ = _fact_check_optimized("- 使用SpringBoot，耗时10ms", "使用Spring Boot，耗时10 ms")
+    assert not checks
+
 
 
 def test_resume_endpoint_uses_user_project_supplement() -> None:
@@ -549,7 +645,7 @@ def test_draft_phase_returns_status_needs_review() -> None:
     if payload.get("reviewItems"):
         assert payload["status"] == "needs_review"
         assert payload["optimizedResume"] is None
-        assert payload["optimizedResumeAssetId"] is None
+        assert payload.get("optimizedResumeAssetId") is None
 
 
 def test_draft_phase_no_optimized_asset() -> None:
@@ -1047,3 +1143,113 @@ def test_rewrite_then_reject_finalize_uses_original() -> None:
     payload = finalize.json()
     assert payload["status"] in ("completed", "needs_review")
     # Either way, the endpoint should not crash
+
+
+def test_resume_plan_targets_relevant_project_and_resumes():
+    from app.backend_api import _resume_request_from_payload, _resume_response
+    from app.models import ResumeApiPayload
+    from app.workflows.resume import run_resume
+
+    payload = ResumeApiPayload.model_validate({
+        "candidate": sample_candidate(), "targetJobId": "job-002",
+        "planMode": "preview", "structuredResumeEdited": True,
+        "structuredResume": {
+            "headline": "学生", "summary": "", "skills": ["Java", "React"],
+            "projects": ["项目甲", "使用 React 完成界面开发。", "项目乙", "参与 Java 接口开发。"],
+            "experience": [], "internships": [], "education": [],
+        },
+    })
+    request = _resume_request_from_payload(payload, sample_candidate())
+    result = run_resume(request)
+    preview = _resume_response(None, "job-002", result)
+    assert preview["status"] == "needs_input"
+    assert preview["suggestions"] and preview["baseResumeAssetId"] is None
+    question = preview["needsUserInput"][0]
+    assert question["type"] == "project_detail"
+    assert question["relatedItemId"] == "2"
+    assert "results" in question["fields"]
+    assert "项目乙" in question["message"]
+    request.plan_mode = "continue"
+    request.structured_resume.projects.insert(3, "结果：交付订单接口。")
+    draft = run_resume(request)
+    assert draft.status != "needs_input"
+    assert "交付订单接口" in draft.base_resume.markdown.split("### 项目乙")[1]
+
+
+def test_resume_plan_allows_skipping_missing_project():
+    response = client.post("/agent/resume", json={
+        "candidate": {**sample_candidate(), "projects": [], "targetRole": "Java后端开发工程师"},
+        "targetJobId": "job-002", "resumeText": "掌握 Java、MySQL 和 Redis。",
+        "planMode": "continue",
+    })
+    assert response.status_code == 200
+    assert response.json()["status"] in ("needs_review", "completed")
+
+
+def test_resume_handoff_to_chat_binds_latest_markdown_and_tool_builds_followup(tmp_path, monkeypatch) -> None:
+    from types import SimpleNamespace
+    from app import backend_store as bsm
+    from app.agent.context import AgentContext
+    from app.agent.tools import _build_resume_request
+
+    settings = SimpleNamespace(log_dir=str(tmp_path / "logs"))
+    monkeypatch.setattr(bsm, "get_settings", lambda: settings)
+    store = bsm.BackendStore()
+    monkeypatch.setattr(bsm, "_store", store)
+
+    session_id = client.post("/api/chat/sessions").json()["sessionId"]
+    markdown = "# 当前优化底稿\n\n- 使用 Redis 缓存商品详情。"
+    handoff = client.post(
+        f"/api/chat/sessions/{session_id}/continue-resume",
+        json={"markdown": markdown, "title": "后端优化稿", "targetRole": "Java后端开发工程师"},
+    )
+    assert handoff.status_code == 200, handoff.text
+    detail = handoff.json()
+    assert detail["resumeText"] == markdown
+    assert detail["activeResumeAssetId"] and detail["resumeBindingMode"] == "manual"
+    assert detail["resumeResult"]["status"] == "completed"
+    assert "修改底稿" in detail["messages"][-1]["content"]
+
+    request = _build_resume_request(
+        session_id=session_id, modification_request="把项目描述精简到两句",
+    )
+    assert request.auto_review is True
+    assert request.plan_mode == "off"
+    assert request.edit_instructions == "把项目描述精简到两句"
+    assert request.resume_text == markdown
+
+    context = AgentContext(resume_text="# 旧稿")
+    context.add_tool_result("generate_resume", {"status": "completed", "optimizedResume": {"markdown": "# 新一版"}})
+    assert context.active_resume_text() == "# 新一版"
+
+
+def test_resume_polish_prompt_carries_edit_instructions() -> None:
+    from types import SimpleNamespace
+    from app.workflows import resume
+
+    markdown = "# 标题\n\n## 个人简介\n\n简介。\n\n## 技能\n\n- Java"
+    captured: list[str] = []
+    engine = SimpleNamespace(render=lambda **kwargs: captured.append(kwargs["human_message"]) or markdown)
+    result = resume._polish_markdown_with_llm(
+        engine, markdown, resume.StructuredResume(headline="后端", summary="", skills=[]),
+        resume.JobDescriptionAnalysis(requiredSkills=[], keywords=["Redis"]), "把订单项目精简到两句",
+    )
+    assert result == markdown
+    assert captured and "把订单项目精简到两句" in captured[0]
+
+
+def test_bulk_accept_legacy_pending_endpoint(tmp_path, monkeypatch) -> None:
+    from types import SimpleNamespace
+    from app import backend_store as bsm
+
+    settings = SimpleNamespace(log_dir=str(tmp_path / "logs"))
+    monkeypatch.setattr(bsm, "get_settings", lambda: settings)
+    store = bsm.BackendStore()
+    monkeypatch.setattr(bsm, "_store", store)
+    store.create_pending_profile_update(
+        user_id="default-user", source_type="legacy", operation="merge",
+        path="skills", new_value=["Go"], old_value=[], evidence=["legacy-api-1"],
+    )
+    response = client.post("/api/memory/pending/accept-all")
+    assert response.status_code == 200 and response.json()["acceptedCount"] == 1
+    assert store.list_pending_profile_updates() == []

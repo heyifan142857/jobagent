@@ -117,7 +117,7 @@ def _agent_tool_specs() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="generate_resume",
-            description="基于会话上下文与目标岗位生成并优化简历。",
+            description="基于当前会话活动简历稿与目标岗位直接生成可用的优化终稿；支持携带用户本轮修改要求继续修改；缺项目时可返回需要补充的信息。",
             parameters=RESUME_TOOL_SCHEMA,
             handler=_run_generate_resume,
             stream_handler=_stream_resume,
@@ -309,11 +309,11 @@ def _agent_tool_specs() -> list[ToolSpec]:
         ),
         ToolSpec(
             name="propose_profile_update",
-            description="提议更新长期档案（不立即写入，待确认）。",
+            description="在长期记忆自动写入开启时，将通过质量过滤的稳定用户事实直接写入长期画像并记录审计；关闭则不写入。",
             parameters=PROPOSE_PROFILE_UPDATE_SCHEMA,
             handler=_run_propose_profile_update,
             category="memory",
-            display_name="建议更新画像",
+            display_name="更新长期画像",
             summary_handler=_summary_propose_profile_update,
             risk="medium",
             tags=("memory", "profile", "write"),

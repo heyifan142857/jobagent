@@ -62,32 +62,39 @@ class ProfileService:
     def save(self, profile: dict[str, Any], profile_user_id: str) -> dict[str, Any]:
         return self._store.save_user_profile(profile, profile_user_id)
 
-    def propose_resume_updates(
+    def apply_resume_updates(
         self, profile: dict[str, Any], candidate: dict[str, Any], structured: dict[str, Any],
         text: str, session_id: int | None, asset_id: int,
     ) -> list[dict[str, Any]]:
         from ..profile_update_quality import is_valid_name, summary_changed_significantly
 
         name = candidate.get("name")
-        roles = filter_target_roles([candidate.get("targetRole") or structured.get("headline") or ""])
+        new_roles = filter_target_roles([candidate.get("targetRole") or structured.get("headline") or ""])
+        existing_roles = profile.get("careerGoals", {}).get("targetRoles") or []
+        roles = filter_target_roles([*new_roles, *existing_roles])
         skills = clean_skill_list([*profile["skills"], *(candidate.get("skills") or []), *(structured.get("skills") or [])])
         summary = build_resume_memory_summary(structured, text)
         changes = [
-            ("basicInfo.name", profile["basicInfo"]["name"], name if name and is_valid_name(name) else None, "姓名"),
-            ("basicInfo.education", profile["basicInfo"]["education"], structured.get("education"), "教育经历"),
-            ("careerGoals.targetRoles", profile["careerGoals"]["targetRoles"], roles, "目标岗位"),
-            ("skills", profile["skills"], skills, "技能"),
+            ("basicInfo.name", name if name and is_valid_name(name) else None, "姓名"),
+            ("basicInfo.education", structured.get("education"), "教育经历"),
+            ("careerGoals.targetRoles", roles, "目标岗位"),
+            ("skills", skills, "技能"),
         ]
         if summary_changed_significantly(profile["memorySummary"], summary):
-            changes.append(("memorySummary", profile["memorySummary"], summary, "摘要"))
-        return [
-            self._store.create_pending_profile_update(
-                source_type="resume_upload", operation="update", path=path, old_value=old,
-                new_value=new, reason=f"简历上传同步{label}", evidence=[f"resume_asset:{asset_id}"],
+            changes.append(("memorySummary", summary, "摘要"))
+
+        applied: list[dict[str, Any]] = []
+        for path, value, label in changes:
+            if not value:
+                continue
+            result = self._store.commit_profile_update_if_changed(
+                operation="update", path=path, new_value=value,
+                reason=f"简历上传自动同步{label}", evidence=[f"resume_asset:{asset_id}"],
                 user_id=profile["userId"], session_id=session_id,
             )
-            for path, old, new, label in changes if new and new != old
-        ]
+            if result.get("applied"):
+                applied.append(result)
+        return applied
 
     def infer_name(
         self,

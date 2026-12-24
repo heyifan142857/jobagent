@@ -252,8 +252,8 @@ class MemorySpecialist:
                     + _profile_update_argument_context(context)
                 ),
                 system_hint=(
-                    "\nFor propose_profile_update, output operation, path, new_value, evidence, confidence, and reason. "
-                    "Only propose stable user facts or explicit update requests. "
+                    "\nFor propose_profile_update (which writes immediately when auto-write is enabled), output operation, path, new_value, evidence, confidence, and reason. "
+                    "Only pass stable user facts or explicit update requests. "
                     "Do not use placeholders like '画像', '这家公司', '排名第一岗位', or '刚才那个' as new_value. "
                     "If the user only says to use/read their profile, do not propose an update."
                 ),

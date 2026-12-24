@@ -64,6 +64,8 @@ def test_new_resume_does_not_inherit_previous_person(temp_store):
         structured={"headline": "后端工程师", "skills": ["Java"]}, target_role_form=None,
     )
     assert result["profileUserId"] == profile_user_id_for_name("张三")
-    assert result["pendingUpdates"]
-    assert all(item["userId"] == result["profileUserId"] for item in result["pendingUpdates"])
-    assert temp_store.read_user_profile(result["profileUserId"])["skills"] == []
+    assert result["pendingUpdates"] == []
+    applied = result["appliedProfileUpdates"]
+    assert applied and all(item["userId"] == result["profileUserId"] for item in applied)
+    assert "Java" in temp_store.read_user_profile(result["profileUserId"])["skills"]
+    assert "Java" not in (temp_store.read_user_profile(profile_user_id_for_name("李婧怡")).get("skills") or [])

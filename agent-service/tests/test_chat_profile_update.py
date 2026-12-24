@@ -12,10 +12,9 @@ def temp_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     settings = SimpleNamespace(log_dir=str(tmp_path / "logs"))
     monkeypatch.setattr(backend_store_module, "get_settings", lambda: settings)
-    backend_store_module._store = None
     store = backend_store_module.BackendStore()
+    monkeypatch.setattr(backend_store_module, "_store", store)
     yield store
-    backend_store_module._store = None
 
 
 def test_propose_profile_update_rejects_unsupported_path() -> None:
@@ -123,9 +122,9 @@ def test_propose_profile_update_hydrates_old_nested_profile_value(temp_store) ->
     )
 
     assert result.get("oldValue") == ["Backend"]
-    pending = store.list_pending_profile_updates(evidence="unique-old-role-evidence")
-    assert pending
-    assert pending[0]["oldValue"] == ["Backend"]
+    assert result.get("autoApplied") is True
+    assert store.list_pending_profile_updates(evidence="unique-old-role-evidence") == []
+    assert store.read_user_profile()["careerGoals"]["targetRoles"] == ["Backend", "Java Backend"]
 
 
 def test_propose_profile_update_hydrates_old_top_level_profile_value(temp_store) -> None:
@@ -145,9 +144,9 @@ def test_propose_profile_update_hydrates_old_top_level_profile_value(temp_store)
     )
 
     assert result.get("oldValue") == ["Python"]
-    pending = store.list_pending_profile_updates(evidence="unique-old-skill-evidence")
-    assert pending
-    assert pending[0]["oldValue"] == ["Python"]
+    assert result.get("autoApplied") is True
+    assert store.list_pending_profile_updates(evidence="unique-old-skill-evidence") == []
+    assert store.read_user_profile()["skills"] == ["Python", "Spring Boot"]
 
 
 def test_propose_profile_update_accepts_target_companies(temp_store) -> None:
@@ -315,3 +314,41 @@ def test_profile_update_tool_schema_lists_supported_profile_paths() -> None:
     assert "basicInfo.education" in description
     assert "careerGoals.targetCompanies" in description
     assert "memorySummaryStructured" in description
+
+
+
+def test_propose_profile_update_respects_session_write_switch(temp_store) -> None:
+    from app.agent.tools import _run_propose_profile_update
+
+    store = temp_store
+    store.set_memory_config_enabled(config_key="profile_write", enabled=True)
+    session_id = store.create_conversation({"profile_write_enabled": False})
+    result = _run_propose_profile_update(
+        operation="update", path="skills", new_value=["Rust"],
+        confidence=0.95, evidence=["session-disabled-evidence"], session_id=session_id,
+    )
+    assert result.get("skipped") is True and result.get("reason") == "profile_write_disabled"
+    assert store.list_user_profile_events() == []
+
+
+def test_propose_profile_update_deduplicates_same_evidence_and_noop(temp_store) -> None:
+    from app.agent.tools import _run_propose_profile_update
+
+    store = temp_store
+    store.set_memory_config_enabled(config_key="profile_write", enabled=True)
+    first = _run_propose_profile_update(
+        operation="update", path="careerGoals.preferredCities", new_value=["杭州"],
+        confidence=0.9, evidence=["msg-1"],
+    )
+    assert first.get("autoApplied") is True
+    repeat = _run_propose_profile_update(
+        operation="update", path="careerGoals.preferredCities", new_value=["杭州"],
+        confidence=0.9, evidence=["msg-1"],
+    )
+    assert repeat.get("skipped") is True
+    noop = _run_propose_profile_update(
+        operation="update", path="careerGoals.preferredCities", new_value=["杭州"],
+        confidence=0.9, evidence=["msg-2"],
+    )
+    assert noop.get("reason") == "no_change"
+    assert len(store.list_user_profile_events()) == 1

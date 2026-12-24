@@ -89,59 +89,49 @@ def test_is_actionable_weak_point() -> None:
     assert is_actionable_weak_point("概念错误，原理不清")
 
 
-def test_high_score_skips_weak_pending(temp_store) -> None:
-    from app.backend_api import _create_interview_pending_updates
+def test_high_score_skips_weak_auto_write(temp_store) -> None:
+    from app.backend_api import _apply_interview_profile_updates
     import app.backend_api as bapi
 
     store = temp_store
     store.save_user_profile({"interviewWeakPoints": [], "memorySummary": ""})
-
     monkeypatch = __import__("pytest").MonkeyPatch()
     monkeypatch.setattr(store, "is_profile_write_enabled", lambda: True)
     monkeypatch.setattr(bapi, "get_backend_store", lambda: store)
 
-    payload = {
-        "status": "completed",
-        "overallScore": 90,
-        "reflection": {"weakPoints": ["表达可更精炼"]},
-    }
-    _create_interview_pending_updates(30, payload, None)
-    pending = store.list_pending_profile_updates(evidence="interview_session:30")
-    assert all(p["path"] != "interviewWeakPoints" and p["path"] != "interviewWeakPointItems" for p in pending)
-
+    payload = {"status": "completed", "overallScore": 90, "reflection": {"weakPoints": ["表达可更精炼"]}}
+    _apply_interview_profile_updates(30, payload, None)
+    profile = store.read_user_profile()
+    assert not profile.get("interviewWeakPointItems")
+    assert store.list_pending_profile_updates() == []
     monkeypatch.undo()
 
 
-def test_low_score_still_generates_weak_pending(temp_store) -> None:
-    from app.backend_api import _create_interview_pending_updates
+def test_low_score_auto_writes_weak_points(temp_store) -> None:
+    from app.backend_api import _apply_interview_profile_updates
     import app.backend_api as bapi
 
     store = temp_store
     store.save_user_profile({"interviewWeakPoints": [], "memorySummary": ""})
-
     monkeypatch = __import__("pytest").MonkeyPatch()
     monkeypatch.setattr(store, "is_profile_write_enabled", lambda: True)
     monkeypatch.setattr(bapi, "get_backend_store", lambda: store)
 
-    payload = {
-        "status": "completed",
-        "overallScore": 65,
-        "reflection": {"weakPoints": ["项目贡献表述不明确"]},
-    }
-    _create_interview_pending_updates(31, payload, None)
-    pending = store.list_pending_profile_updates(evidence="interview_session:31")
-    assert any(p["path"] == "interviewWeakPointItems" for p in pending)
-
+    payload = {"status": "completed", "overallScore": 65, "reflection": {"weakPoints": ["项目贡献表述不明确"]}}
+    applied = _apply_interview_profile_updates(31, payload, None)
+    profile = store.read_user_profile()
+    assert profile.get("interviewWeakPointItems")
+    assert any(item["path"] == "interviewWeakPointItems" for item in applied)
+    assert store.list_pending_profile_updates() == []
     monkeypatch.undo()
 
 
-def test_resolved_weak_points_pending(temp_store) -> None:
-    from app.backend_api import _create_interview_pending_updates
+def test_resolved_weak_points_auto_write(temp_store) -> None:
+    from app.backend_api import _apply_interview_profile_updates
     import app.backend_api as bapi
 
     store = temp_store
     store.save_user_profile({"interviewWeakPoints": ["量化结果表达不足"], "memorySummary": ""})
-
     monkeypatch = __import__("pytest").MonkeyPatch()
     monkeypatch.setattr(store, "is_profile_write_enabled", lambda: True)
     monkeypatch.setattr(bapi, "get_backend_store", lambda: store)
@@ -152,14 +142,10 @@ def test_resolved_weak_points_pending(temp_store) -> None:
         "reflection": {"weakPoints": []},
         "interviewType": "project_deep_dive",
     }
-    _create_interview_pending_updates(32, payload, None)
-    pending = store.list_pending_profile_updates(evidence="interview_session:32")
-    resolved = [p for p in pending if "改善" in (p.get("reason") or "")]
-    assert len(resolved) >= 1, "should generate resolved weak point pending"
-    r = resolved[0]
-    assert r["path"] == "interviewWeakPointItems"
-    assert "量化" in str(r["oldValue"])
-
+    applied = _apply_interview_profile_updates(32, payload, None)
+    resolved = [item for item in applied if "改善" in (item.get("reason") or "")]
+    assert len(resolved) >= 1
+    assert store.list_pending_profile_updates() == []
     monkeypatch.undo()
 
 

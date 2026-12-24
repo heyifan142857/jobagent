@@ -33,7 +33,7 @@ _TOOL_RUNNING_SUMMARIES = {
     "search_interview_questions": "正在检索面试题...",
     "read_portrait": "正在读取求职档案...",
     "read_user_profile": "正在读取长期档案...",
-    "propose_profile_update": "正在整理档案更新建议...",
+    "propose_profile_update": "正在自动更新长期档案...",
     "commit_profile_update": "正在保存档案更新...",
     "update_portrait": "正在更新求职档案...",
     "list_artifacts": "正在查看上下文文件...",

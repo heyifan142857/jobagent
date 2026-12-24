@@ -22,10 +22,9 @@ from app.backend_api import _load_or_create_agent_context, _sync_interview_resul
 def temp_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     settings = SimpleNamespace(log_dir=str(tmp_path / "logs"))
     monkeypatch.setattr(backend_store_module, "get_settings", lambda: settings)
-    backend_store_module._store = None
     store = backend_store_module.BackendStore()
+    monkeypatch.setattr(backend_store_module, "_store", store)
     yield store
-    backend_store_module._store = None
 
 
 def test_backend_store_reads_and_commits_long_term_profile(temp_store) -> None:
@@ -721,17 +720,22 @@ def test_accept_pending_update_still_replaces_list_values(temp_store) -> None:
     assert profile["skills"] == ["Java"]
 
 
-def test_resume_upload_creates_pending_not_direct_profile_write(temp_store) -> None:
-    """parse-upload with profile_write=true creates pending items but does NOT
-    directly mutate user_profile."""
-    store = temp_store
-    store.save_user_profile({
-        "basicInfo": {"name": "原始"},
-        "careerGoals": {"targetRoles": []},
-        "skills": [],
-        "memorySummary": "",
-    })
+def _mock_upload_structured(monkeypatch, skills=None):
+    payload = {
+        "headline": "后端开发工程师",
+        "summary": "后端项目经验",
+        "skills": skills or ["Python", "Django"],
+        "education": ["计算机本科"],
+        "projects": ["订单服务"],
+        "experience": [],
+        "internships": [],
+    }
+    monkeypatch.setattr("app.backend_api._upload_structured", lambda text, role: payload)
 
+
+def test_resume_upload_auto_writes_profile_without_pending(temp_store, monkeypatch) -> None:
+    _mock_upload_structured(monkeypatch)
+    store = temp_store
     client = TestClient(app)
     file_content = "张三\n技能：Python, Django\n目标岗位：后端开发工程师"
     resp = client.post(
@@ -741,57 +745,52 @@ def test_resume_upload_creates_pending_not_direct_profile_write(temp_store) -> N
     )
     assert resp.status_code == 200
     data = resp.json()
+    assert data.get("pendingUpdates") == []
+    assert len(data.get("appliedProfileUpdates") or []) > 0
 
-    pending = data.get("pendingUpdates") or []
-    assert len(pending) > 0
+    owner = data["profileUserId"]
+    profile = store.read_user_profile(owner)
+    assert profile["basicInfo"]["name"] == "张三"
+    assert "Python" in profile["skills"]
+    assert profile["careerGoals"]["targetRoles"]
+    assert store.list_pending_profile_updates(user_id=owner) == []
+    assert len(store.list_user_profile_events(user_id=owner)) >= 1
 
-    profile = store.read_user_profile()
-    assert profile.get("basicInfo", {}).get("name") == "原始"
-    assert profile.get("skills") == []
-    assert profile.get("careerGoals", {}).get("targetRoles") == []
 
-
-def test_resume_upload_no_pending_when_profile_write_disabled(temp_store) -> None:
-    """When profile_write is globally disabled, resume upload must not create
-    pending items."""
+def test_resume_upload_no_pending_when_profile_write_disabled(temp_store, monkeypatch) -> None:
+    _mock_upload_structured(monkeypatch, ["Python"])
     store = temp_store
     store.set_memory_config_enabled(config_key="profile_write", enabled=False)
-
     client = TestClient(app)
-    file_content = "张三\n技能：Python\n目标岗位：后端开发"
     resp = client.post(
         "/api/resumes/parse-upload",
-        files={"file": ("resume.md", io.BytesIO(file_content.encode("utf-8")), "text/markdown")},
+        files={"file": ("resume.md", io.BytesIO("张三\nPython".encode("utf-8")))},
         data={"targetRole": "后端开发"},
     )
     assert resp.status_code == 200
     data = resp.json()
+    assert data.get("pendingUpdates") == []
+    assert data.get("appliedProfileUpdates") == []
+    profile = store.read_user_profile(data["profileUserId"])
+    assert "Python" not in (profile.get("skills") or [])
 
-    pending = data.get("pendingUpdates") or []
-    assert len(pending) == 0
 
-
-def test_pending_evidence_uses_resume_asset_id_not_filename(temp_store) -> None:
-    """parse-upload should reference actual resume_asset id in pending evidence,
-    not the raw file.name."""
+def test_auto_profile_update_evidence_uses_resume_asset_id(temp_store, monkeypatch) -> None:
+    _mock_upload_structured(monkeypatch, ["Python", "Docker"])
     store = temp_store
-
     client = TestClient(app)
-    file_content = "张三\n技能：Python\n目标岗位：后端开发"
     resp = client.post(
         "/api/resumes/parse-upload",
-        files={"file": ("resume.md", io.BytesIO(file_content.encode("utf-8")), "text/markdown")},
+        files={"file": ("resume.md", io.BytesIO("张三\nPython".encode()))},
         data={"targetRole": "后端开发"},
     )
     assert resp.status_code == 200
     data = resp.json()
-
-    pending = data.get("pendingUpdates") or []
     asset_id = data.get("assetId")
-    assert asset_id is not None
-    for item in pending:
-        for evidence_line in item.get("evidence") or []:
-            assert evidence_line == f"resume_asset:{asset_id}"
+    applied = data.get("appliedProfileUpdates") or []
+    assert asset_id is not None and applied
+    for item in applied:
+        assert item.get("evidence") == [f"resume_asset:{asset_id}"]
 
 
 def test_accept_pending_audit_event_contains_fields(temp_store) -> None:
@@ -829,56 +828,32 @@ def test_accept_pending_audit_event_contains_fields(temp_store) -> None:
     assert event_row["confidence"] == 0.85
 
 
-def test_user_profile_unchanged_after_parse_upload(temp_store) -> None:
-    """Full round: upload resume → profile unchanged; accept pendings →
-    profile updated; events recorded."""
+def test_user_profile_auto_updated_after_parse_upload(temp_store, monkeypatch) -> None:
+    """Full round: upload resume -> profile updated automatically, audit events recorded, no pending queue."""
+    _mock_upload_structured(monkeypatch, ["Go", "Kubernetes", "Docker"])
     store = temp_store
-    store.save_user_profile({
-        "basicInfo": {"name": "原始"},
-        "careerGoals": {"targetRoles": []},
-        "skills": [],
-        "memorySummary": "",
-    })
-
     client = TestClient(app)
-    file_content = "王五\n技能：Go, Kubernetes, Docker\n目标岗位：云原生开发工程师"
     resp = client.post(
         "/api/resumes/parse-upload",
-        files={"file": ("cloud.md", io.BytesIO(file_content.encode("utf-8")), "text/markdown")},
+        files={"file": ("cloud.md", io.BytesIO("王五\n技能：Go, Kubernetes, Docker\n目标岗位：云原生开发工程师".encode("utf-8")))},
         data={"targetRole": "云原生开发工程师"},
     )
     assert resp.status_code == 200
     upload_data = resp.json()
+    assert upload_data.get("pendingUpdates") == []
 
-    profile_after_upload = store.read_user_profile()
-    assert profile_after_upload["skills"] == []
-    assert profile_after_upload["careerGoals"]["targetRoles"] == []
-
-    pending_list = upload_data.get("pendingUpdates") or []
-    assert any(item["path"] == "skills" for item in pending_list)
-    assert any(item["path"] == "careerGoals.targetRoles" for item in pending_list)
-
-    scope = {"sessionId": upload_data["sessionId"]}
     owner = upload_data["profileUserId"]
     assert owner.startswith("person:")
-    assert client.get("/api/memory/profile", params=scope).json()["profile"]["userId"] == owner
-    for item in pending_list:
-        assert item["userId"] == owner
-        url = f"/api/memory/pending/{item['id']}/accept"
-        assert client.post(url).status_code == 404
-        assert client.post(url, params=scope).status_code == 200
-        assert client.post(url, params=scope).status_code == 409
+    profile_after_upload = store.read_user_profile(owner)
+    assert "Go" in profile_after_upload["skills"] or "Kubernetes" in profile_after_upload["skills"]
+    assert "云原生开发工程师" in profile_after_upload["careerGoals"]["targetRoles"]
 
-    assert store.read_user_profile()["skills"] == []
-    profile_after_accept = store.read_user_profile(owner)
-    assert any(skill in ("Go", "Kubernetes", "Docker") for skill in profile_after_accept["skills"])
-    assert "云原生开发工程师" in profile_after_accept["careerGoals"]["targetRoles"]
-
-    with store._connect() as conn:
-        event_count = conn.execute(
-            "select count(*) from user_profile_event"
-        ).fetchone()[0]
-    assert event_count > 0
+    scope = {"sessionId": upload_data["sessionId"]}
+    scoped_profile = client.get("/api/memory/profile", params=scope)
+    assert scoped_profile.status_code == 200
+    assert scoped_profile.json()["profile"]["userId"] == owner
+    events = client.get("/api/memory/events", params=scope)
+    assert events.status_code == 200 and len(events.json()["items"]) > 0
 
 
 def test_pending_list_shows_all_statuses(temp_store) -> None:
@@ -987,7 +962,7 @@ def test_interview_context_respects_memory_toggle(temp_store) -> None:
     assert any("项目结果量化不足" in item for item in (enabled.focus_instructions or []))
 
 
-def test_interview_completion_creates_pending_memory_summary(temp_store) -> None:
+def test_interview_completion_auto_writes_memory_summary(temp_store) -> None:
     store = temp_store
     context = AgentContext()
     session_id = store.create_conversation(context.to_dict())
@@ -1004,16 +979,17 @@ def test_interview_completion_creates_pending_memory_summary(temp_store) -> None
 
     _sync_interview_result_to_conversation(session_id, 42, payload, [{"speaker": "candidate", "content": "回答"}])
 
-    pending = store.list_pending_profile_updates()
-    paths = {item["path"] for item in pending}
+    assert store.list_pending_profile_updates() == []
+    events = store.list_user_profile_events()
+    paths = {item["path"] for item in events}
     assert "interviewWeakPointItems" in paths
     assert "memorySummaryStructured" in paths
-    summary_update = next(item for item in pending if item["path"] == "memorySummaryStructured")
-    assert "73" in str(summary_update["newValue"])
-    assert summary_update["evidence"] == ["interview_session:42"]
+    summary_event = next(item for item in events if item["path"] == "memorySummaryStructured")
+    assert "73" in str(summary_event["newValue"])
+    assert summary_event["evidence"] == ["interview_session:42"]
 
 
-def test_interview_sync_does_not_duplicate_pending_updates(temp_store) -> None:
+def test_interview_sync_does_not_duplicate_auto_updates(temp_store) -> None:
     store = temp_store
     context = AgentContext()
     context.profile_write_enabled = True
@@ -1029,10 +1005,12 @@ def test_interview_sync_does_not_duplicate_pending_updates(temp_store) -> None:
         },
     }
     _sync_interview_result_to_conversation(session_id, 42, payload, [{"speaker": "candidate", "content": "回答"}])
-    assert len(store.list_pending_profile_updates()) == 2
+    first_count = len(store.list_user_profile_events())
+    assert first_count >= 1
 
     _sync_interview_result_to_conversation(session_id, 42, payload, [{"speaker": "candidate", "content": "回答"}])
-    assert len(store.list_pending_profile_updates()) == 2, "should not duplicate pending updates for same interview session"
+    assert len(store.list_user_profile_events()) == first_count
+    assert store.list_pending_profile_updates() == []
 
 
 def test_weak_points_merge_containment_dedup(temp_store) -> None:
@@ -1056,7 +1034,7 @@ def test_no_pending_when_profile_write_disabled(temp_store) -> None:
     store = temp_store
     store.save_user_profile({"interviewWeakPoints": [], "memorySummary": ""})
 
-    from app.backend_api import _create_interview_pending_updates
+    from app.backend_api import _apply_interview_profile_updates
     import app.backend_api as bapi
 
     disabled_store = temp_store
@@ -1065,7 +1043,7 @@ def test_no_pending_when_profile_write_disabled(temp_store) -> None:
     monkeypatch.setattr(bapi, "get_backend_store", lambda: disabled_store)
 
     payload = {"status": "completed", "overallScore": 73, "reflection": {"weakPoints": ["test"]}}
-    _create_interview_pending_updates(99, payload, None)
+    _apply_interview_profile_updates(99, payload, None)
     pending = store.list_pending_profile_updates(evidence="interview_session:99")
     assert len(pending) == 0
 
@@ -1118,7 +1096,7 @@ def test_pending_created_for_independent_interview_no_conversation(temp_store) -
     store = temp_store
     store.save_user_profile({"interviewWeakPoints": [], "memorySummary": ""})
 
-    from app.backend_api import _create_interview_pending_updates
+    from app.backend_api import _apply_interview_profile_updates
     import app.backend_api as bapi
 
     monkeypatch = pytest.MonkeyPatch()
@@ -1134,10 +1112,10 @@ def test_pending_created_for_independent_interview_no_conversation(temp_store) -
             "nextFocus": "重点。",
         },
     }
-    _create_interview_pending_updates(101, payload, None)
-    pending = store.list_pending_profile_updates(evidence="interview_session:101")
-    assert len(pending) >= 1
-    paths = {item["path"] for item in pending}
+    applied = _apply_interview_profile_updates(101, payload, None)
+    assert len(applied) >= 1
+    assert store.list_pending_profile_updates(evidence="interview_session:101") == []
+    paths = {item["path"] for item in applied}
     assert "interviewWeakPointItems" in paths or "memorySummaryStructured" in paths
 
     monkeypatch.undo()
@@ -1163,9 +1141,10 @@ def test_sync_without_conversation_creates_pending_via_real_call_chain(temp_stor
         },
     }
     _sync_interview_result_to_conversation(None, 202, payload, [{"speaker": "candidate", "content": "答"}])
-    pending = store.list_pending_profile_updates(evidence="interview_session:202")
-    assert len(pending) >= 1, "real sync path with no conversation should still create pending updates"
-    paths = {item["path"] for item in pending}
+    assert store.list_pending_profile_updates(evidence="interview_session:202") == []
+    events = store.list_user_profile_events()
+    assert len(events) >= 1, "real sync path with no conversation should auto write profile"
+    paths = {item["path"] for item in events}
     assert "interviewWeakPointItems" in paths or "memorySummaryStructured" in paths
 
     monkeypatch.undo()
@@ -1325,28 +1304,23 @@ def test_shared_memory_off_snapshot_has_asset_and_candidate(temp_store) -> None:
     assert snapshot["candidate"] is not None
 
 
-def test_shared_memory_on_still_generates_pending_updates(temp_store) -> None:
+def test_shared_memory_on_auto_writes_profile(temp_store, monkeypatch) -> None:
+    _mock_upload_structured(monkeypatch, ["Java", "Redis"])
     store = temp_store
     store.set_memory_config_enabled(config_key="shared_memory", enabled=True)
-    store.save_user_profile({
-        "basicInfo": {"name": "长期用户"},
-        "careerGoals": {"targetRoles": ["后端"]},
-        "skills": ["Java"],
-        "memorySummary": "长期方向",
-    })
-
+    store.set_memory_config_enabled(config_key="profile_write", enabled=True)
     client = TestClient(app)
     resp = client.post(
         "/api/resumes/parse-upload",
-        files={"file": ("test.md", io.BytesIO("Python Django 两年经验".encode()))},
-        data={"targetRole": "Python工程师"},
+        files={"file": ("test.md", io.BytesIO("张三\nJava Redis 项目经验".encode()))},
+        data={"targetRole": "后端工程师"},
     )
     assert resp.status_code == 200
     data = resp.json()
-    pending = data.get("pendingUpdates") or []
-    assert len(pending) >= 1
-    paths = {p["path"] for p in pending}
-    assert "skills" in paths or "careerGoals.targetRoles" in paths or "memorySummary" in paths
+    assert data.get("pendingUpdates") == []
+    assert len(data.get("appliedProfileUpdates") or []) >= 1
+    owner = data["profileUserId"]
+    assert "Java" in store.read_user_profile(owner)["skills"]
 
 def test_stale_profile_suggestion_cannot_replace_manual_edit(temp_store):
     owner = "person:Jan"
@@ -1456,3 +1430,22 @@ def test_removing_summary_does_not_restore_old_structured_text(temp_store):
     assert temp_store.read_user_profile()["memorySummaryStructured"]["rollingSummary"] == "新摘要"
     temp_store.commit_profile_update(path="memorySummary", operation="remove")
     assert not temp_store.read_user_profile()["memorySummary"]
+
+
+
+def test_accept_all_pending_profile_updates_bulk_writes_legacy_items(temp_store) -> None:
+    store = temp_store
+    store.create_pending_profile_update(
+        user_id="default-user", source_type="legacy", operation="merge",
+        path="skills", new_value=["Rust"], old_value=[], evidence=["legacy-1"],
+    )
+    store.create_pending_profile_update(
+        user_id="default-user", source_type="legacy", operation="update",
+        path="careerGoals.targetRoles", new_value=["Java 后端"], old_value=[], evidence=["legacy-2"],
+    )
+    result = store.accept_all_pending_profile_updates(user_id="default-user")
+    assert result["acceptedCount"] == 2 and result["conflictIds"] == []
+    assert store.list_pending_profile_updates(user_id="default-user") == []
+    profile = store.read_user_profile("default-user")
+    assert "Rust" in profile["skills"]
+    assert "Java 后端" in profile["careerGoals"]["targetRoles"]

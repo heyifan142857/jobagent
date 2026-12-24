@@ -194,10 +194,28 @@ class ResumeToneCorrection(AppModel):
 class ResumeUserInputRequest(AppModel):
     """向用户请求补充信息"""
 
-    request_type: str = Field(alias="type")  # "missing_project" | "missing_evidence" | "typo_confirmation"
+    request_type: str = Field(alias="type")
     message: str
     fields: list[str] = Field(default_factory=list)
     related_item_id: str | None = Field(default=None, alias="relatedItemId")
+    id: str | None = None
+    question: str | None = None
+    hint: str | None = None
+    placeholder: str | None = None
+    anchor_text: str | None = Field(default=None, alias="anchorText")
+    project_name: str | None = Field(default=None, alias="projectName")
+    project_index: int | None = Field(default=None, alias="projectIndex")
+    project_key: str | None = Field(default=None, alias="projectKey")
+
+
+class ResumeClarification(AppModel):
+    question_id: str = Field(alias="questionId")
+    field: str = ""
+    answer: str
+    project_key: str | None = Field(default=None, alias="projectKey")
+    project_name: str | None = Field(default=None, alias="projectName")
+    project_index: int | None = Field(default=None, alias="projectIndex")
+    original_text: str | None = Field(default=None, alias="originalText")
 
 
 class ResumeReviewDecision(AppModel):
@@ -274,6 +292,10 @@ class ResumeRequest(AppModel):
     structured_resume_edited: bool = Field(default=False, alias="structuredResumeEdited")
     review_decisions: list[ResumeReviewDecision] = Field(default_factory=list, alias="reviewDecisions")
     user_supplements: list[dict[str, Any]] = Field(default_factory=list, alias="userSupplements")
+    plan_mode: Literal["off", "preview", "continue"] = Field(default="off", alias="planMode")
+    auto_review: bool = Field(default=False, alias="autoReview")
+    clarifications: list[ResumeClarification] = Field(default_factory=list)
+    edit_instructions: str | None = Field(default=None, alias="editInstructions")
     # ── Two-phase review workflow fields ──
     phase: Literal["draft", "finalize"] = "draft"
     review_session_id: str | None = Field(default=None, alias="reviewSessionId")
@@ -306,6 +328,7 @@ class ResumeResponse(AppModel):
     review_preview_resume: ResumeVariant | None = Field(default=None, alias="reviewPreviewResume")
     review_session_id: str | None = Field(default=None, alias="reviewSessionId")
     review_phase: Literal["draft", "supplementary"] = Field(default="draft", alias="reviewPhase")
+    optimization_plan: list[str] = Field(default_factory=list, alias="optimizationPlan")
 
 
 class InterviewTurn(AppModel):
@@ -468,6 +491,10 @@ class ResumeApiPayload(AppModel):
     structuredResumeEdited: bool = Field(default=False, alias="structuredResumeEdited")
     reviewDecisions: list[ResumeReviewDecision] | None = Field(default=None, alias="reviewDecisions")
     userSupplements: list[dict[str, Any]] | None = Field(default=None, alias="userSupplements")
+    plan_mode: Literal["off", "preview", "continue"] = Field(default="off", alias="planMode")
+    autoReview: bool = Field(default=False, alias="autoReview")
+    clarifications: list[ResumeClarification] = Field(default_factory=list)
+    editInstructions: str | None = Field(default=None, alias="editInstructions")
     # ── Two-phase review workflow fields ──
     phase: Literal["draft", "finalize"] = "draft"
     reviewSessionId: str | None = Field(default=None, alias="reviewSessionId")

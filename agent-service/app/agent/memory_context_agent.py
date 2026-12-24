@@ -2,7 +2,7 @@
 a context packet.  Also handles post-execution profile update suggestions.
 
 This agent is invoked BEFORE and AFTER other workflow stages to prepare
-context and propose updates.  It does NOT commit profile updates directly.
+context and delegate validated profile updates to the memory tool.
 """
 
 from __future__ import annotations

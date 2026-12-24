@@ -105,9 +105,11 @@ class UploadService:
             skills=candidate_payload.get("skills") or [],
             target_roles=[inferred_target_role] if inferred_target_role else [],
         )
-        pending = self._profiles.propose_resume_updates(
+        profile_write_enabled = bool(context.profile_write_enabled and self._store.is_profile_write_enabled())
+        applied_updates = self._profiles.apply_resume_updates(
             profile, candidate_payload, structured, extracted_text, context.session_id, asset_id,
-        ) if context.profile_write_enabled and self._store.is_profile_write_enabled() else []
+        ) if profile_write_enabled else []
+        profile = self._store.read_user_profile(profile_user_id) if applied_updates else profile
         context.user_profile = profile if context.memory_sharing_enabled else {}
         context.resume_text = extracted_text
         context.candidate = candidate_payload
@@ -147,7 +149,9 @@ class UploadService:
             "structuredResume": structured,
             "candidateId": candidate_id,
             "profile": profile,
-            "pendingUpdates": pending,
+            "profileWriteEnabled": profile_write_enabled,
+            "appliedProfileUpdates": applied_updates,
+            "pendingUpdates": [],
         }
 
     @staticmethod
@@ -163,15 +167,23 @@ class UploadService:
         ]
 
     def build_persist_trace(self, result: dict[str, Any]) -> list[dict[str, Any]]:
+        write_enabled = bool(result.get("profileWriteEnabled"))
+        applied_count = len(result.get("appliedProfileUpdates") or [])
+        summary = (
+            f"简历已保存，长期画像已自动同步 {applied_count} 项更新"
+            if write_enabled
+            else "简历已保存到当前会话，长期记忆自动写入已关闭"
+        )
         return [
             *self.upload_trace("resume.parse_upload"),
             *self._store.profile_memory_trace(
-                "profile_update_pending",
-                "简历已保存，长期画像仅在确认后更新",
+                "profile_update_auto_applied",
+                summary,
                 {
                     "sessionId": result["sessionId"],
                     "candidateId": result.get("candidateId"),
-                    "pendingUpdateCount": len(result["pendingUpdates"]),
+                    "appliedUpdateCount": applied_count,
+                    "profileWriteEnabled": write_enabled,
                 },
             ),
         ]
@@ -226,6 +238,8 @@ class UploadService:
             "extractedText": result["extractedText"],
             "structuredResume": result["structuredResume"],
             "pendingUpdates": result["pendingUpdates"],
+            "appliedProfileUpdates": result.get("appliedProfileUpdates", []),
+            "profileWriteEnabled": result.get("profileWriteEnabled", False),
             "trace": self.build_persist_trace(result),
             "warnings": [],
             "persistStatus": "completed",

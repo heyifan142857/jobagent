@@ -97,23 +97,55 @@ def _build_resume_request(
     phase: str | None = None,
     review_session_id: str | None = None,
     reviewSessionId: str | None = None,
+    target_role: str | None = None,
+    resume_asset_id: int | None = None,
+    modification_request: str | None = None,
+    modificationRequest: str | None = None,
+    supplement_text: str | None = None,
+    supplementText: str | None = None,
+    auto_review: bool = True,
     **_: Any,
 ) -> ResumeRequest:
-    """Build a ResumeRequest from tool arguments, with fallback logic."""
-    resume_text = resume_text or _resume_text_from_session(session_id)
-    candidate = candidate or _candidate_from_session(session_id) or _fallback_candidate()
+    """Build a resume request anchored to the session's latest active draft."""
+    context = _load_context(session_id)
+    resume_text = resume_text or (context.active_resume_text() if context else None) or _resume_text_from_session(session_id)
+    candidate = candidate or _candidate_from_session(session_id) or _fallback_candidate(target_role)
     if not isinstance(candidate, dict):
-        candidate = _fallback_candidate()
+        candidate = _fallback_candidate(target_role)
     profile = CandidateProfile.model_validate(candidate)
+    if target_role and target_role.strip():
+        profile = profile.model_copy(update={"target_role": target_role.strip()})
+
+    instruction = (modification_request or modificationRequest or "").strip()
+    prior_result = (context.tool_results.get("generate_resume") or {}) if context else {}
+    if not instruction and isinstance(prior_result, dict) and prior_result.get("optimizedResume") and context:
+        messages = context.conversation_messages or context.history
+        last_user = next(
+            (str(m.get("content") or "").strip() for m in reversed(messages) if m.get("role") == "user"),
+            "",
+        )
+        generic_starts = ("帮我优化", "优化一下简历", "帮我优化一下简历")
+        if last_user and len(last_user) < 600 and not last_user.startswith(generic_starts):
+            instruction = last_user
+
+    supplement = (supplement_text or supplementText or "").strip()
+    if supplement:
+        resume_text = "\n\n".join(filter(None, [resume_text, f"【用户补充的真实经历】\n{supplement}"]))
+
+    effective_phase = phase or "draft"
     return ResumeRequest(
         candidate=profile,
         resume_text=resume_text,
         target_job_id=target_job_id,
         structured_resume=None,
         job_snapshot=job_snapshot,
+        resume_asset_id=resume_asset_id,
         conversation_session_id=session_id,
-        phase=phase or "draft",
+        phase=effective_phase,
         review_session_id=review_session_id or reviewSessionId,
+        plan_mode="off",
+        auto_review=bool(auto_review) if effective_phase == "draft" else False,
+        edit_instructions=instruction or None,
     )
 
 
@@ -126,7 +158,7 @@ def _run_generate_resume(
     phase: str | None = None,
     review_session_id: str | None = None,
     reviewSessionId: str | None = None,
-    **_: Any,
+    **extra: Any,
 ) -> dict:
     from .resume_events import iter_resume_events_as_dict
 
@@ -139,6 +171,7 @@ def _run_generate_resume(
         phase=phase,
         review_session_id=review_session_id,
         reviewSessionId=reviewSessionId,
+        **extra,
     )
     return iter_resume_events_as_dict(request)
 
@@ -479,6 +512,19 @@ def _profile_path_value(profile: dict[str, Any], path: str) -> Any:
     return current
 
 
+def _profile_write_allowed(store: Any, session_id: int | None) -> bool:
+    if not store.is_profile_write_enabled():
+        return False
+    if session_id is not None:
+        try:
+            conversation = store.get_conversation(session_id)
+            if conversation and isinstance(conversation.get("context"), dict):
+                return bool(conversation["context"].get("profile_write_enabled", True))
+        except Exception:
+            return False
+    return True
+
+
 def _run_propose_profile_update(
     operation: str,
     path: str,
@@ -503,19 +549,11 @@ def _run_propose_profile_update(
         }
 
     store = get_backend_store()
-    profile_write_enabled = store.is_profile_write_enabled()
-    if session_id is not None:
-        try:
-            conversation = store.get_conversation(session_id)
-            if conversation and isinstance(conversation.get("context"), dict):
-                profile_write_enabled = bool(conversation["context"].get("profile_write_enabled", True))
-        except Exception:
-            pass
-    if not profile_write_enabled:
+    if not _profile_write_allowed(store, session_id):
         return {
             "skipped": True,
             "reason": "profile_write_disabled",
-            "message": "用户已关闭长期画像写入，本次不生成画像更新建议。",
+            "message": "用户已关闭长期记忆自动写入，本次仅保留在当前会话。",
         }
 
     accepted, gate_reason = should_accept_chat_profile_update(path, new_value, confidence, evidence)
@@ -524,26 +562,18 @@ def _run_propose_profile_update(
 
     evidence_items = evidence or []
     evidence_key = str(evidence_items[0]).strip() if evidence_items else ""
-    if evidence_key:
-        existing = store.find_pending_update_by_evidence(evidence_key, user_id=user_id, path=path)
-        if existing is not None:
-            return existing
+    if evidence_key and store.has_profile_event_by_evidence(evidence_key, user_id=user_id, path=path):
+        return {"skipped": True, "reason": "duplicate_evidence", "path": path}
 
-    if old_value is None:
-        old_value = _profile_path_value(store.read_user_profile(user_id), path)
-
-    return store.create_pending_profile_update(
-        source_type="agent_profile_suggestion",
-        operation=operation,
-        path=path,
-        new_value=new_value,
-        old_value=old_value,
-        reason=reason,
-        evidence=evidence_items,
-        confidence=confidence,
-        user_id=user_id,
-        session_id=session_id,
+    committed = store.commit_profile_update_if_changed(
+        operation=operation, path=path, new_value=new_value,
+        reason=reason, evidence=evidence_items, confidence=confidence,
+        user_id=user_id, session_id=session_id, tool_call_id=tool_call_id,
     )
+    if not committed.get("applied"):
+        return {"skipped": True, "reason": "no_change", "path": path}
+
+    return {**committed, "sourceType": "agent_profile_suggestion", "status": "applied"}
 
 
 def _run_commit_profile_update(
@@ -562,7 +592,7 @@ def _run_commit_profile_update(
     from ...backend_store import get_backend_store
 
     store = get_backend_store()
-    if not store.is_profile_write_enabled():
+    if not _profile_write_allowed(store, session_id):
         return {
             "error": "profile_write_enabled is disabled for this user. Use propose_profile_update instead.",
             "operation": operation,
@@ -952,9 +982,12 @@ def _summary_read_user_profile(result: Any) -> str:
 
 
 def _summary_propose_profile_update(result: Any) -> str:
-    if isinstance(result, dict) and result.get("eventId"):
-        return "已生成画像更新建议"
-    return "画像更新建议已生成"
+    if isinstance(result, dict):
+        if result.get("autoApplied") or result.get("applied"):
+            return "已自动写入长期画像"
+        if result.get("skipped"):
+            return "本次画像无需重复写入"
+    return "长期画像已处理"
 
 
 def _summary_commit_profile_update(result: Any) -> str:
@@ -1004,15 +1037,24 @@ def _response_match_jobs(result: Any, label: str) -> str:
 
 
 def _response_generate_resume(result: Any, label: str) -> str:
-    if isinstance(result, dict) and "suggestions" in result:
-        suggestions = result.get("suggestions", [])[:3]
-        lines = ["简历优化完成。"]
-        if result.get("gapAnalysis", {}).get("score") is not None:
-            lines.append(f"- 匹配度：{result['gapAnalysis']['score']}%")
-        for suggestion in suggestions:
-            lines.append(f"- {suggestion}")
+    if not isinstance(result, dict):
+        return "简历优化已处理。"
+    if result.get("status") == "needs_input":
+        requests = result.get("needsUserInput") or []
+        questions = [str(item.get("message") or "").strip() for item in requests if isinstance(item, dict) and item.get("message")]
+        lines = ["简历里还缺少一些关键项目信息。直接在这条对话里告诉我真实情况就行："]
+        lines.extend(f"- {q}" for q in questions[:4])
+        lines.append("如果某项没有或记不清，直接说跳过即可；补充后我会一次性生成可用终稿。")
         return "\n".join(lines)
-    return "简历优化完成，已生成一版优化后的完整简历。"
+
+    lines = ["已基于当前简历稿完成优化，下方简历卡可以直接导出。"]
+    gap = result.get("gapAnalysis") or {}
+    if isinstance(gap, dict) and gap.get("score") is not None:
+        lines.append(f"- 当前岗位匹配度：{gap['score']}%")
+    for suggestion in (result.get("suggestions") or [])[:3]:
+        lines.append(f"- {suggestion}")
+    lines.append("想继续调整直接说就行，比如「把第二个项目精简一点」或「突出 Redis 缓存细节」，我会在这一版上继续改。")
+    return "\n".join(lines)
 
 
 def _response_start_interview(result: Any, label: str) -> str:

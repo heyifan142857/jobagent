@@ -458,7 +458,7 @@ def _resume_response(candidate_id: int | None, target_job_id: str | None, respon
     targeted_asset_id = None
     optimized_asset_id = None
     store = get_backend_store()
-    if persist:
+    if persist and status != "needs_input":
         if base_resume:
             base_asset_id = store.save_resume_asset(
                 candidate_id=candidate_id,
@@ -467,7 +467,7 @@ def _resume_response(candidate_id: int | None, target_job_id: str | None, respon
                 structured_content=payload.get("structuredResume"),
                 rendered_markdown=base_resume.get("markdown"),
             )
-        if targeted_resume:
+        if targeted_resume and targeted_resume.get("markdown"):
             targeted_asset_id = store.save_resume_asset(
                 candidate_id=candidate_id,
                 target_job_id=target_job_id,
@@ -510,6 +510,7 @@ def _resume_response(candidate_id: int | None, target_job_id: str | None, respon
         "needsUserInput": payload.get("needsUserInput") or [],
         "reviewPreviewResume": payload.get("reviewPreviewResume"),
         "reviewSessionId": payload.get("reviewSessionId"),
+        "optimizationPlan": payload.get("optimizationPlan") or [],
     }
 
 
@@ -570,6 +571,10 @@ def _resume_request_from_payload(payload: ResumeApiPayload, candidate_dict: dict
         reviewDecisions=payload.reviewDecisions or [],
         userSupplements=payload.userSupplements or [],
         phase=payload.phase,
+        planMode=payload.plan_mode,
+        autoReview=payload.autoReview,
+        clarifications=payload.clarifications,
+        editInstructions=payload.editInstructions,
         reviewSessionId=payload.reviewSessionId,
     )
 
@@ -796,7 +801,7 @@ def _sync_interview_result_to_conversation(
     if payload.get("status") != "completed":
         return
 
-    _create_interview_pending_updates(interview_session_id, payload, conversation_session_id)
+    _apply_interview_profile_updates(interview_session_id, payload, conversation_session_id)
 
     if not conversation_session_id:
         return
@@ -842,106 +847,86 @@ def _sync_interview_result_to_conversation(
         store.update_conversation(conversation_session_id, context.to_dict())
 
 
-def _create_interview_pending_updates(
+def _apply_interview_profile_updates(
     interview_session_id: int,
     payload: dict[str, Any],
     conversation_session_id: int | None = None,
-) -> None:
+) -> list[dict[str, Any]]:
     if payload.get("status") != "completed":
-        return
+        return []
     store = get_backend_store()
-    reflection = payload.get("reflection") or {}
-    raw_weak_points = [str(item).strip() for item in (reflection.get("weakPoints") or reflection.get("weak_points") or []) if str(item).strip()]
-    weak_points = [w for w in raw_weak_points if is_actionable_weak_point(w)]
-    evidence_key = f"interview_session:{interview_session_id}"
     profile_write_enabled = store.is_profile_write_enabled()
-    WEAK_POINTS_CONFIDENCE = 0.78
-    SUMMARY_CONFIDENCE = 0.72
-
-    overall_score = payload.get("overallScore")
-    if overall_score is not None and int(overall_score) >= 85:
-        weak_points = []
-
     user_id = "default-user"
     if conversation_session_id:
         snapshot = store.load_memory_snapshot(session_id=conversation_session_id)
         if not snapshot["conversation"] or not snapshot["profileWriteEnabled"]:
-            return
+            return []
         user_id = snapshot["userId"]
-    profile = store.read_user_profile(user_id)
-    current_items = list(profile.get("interviewWeakPointItems") or [])
+    if not profile_write_enabled:
+        return []
 
-    if profile_write_enabled and weak_points and WEAK_POINTS_CONFIDENCE >= 0.6:
-        existing = store.find_pending_update_by_evidence(evidence_key, user_id=user_id, path="interviewWeakPointItems")
-        if existing is None:
-            evidence_text = str(reflection.get("suggestions") or "")
-            next_items = merge_interview_weak_point_items(
-                current_items,
-                weak_points,
-                session_id=interview_session_id,
-                score=int(overall_score) if overall_score is not None else None,
-                evidence_summary=evidence_text,
-            )
-            if next_items != current_items:
-                store.create_pending_profile_update(
-                    user_id=user_id, source_type="interview_reflection",
-                    operation="update",
-                    path="interviewWeakPointItems",
-                    new_value=next_items,
-                    old_value=current_items,
-                    reason="面试复盘发现薄弱点，请确认后写入长期画像",
-                    evidence=[evidence_key],
-                    confidence=WEAK_POINTS_CONFIDENCE,
-                    session_id=conversation_session_id,
-                )
+    reflection = payload.get("reflection") or {}
+    raw_weak_points = [str(item).strip() for item in (reflection.get("weakPoints") or reflection.get("weak_points") or []) if str(item).strip()]
+    weak_points = [w for w in raw_weak_points if is_actionable_weak_point(w)]
+    overall_score = payload.get("overallScore")
+    evidence_key = f"interview_session:{interview_session_id}"
+    applied: list[dict[str, Any]] = []
 
-    if profile_write_enabled and overall_score is not None and int(overall_score) >= 85:
-        resolved = infer_resolved_weak_points(
-            [str(w) for w in (profile.get("interviewWeakPoints") or [])],
-            raw_weak_points,
-            int(overall_score),
-            payload.get("interviewType", "simple"),
+    if overall_score is not None and int(overall_score) >= 85:
+        weak_points = []
+
+    if weak_points and not store.has_profile_event_by_evidence(evidence_key, user_id=user_id, path="interviewWeakPointItems"):
+        profile = store.read_user_profile(user_id)
+        current_items = list(profile.get("interviewWeakPointItems") or [])
+        next_items = merge_interview_weak_point_items(
+            current_items, weak_points, session_id=interview_session_id,
+            score=int(overall_score) if overall_score is not None else None,
+            evidence_summary=str(reflection.get("suggestions") or ""),
         )
-        if resolved:
-            next_items = resolve_or_improve_weak_point_items(
-                current_items,
-                resolved,
-                session_id=interview_session_id,
-                score=int(overall_score),
-            )
-            existing_ev = store.find_pending_update_by_evidence(evidence_key, user_id=user_id, path="interviewWeakPointItems")
-            if existing_ev is None and next_items != current_items:
-                store.create_pending_profile_update(
-                    user_id=user_id, source_type="interview_reflection",
-                    operation="update",
-                    path="interviewWeakPointItems",
-                    new_value=next_items,
-                    old_value=current_items,
-                    reason=f"本次面试 ({overall_score} 分) 显示以下弱点已有改善：{'、'.join(resolved)}",
-                    evidence=[evidence_key],
-                    confidence=0.7,
-                    session_id=conversation_session_id,
-                )
+        result = store.commit_profile_update_if_changed(
+            user_id=user_id, operation="update", path="interviewWeakPointItems", new_value=next_items,
+            reason="面试复盘自动更新薄弱点", evidence=[evidence_key], confidence=0.78,
+            session_id=conversation_session_id,
+        )
+        if result.get("applied"):
+            applied.append(result)
 
-    if profile_write_enabled and SUMMARY_CONFIDENCE >= 0.6:
-        existing = store.find_pending_update_by_evidence(evidence_key, user_id=user_id, path="memorySummaryStructured")
-        if existing is None:
-            current = profile.get("memorySummaryStructured") or {}
-            next_summary = build_memory_summary_structured(profile, payload)
-            new_text = render_memory_summary(next_summary)
-            old_text = str(profile.get("memorySummary") or "").strip()
-            if summary_changed_significantly(old_text, new_text):
-                store.create_pending_profile_update(
-                    user_id=user_id, source_type="interview_reflection",
-                    operation="update",
-                    path="memorySummaryStructured",
-                    new_value=next_summary,
-                    old_value=current,
-                    reason="面试完成，摘要可能改进长期画像，请确认后写入",
-                    evidence=[evidence_key],
-                    confidence=SUMMARY_CONFIDENCE,
-                    session_id=conversation_session_id,
+    if overall_score is not None and int(overall_score) >= 85:
+        if not store.has_profile_event_by_evidence(evidence_key, user_id=user_id, path="interviewWeakPointItems"):
+            profile = store.read_user_profile(user_id)
+            current_items = list(profile.get("interviewWeakPointItems") or [])
+            resolved = infer_resolved_weak_points(
+                [str(w) for w in (profile.get("interviewWeakPoints") or [])], raw_weak_points,
+                int(overall_score), payload.get("interviewType", "simple"),
+            )
+            if resolved:
+                next_items = resolve_or_improve_weak_point_items(
+                    current_items, resolved, session_id=interview_session_id, score=int(overall_score),
                 )
+                result = store.commit_profile_update_if_changed(
+                    user_id=user_id, operation="update", path="interviewWeakPointItems", new_value=next_items,
+                    reason=f"本次面试 ({overall_score} 分) 显示以下弱点已有改善：{'、'.join(resolved)}",
+                    evidence=[evidence_key], confidence=0.7, session_id=conversation_session_id,
+                )
+                if result.get("applied"):
+                    applied.append(result)
+
+    if not store.has_profile_event_by_evidence(evidence_key, user_id=user_id, path="memorySummaryStructured"):
+        profile = store.read_user_profile(user_id)
+        current = profile.get("memorySummaryStructured") or {}
+        next_summary = build_memory_summary_structured(profile, payload)
+        new_text = render_memory_summary(next_summary)
+        old_text = str(profile.get("memorySummary") or "").strip()
+        if summary_changed_significantly(old_text, new_text):
+            result = store.commit_profile_update_if_changed(
+                user_id=user_id, operation="update", path="memorySummaryStructured", new_value=next_summary,
+                reason="面试完成自动更新长期摘要", evidence=[evidence_key], confidence=0.72,
+                session_id=conversation_session_id,
+            )
+            if result.get("applied"):
+                applied.append(result)
+
+    return applied
 
 
 def _stream(iterator, mapper):
@@ -1127,6 +1112,11 @@ def accept_pending_memory_update(update_id: int, sessionId: int | None = None) -
     if item is None:
         raise HTTPException(status_code=404, detail="Pending memory update not found")
     return {"item": item}
+
+
+def accept_all_pending_memory_updates(sessionId: int | None = None) -> dict[str, Any]:
+    store = get_backend_store()
+    return store.accept_all_pending_profile_updates(user_id=_memory_owner(sessionId))
 
 
 def reject_pending_memory_update(update_id: int, sessionId: int | None = None) -> dict[str, Any]:
@@ -1701,6 +1691,7 @@ def update_resume(asset_id: int, payload: UpdateResumeApiPayload = Body(...)) ->
         asset_id,
         title=payload.title,
         target_role=payload.targetRole or payload.target_role,
+        markdown=payload.markdown,
     )
     if not updated:
         raise HTTPException(status_code=404, detail="Resume asset not found")
@@ -2640,3 +2631,90 @@ def chat_stream(request: Request, payload: ChatRequest = Body(...)) -> Streaming
             interview_metadata=_chat_interview_metadata(payload),
         ),
     )
+
+
+def continue_resume_in_chat(session_id: int, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    from .agent.context import AgentContext
+    from .models import ResumeGapAnalysis, ResumeVariant
+    from .services.resume_binding_service import update_session_resume_binding
+
+    store = get_backend_store()
+    saved = store.get_conversation(session_id)
+    if not saved or saved.get("archivedAt"):
+        raise HTTPException(status_code=404, detail="Chat session not found")
+    markdown = str(payload.get("markdown") or "").strip()
+    if not markdown:
+        raise HTTPException(status_code=400, detail="续改简历正文不能为空")
+
+    context_dict = dict(saved.get("context") or {})
+    previous_resume = (context_dict.get("tool_results") or {}).get("generate_resume") or {}
+    raw_structured = payload.get("structuredResume") or previous_resume.get("structuredResume") or {}
+    if isinstance(raw_structured, dict):
+        structured_data = {
+            "headline": raw_structured.get("headline") or target_fallback_title(payload, context_dict),
+            "summary": raw_structured.get("summary") or "",
+            "skills": raw_structured.get("skills") or [],
+            "education": raw_structured.get("education") or [],
+            "projects": raw_structured.get("projects") or [],
+            "experience": raw_structured.get("experience") or [],
+            "internships": raw_structured.get("internships") or [],
+        }
+    else:
+        structured_data = {
+            "headline": target_fallback_title(payload, context_dict), "summary": "",
+            "skills": [], "education": [], "projects": [], "experience": [], "internships": [],
+        }
+
+    title = str(payload.get("title") or (previous_resume.get("optimizedResume") or {}).get("title") or "优化简历").strip() or "优化简历"
+    target_role = str(payload.get("targetRole") or (context_dict.get("candidate") or {}).get("targetRole") or "").strip()
+    asset_id = store.save_resume_asset(
+        candidate_id=saved.get("candidateId"),
+        session_id=session_id,
+        target_job_id=context_dict.get("target_job_id"),
+        source_type="GENERATED_OPTIMIZED",
+        title=title,
+        target_role=target_role or None,
+        rendered_markdown=markdown,
+        structured_content=structured_data,
+    )
+    update_session_resume_binding(store, session_id, {"mode": "manual", "assetId": asset_id})
+
+    previous_base = previous_resume.get("baseResume") if isinstance(previous_resume.get("baseResume"), dict) else {}
+    resume_response = ResumeResponse(
+        status="completed",
+        structuredResume=StructuredResume.model_validate(structured_data),
+        baseResume=ResumeVariant(title=previous_base.get("title") or title, markdown=previous_base.get("markdown") or markdown),
+        targetedResume=ResumeVariant(title=title, markdown=markdown),
+        optimizedResume=ResumeVariant(title=title, markdown=markdown),
+        jobDescription=JobDescriptionAnalysis.model_validate(previous_resume.get("jobDescription") or {}),
+        gapAnalysis=ResumeGapAnalysis(
+            matched=(previous_resume.get("gapAnalysis") or {}).get("matched") or [],
+            missing=(previous_resume.get("gapAnalysis") or {}).get("missing") or [],
+            weakExpressions=(previous_resume.get("gapAnalysis") or {}).get("weakExpressions") or [],
+            score=int((previous_resume.get("gapAnalysis") or {}).get("score") or 0),
+        ),
+        modifications=previous_resume.get("modifications") or [],
+        suggestions=previous_resume.get("suggestions") or ["直接告诉我要修改的部分，我会在这一版上继续调整。"],
+        trace=[],
+        warnings=[],
+        reviewItems=[],
+        needsUserInput=[],
+    )
+
+    latest_saved = store.get_conversation(session_id)
+    agent_context = AgentContext.from_dict(latest_saved["context"])
+    agent_context.session_id = session_id
+    if target_role:
+        candidate = dict(agent_context.candidate or {})
+        candidate["targetRole"] = target_role
+        agent_context.candidate = candidate
+    agent_context.tool_results["generate_resume"] = resume_response.model_dump(by_alias=True)
+    agent_context.add_assistant_message(
+        f"已把「{title}」设为当前会话的修改底稿。你可以直接说想改哪里，例如「把第二个项目精简一点」或「突出 Redis 缓存细节」，我会在这版基础上继续改。"
+    )
+    store.update_conversation(session_id, agent_context.to_dict(), latest_saved.get("candidateId"))
+    return get_chat_session(session_id)
+
+
+def target_fallback_title(payload: dict[str, Any], context_dict: dict[str, Any]) -> str:
+    return str(payload.get("title") or (context_dict.get("candidate") or {}).get("targetRole") or "简历")

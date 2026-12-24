@@ -1034,20 +1034,22 @@ class BackendStore:
         *,
         title: str | None = None,
         target_role: str | None = None,
+        markdown: str | None = None,
     ) -> bool:
         with self._write_lock, self._connect() as connection:
-            row = connection.execute("select title, target_role from resume_asset where id = ? and deleted_at is null", (asset_id,)).fetchone()
+            row = connection.execute("select title, target_role, rendered_markdown from resume_asset where id = ? and deleted_at is null", (asset_id,)).fetchone()
             if row is None:
                 return False
             next_title = title if title is not None else row["title"]
             next_target_role = target_role if target_role is not None else row["target_role"]
+            next_markdown = markdown if markdown is not None else row["rendered_markdown"]
             cursor = connection.execute(
                 """
                 update resume_asset
-                set title = ?, target_role = ?, updated_at = current_timestamp
+                set title = ?, target_role = ?, rendered_markdown = ?, updated_at = current_timestamp
                 where id = ? and deleted_at is null
                 """,
-                (next_title, next_target_role, asset_id),
+                (next_title, next_target_role, next_markdown, asset_id),
             )
             return cursor.rowcount > 0
 
@@ -1860,6 +1862,69 @@ class BackendStore:
     def commit_profile_update(self, **kwargs: Any) -> dict[str, Any]:
         with self.chat_transaction(None, None):
             return self._commit_profile_update(**kwargs)
+
+    def commit_profile_update_if_changed(
+        self,
+        *,
+        operation: str,
+        path: str,
+        new_value: Any = None,
+        reason: str | None = None,
+        evidence: list[str] | None = None,
+        confidence: float | None = None,
+        user_id: str = "default-user",
+        session_id: int | None = None,
+        tool_call_id: str | None = None,
+    ) -> dict[str, Any]:
+        with self.chat_transaction(None, None):
+            current = self.read_user_profile(user_id)
+            old_value = current
+            for key in path.split("."):
+                old_value = old_value.get(key) if isinstance(old_value, dict) else None
+            projected = self._apply_profile_operation(current, operation, path, new_value)
+            next_value = projected
+            for key in path.split("."):
+                next_value = next_value.get(key) if isinstance(next_value, dict) else None
+            if next_value == old_value:
+                return {
+                    "applied": False,
+                    "reason": "no_change",
+                    "path": path,
+                    "oldValue": old_value,
+                    "newValue": next_value,
+                }
+            result = self._commit_profile_update(
+                operation=operation, path=path, new_value=new_value,
+                old_value=old_value, reason=reason, evidence=evidence,
+                confidence=confidence, user_id=user_id, session_id=session_id,
+                tool_call_id=tool_call_id,
+            )
+            return {**result["event"], "applied": True, "autoApplied": True}
+
+    def has_profile_event_by_evidence(self, evidence_0: str, *, user_id: str = "default-user", path: str | None = None) -> bool:
+        clauses = ["user_id = ?", "json_extract(evidence_json, '$[0]') = ?"]
+        params: list[Any] = [user_id, evidence_0]
+        if path:
+            clauses.append("path = ?")
+            params.append(path)
+        with self._connect() as connection:
+            row = connection.execute(
+                f"select 1 from user_profile_event where {' and '.join(clauses)} limit 1",
+                params,
+            ).fetchone()
+        return row is not None
+
+    def accept_all_pending_profile_updates(self, *, user_id: str = "default-user") -> dict[str, Any]:
+        pending = self.list_pending_profile_updates(user_id=user_id)
+        accepted_count = 0
+        conflict_ids: list[int] = []
+        for item in pending:
+            try:
+                if self.accept_pending_profile_update(item["id"], user_id=user_id) is not None:
+                    accepted_count += 1
+            except ProfileConflict:
+                conflict_ids.append(int(item["id"]))
+        return {"acceptedCount": accepted_count, "conflictIds": conflict_ids}
 
     def _commit_profile_update(
         self,
