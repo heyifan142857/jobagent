@@ -2,12 +2,12 @@
 
 ## 1. 概述
 
-`agent-execution.jsonl` 是 JobAgent 求职助手 Agent 的**结构化执行日志**，以 **JSON Lines（JSONL）** 格式记录每一次用户请求的完整生命周期。该日志主要用于：
+`agent-execution.jsonl` 是 JobAgent 求职助手 Agent 的**结构化执行日志**，以 **JSON Lines（JSONL）** 格式记录启用执行日志的请求所产生的阶段事件。该日志主要用于：
 
 - **运行期审计**：追踪 Agent 每一步的决策与执行过程
 - **问题排查**：定位工具调用失败、计划异常、回复偏差等问题
 - **能力评估**：统计任务成功率、计划调整频率、工具使用分布
-- **前端 Trace 回放**：为聊天界面提供思考链（Chain-of-Thought）可视化数据
+- **关联排查**：使用任务标识对照服务端日志和请求。前端执行过程来自聊天响应及 NDJSON 事件，不读取本地 JSONL。
 
 ## 2. 文件基本信息
 
@@ -16,9 +16,8 @@
 | **文件路径** | `agent-service/logs/agent-execution.jsonl` |
 | **格式** | JSON Lines（每行一条独立 JSON） |
 | **编码** | UTF-8 |
-| **当前大小** | ~137 KB（140,044 bytes） |
-| **总行数** | ~218 行 |
-| **记录任务数** | ~26 个独立 task（按 `task_id` 去重） |
+| **开关** | `AGENT_EXECUTION_LOG_ENABLED`，默认开启 |
+| **目录** | `JOBAGENT_AGENT_LOG_DIR`，修改后同时影响 SQLite 数据库的位置 |
 | **生成模块** | `agent-service/app/agent/execution_logger.py` |
 
 ## 3. 单条日志结构
@@ -30,7 +29,7 @@
   "timestamp": "2026-04-25T13:46:13.233704+00:00",
   "task_id": "976e41f0-0f72-4b0b-86ab-c9de98d86839",
   "stage": "task_start",
-  "data": { ... }
+  "data": {"message":"帮我匹配岗位"}
 }
 ```
 
@@ -42,6 +41,8 @@
 | `data` | object | 阶段相关的业务数据，结构随 `stage` 变化 |
 
 ## 4. 生命周期阶段（stage）详解
+
+下表和样例描述日志器支持的事件。不同对话路径只会写入其中一部分，前端的 `agent.intent_plan`、`agent.stage.*` 等事件另见[对话编排](multi-agent-architecture.md)。日志可能包含消息、工具参数及回复片段。清空长期记忆不会删除日志，分享前请脱敏。
 
 一个完整的 Agent 任务通常经历以下阶段（可能缺少部分阶段，也可能循环出现）：
 
@@ -80,7 +81,7 @@ Agent 根据用户意图制定的初始执行计划。
 - 若用户意图不明确（如打招呼），`steps` 可能为空数组 `[]`。
 
 ### 4.3 `think`
-Agent 的决策/推理过程，对应 Prompt 中的 CoT（Chain-of-Thought）。
+调用 `log_think` 时写入的决策字段。字段随调用方变化，记录时过滤 `arguments`。
 
 ```json
 {
@@ -92,7 +93,7 @@ Agent 的决策/推理过程，对应 Prompt 中的 CoT（Chain-of-Thought）。
 
 | 子字段 | 说明 |
 |--------|------|
-| `reasoning` | Agent 的内部推理文本 |
+| `reasoning` | 调用方提供的决策说明（可选） |
 | `action` | 决策动作：`tool_call`（调用工具）或 `reply`（直接回复用户） |
 | `tool` | 当 `action=tool_call` 时，指示具体工具名 |
 
@@ -160,9 +161,8 @@ Agent 对工具结果的观察与总结，作为下一步决策的输入。
   "response_preview": "好的，我已经按照你的需求完成了以下三步操作：...",
   "total_steps": 3,
   "entries": [
-    {"stage": "task_start", "timestamp": "...", "data": {...}},
-    {"stage": "plan", "timestamp": "...", "data": {...}},
-    ...
+    {"stage": "task_start", "timestamp": "...", "data": {}},
+    {"stage": "plan", "timestamp": "...", "data": {}}
   ]
 }
 ```
@@ -183,11 +183,11 @@ Agent 对工具结果的观察与总结，作为下一步决策的输入。
   "plan": ["match_jobs", "generate_resume"],
   "total_steps": 2,
   "response_preview": "...",
-  "execution": [ ... ]
+  "execution": []
 }
 ```
 
-目前该聚合结果写入在 `task_end.data.entries` 中，因此每完成一个任务，日志中会出现一次完整的“全量快照”。
+`to_task_dict()` 是 Python 方法。写出 `task_end` 时，`data.entries` 包含此前缓存的阶段明细。中断或异常的任务可能没有结束事件。
 
 ## 6. 读取与分析示例
 
@@ -212,13 +212,13 @@ for line in log_path.read_text(encoding="utf-8").splitlines():
 
 ```bash
 # 统计每个 stage 的出现次数
-cat agent-execution.jsonl | jq -r '.stage' | sort | uniq -c
+jq -r '.stage' agent-service/logs/agent-execution.jsonl | sort | uniq -c
 
 # 提取所有失败的任务
-cat agent-execution.jsonl | jq 'select(.stage=="tool_result" and .data.success==false)'
+jq 'select(.stage=="tool_result" and .data.success==false)' agent-service/logs/agent-execution.jsonl
 
 # 按 task_id 聚合（利用 task_end 中的 entries）
-cat agent-execution.jsonl | jq 'select(.stage=="task_end") | {task_id, total_steps}'
+jq 'select(.stage=="task_end") | {task_id, total_steps: .data.total_steps}' agent-service/logs/agent-execution.jsonl
 ```
 
 ### 6.3 使用 PowerShell（Windows）
@@ -304,21 +304,21 @@ print(f"计划调整: {task['statistics']['plan_adjustment_count']} 次")
 |------|------|
 | **参数截断** | `tool_call.arguments` 中长度 >500 的字符串会被截断 |
 | **Think 脱参** | `think` 阶段不记录 `arguments`，避免重复存储 |
-| **无持久化敏感信息** | 不记录用户手机号、邮箱、身份证号等 PII |
+| **敏感信息** | 首层字符串截断不能保证脱敏。用户消息、简历片段或嵌套参数可能包含联系方式，导出前需检查 |
 | **本地存储** | 日志默认仅存于服务端本地磁盘，不上传第三方 |
 
 ## 9. 日志维护建议
 
 | 场景 | 建议 |
 |------|------|
-| **日常开发** | 无需清理，当前量级（~140KB / 26 任务）几乎无存储压力 |
+| **日常开发** | 按实际磁盘占用和数据保留需求清理，拆分文件也会占用存储空间 |
 | **生产部署** | 建议按日期轮转（如 `agent-execution-20260425.jsonl`），配合 `logrotate` 或定时脚本 |
 | **长期归档** | 可压缩旧日志为 `.jsonl.gz`，保留 90 天后删除 |
 | **评估分析** | 定期抽取 `task_end` 节点做离线评估，生成 Agent 成功率报表 |
 
 ## 10. 附录：典型任务示例
 
-以下是一次“一键开始”完整任务的 stage 序列（来自真实日志）：
+以下为历史样例，阶段和耗时不代表当前所有请求。
 
 | # | stage | 耗时（相对） | 关键信息 |
 |---|-------|-------------|---------|

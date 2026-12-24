@@ -11,7 +11,7 @@
 与本任务最相关的已实现内容如下：
 
 - 岗位、简历、面试、全流程和对话工作流位于 `agent-service/app/workflows/`。
-- 工具注册由 `agent-service/app/agent/registry.py` 管理，AgentCore 会根据工具描述自主选择工具。
+- 工具注册由 `agent-service/app/agent/registry.py` 管理，编排器按任务阶段和启用配置选择可用工具。
 - 工具适配器位于 `agent-service/app/agent/tools/`，当前已经把岗位匹配、简历生成、面试启动等 workflow 包装为 Agent 可调用工具。
 - 本地岗位数据由 `agent-service/app/data_store.py` 读取，数据文件位于 `data/jobs.json`。
 - 面试模板位于 `data/interview_templates.json`。
@@ -20,29 +20,15 @@
 - 文件 artifact 已经实现，上传简历后可以通过 `list_artifacts` 和 `read_artifact` 被 Agent 读取。
 - Agent 已经有 LLM 优先的计划、决策、继续判断和错误修复逻辑。
 
-## 2. 当前主要问题
+## 2. 当前实现
 
-当前工具和工作流还存在这些不足：
+- [外部岗位检索](external-jobs-api.md)、JD 获取、面经与面试题检索已有工具实现。真实数据源、模拟数据和本地岗位需分开核对。
+- [岗位引用与快照](conventions-external-jobs-profile-hints.md) 已接入匹配结果。`match_report.job_snapshot_json` 保存快照，`tool_call_log` 保存工具调用记录。
+- [对话编排](multi-agent-architecture.md) 支持研究、匹配、简历和面试阶段。画像线索与最终写入之间需要用户确认。
 
-- 外部工具不足，主要依赖本地模拟岗位和固定模板，难以体现 Agent 与外部世界交互。
-- 当前岗位匹配依赖 `data/jobs.json` 中的静态岗位和硬编码风格的 `job_id`。这些 ID 只适合作为本地演示和兼容层，不应作为未来网络检索岗位的长期业务标识。
-- 岗位匹配缺少真实 JD 或更细粒度 JD 检索能力。
-- 面试流程缺少面经、公司面试风格和高频题检索。
-- 简历优化主要依据目标岗位名和简历文本，缺少对具体 JD 的定制优化。
-- `match_jobs`、`generate_resume`、`start_interview` 仍是大颗粒 workflow 工具，Agent 可组合性有限。
-- 工具调用记录虽然进入上下文，但还需要更规范的持久化结构，便于调试、可视化和后续检索。
-- 工具失败后的降级、重试、换关键词搜索还可以增强。
+## 3. 如何使用下方设计材料
 
-## 3. 开发目标
-
-成员 B 的目标是建设“可扩展工具系统”：
-
-- 至少新增两个与求职主题强相关的外部信息工具。
-- 让岗位匹配可以结合外部 JD 或更丰富岗位描述。
-- 让简历优化可以针对具体 JD 调整内容。
-- 让模拟面试可以结合面经、高频题、公司/岗位要求生成问题。
-- 将工具调用过程持久化，支持后续 trace、调试和历史检索。
-- 逐步把大 workflow 拆为可组合的小工具。
+第 4 节保留早期分阶段设计和示例，供扩展工具时参考。其中的“新增”“建议”和字段草案描述当时的设计目标。实际接口以 `app/api/routes/`、工具目录 `app/agent/tools/catalog.py` 和 `app/models.py` 为准。
 
 ## 4. 阶段任务建议
 
@@ -149,7 +135,7 @@
 
 ### 阶段二：工具调用持久化
 
-建议在 `backend_store.py` 中增加工具调用记录，或者将现有 AgentContext 中的 tool call 结构同步落库。
+统一执行器 `ToolExecutor` 通过 `BackendStore.append_tool_call` 写入 `tool_call_log`。
 
 建议字段：
 
@@ -277,7 +263,7 @@ AgentCore 的 `_repair_after_error()` 可以基于这些字段决定是否换关
 - `agent-service/app/data_store.py`
 - `agent-service/app/workflows/matching.py`
 - `agent-service/app/workflows/resume.py`
-- `agent-service/app/workflows/interview.py`
+- `agent-service/app/workflows/interview/`
 - `agent-service/app/backend_store.py`
 - `agent-service/app/backend_api.py`
 - `agent-service/tests/`
@@ -304,7 +290,7 @@ B 的工具可以产生画像更新线索，但不建议直接写用户画像。
 }
 ```
 
-是否写入长期画像，由 A 负责的画像工具和 Agent 决策处理。
+画像工具根据线索生成待确认建议，用户确认后写入长期画像。
 
 ### 6.2 A 提供画像读取契约
 

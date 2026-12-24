@@ -3,7 +3,7 @@
   <h1>JobAgent</h1>
 </div>
 
-JobAgent 是一个面向计算机相关专业学生的求职 Agent 应用，覆盖岗位匹配、简历优化、模拟面试和智能对话。当前架构为 React 前端 + Python/FastAPI 一体化后端，采用编排式 Multi-Agent（Router + Specialist + Handoff）处理复杂求职流程。
+JobAgent 是一个面向计算机相关专业学生的求职 Agent 应用，覆盖岗位匹配、简历优化、模拟面试和智能对话。当前架构为 React 前端 + Python/FastAPI 一体化后端，通过意图计划、阶段调度与专员工具处理复杂求职流程。
 
 ## 文档入口
 
@@ -12,19 +12,19 @@ JobAgent 是一个面向计算机相关专业学生的求职 Agent 应用，覆�
 - 联网搜索与网页抓取配置：[docs/web-search-service.md](docs/web-search-service.md)
 - RAG 知识库配置：[docs/rag-service.md](docs/rag-service.md)
 - 外部岗位字段约定：[docs/conventions-external-jobs-profile-hints.md](docs/conventions-external-jobs-profile-hints.md)
-- 演示视频说明：[docs/demo-video.md](docs/demo-video.md)
-- 历史迁移和迭代材料：[docs/archive/](docs/archive/)
+- [记忆管理、画像归属与清空范围](docs/memory-agent-implementation-guide.md)
+- [多 Agent 编排与执行阶段](docs/multi-agent-architecture.md)
+- [前端开发与测试](frontend/README.md)
 
 ## 功能概览
 
-- **智能对话**：用户通过自然语言提出求职需求，Agent 自主规划、选择工具、执行并返回结果。前端展示 Agent 的计划、思考、工具调用、观察、修复和最终响应。
-- **Multi-Agent 编排**：Router 根据意图分派到 Match / Resume / Chat / Orchestrator 四种专员，专员间通过 Handoff 接力（如匹配完成后建议简历优化或面试）。
+- **智能对话**：通过自然语言提出需求，在消息中展开查看执行阶段、工具调用及结果。
+- **多 Agent 编排**：按任务依赖组织记忆读取、资料检索和业务工作流。聊天中启动面试需要确认。
 - **岗位匹配**：基于目标岗位、技能、简历和本地/外部岗位数据生成匹配结果，含岗位族过滤和规则打分。
-- **简历优化**：支持 PDF / DOCX / TXT 上传解析，生成基础版和定制版简历，支持 PDF 导出。
+- **简历优化**：支持 PDF / DOCX / TXT 上传解析，生成基础版和定制版简历，支持 DOCX 和 PDF 导出。
 - **模拟面试**：根据岗位和简历生成面试问题，支持多轮回答、评分、追问和复盘。
-- **四层上下文记忆**：短期对话 → 工作记忆 → 会话摘要 → 长期档案，滑动窗口 + LLM 语义压缩控制上下文膨胀。
-- **跨会话记忆共享**：用户可控制是否读取长期求职档案，以及是否允许本会话沉淀长期记忆。记忆更新需用户确认后写入。
-- **记忆管理**：独立的记忆管理页面，可编辑长期档案、查看待确认更新（含证据来源）、确认/拒绝记忆写入。
+- **会话上下文**：结合近期消息、工作记忆、会话摘要和长期画像。可单独控制共享、建议写入和历史检索。
+- **记忆管理**：按会话查看画像，批量修改字段，确认或拒绝建议，管理可到期的独立记忆。清空后，旧会话和旧面试不再进入该画像的跨会话检索，原始记录和文件保留。
 - **工具管理**：按类别启用/禁用工具，管理 RAG 知识库（上传文件、URL 导入、重建），实时跟踪导入进度。
 - **语音输入**：支持讯飞语音听写流式输入（需配置讯飞 API Key）。
 
@@ -45,8 +45,7 @@ JobAgent 是一个面向计算机相关专业学生的求职 Agent 应用，覆�
 frontend/        React + Vite 前端
 agent-service/   FastAPI 后端、Agent runtime、Multi-Agent 编排、SQLite + ChromaDB 持久化
 data/            本地岗位数据与面试模板
-docs/            当前项目文档与 archive 历史资料
-eval/            上下文评估用例与报告
+docs/            项目架构、接口与模块开发说明
 scripts/         辅助脚本
 assets/          项目静态资源
 ```
@@ -56,11 +55,10 @@ assets/          项目静态资源
 ```text
 React frontend
   → Vite proxy /api → FastAPI
-      → backend_api.py（业务接口）
-      → MultiAgentOrchestrator（Multi-Agent 编排）
-          → Router（意图分类 → Match / Resume / Chat / Orchestrator）
-          → Specialist AgentCore（专业工具链）
-          → Handoff（专员接力建议）
+      → api/routes/ 与 backend_api.py（业务接口）
+      → workflows/chat.py（会话恢复与聊天调度）
+          → MultiAgentOrchestrator（意图计划与依赖排序）
+          → 记忆、检索、匹配、简历、面试与回复阶段
       → backend_store.py（SQLite 持久化）
       → ChromaDB（RAG 向量检索）
 ```
@@ -109,12 +107,12 @@ Agent 侧维护四层上下文：短期对话 → 工作记忆（current task, a
 
 | 变量 | 说明 |
 | --- | --- |
-| `VITE_API_BASE_URL` | 后端 API 地址，开发环境默认 `http://localhost:8000` |
+| `VITE_API_BASE_URL` | 后端 API 地址，生产构建默认同源，跨域部署时填写后端地址（不含 `/api`） |
 | `VITE_XF_APPID` | 讯飞语音听写 AppID（可选，不配置则无语音输入） |
 | `VITE_XF_API_KEY` | 讯飞语音听写 API Key |
 | `VITE_XF_API_SECRET` | 讯飞语音听写 API Secret |
 
-前端开发模式下 Vite 自动将 `/api` 请求代理到 `http://127.0.0.1:8000`。如需修改代理目标，编辑 [frontend/vite.config.ts](frontend/vite.config.ts)。
+前端开发模式下 Vite 自动将 `/api` 请求代理到 `http://127.0.0.1:8000`。可在 `frontend/.env` 中设置 `VITE_PROXY_TARGET` 修改目标，见 [Vite 配置](frontend/vite.config.ts)。以 `VITE_` 开头的配置会暴露给浏览器，请勿放入服务端密钥。
 
 ## 本地启动
 
@@ -162,13 +160,13 @@ ZIZAI_WORK_LIST_PATH=/work/list
 ZIZAI_API_KEY_HEADER=zai-api-key
 ```
 
-API Key 可在 [自在招聘用户中心](https://zizai.work/user/apikey) 申请。未配置时系统回退到 `data/external_jobs_mock.json`。
+API Key 可在 [自在招聘用户中心](https://zizai.work/user/apikey) 申请。未配置该密钥时仍可使用通用 HTTP 检索。两种外部来源均未启用时可使用 `data/external_jobs_mock.json`。
 
 ### 3. 启动前端
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -197,10 +195,10 @@ VITE_XF_API_SECRET=your_api_secret_here
 | 一键开始 | `/start` | 项目首页和快捷入口 |
 | 智能对话 | `/chat` | 核心入口，支持上传简历、多轮对话、语音输入、跨会话共享开关 |
 | 岗位匹配 | `/match` | 展示岗位匹配结果，可独立使用 |
-| 简历优化 | `/resume` | 展示基础版和定制版简历，支持 PDF 导出 |
+| 简历优化 | `/resume` | 展示基础版和定制版简历，支持 DOCX 和 PDF 导出 |
 | 模拟面试 | `/interview` | 支持从 Chat 自动带入目标岗位和简历上下文 |
-| 记忆管理 | `/memory` | 编辑长期档案、确认/拒绝待确认更新、查看审计历史 |
-| 工具管理 | `/tools` | 启用/禁用工具、管理 RAG 知识库 |
+| 记忆管理 | `/memory` | 用户画像、独立记忆、待确认与历史、一键清空 |
+| 工具管理 | `/tools` | 启用/禁用工具、管理 RAG 知识库。设置页版本重定向到 `/settings?tab=tools` |
 
 ## LLM API 接入
 
@@ -235,10 +233,13 @@ Python 服务通过 `langchain_openai.ChatOpenAI` 调用模型，因此支持 Op
 | 简历导出 | `POST /api/resumes/export` |
 | 面试开始 | `POST /api/interviews/start`、`POST /api/interviews/start/stream` |
 | 面试回答 | `POST /api/interviews/{id}/reply`、`POST /api/interviews/{id}/reply/stream` |
-| 记忆管理 | `GET/POST /api/memory/pending-updates`、`POST /api/memory/pending-updates/{id}/accept`、`POST /api/memory/pending-updates/{id}/reject` |
-| 档案管理 | `GET /api/profile`、`POST /api/profile`、`POST /api/profile/clear` |
-| 知识库管理 | `POST /api/rag/create-collection`、`POST /api/rag/import`、`POST /api/rag/import/url`、`POST /api/rag/rebuild`、`GET /api/rag/tasks/{id}`、`GET /api/rag/tasks` |
-| 工具管理 | `GET /api/tools`、`POST /api/tools/enable`、`POST /api/tools/disable` |
+| 画像与默认配置 | `GET/PATCH /api/memory/profile`、`GET/PATCH /api/memory/config` |
+| 待确认与历史 | `GET /api/memory/pending`、`POST /api/memory/pending/{update_id}/accept`、`POST /api/memory/pending/{update_id}/reject`、`GET /api/memory/events` |
+| 独立记忆与清空 | `POST /api/memory/notes`、`POST /api/memory/clear` |
+| 知识库管理 | `GET /api/rag/collections`、`PATCH/DELETE /api/rag/collections/{collection_name}`、`GET/POST /api/rag/imports`、`GET /api/rag/imports/{task_id}` |
+| 工具管理 | `GET /api/tools/agent`、`PATCH /api/tools/agent/{tool_name}` |
+
+管理指定画像时，记忆接口需携带聊天会话查询参数 `?sessionId=...`。默认配置不按会话区分。详见[记忆接口示例](docs/memory-agent-implementation-guide.md)。
 
 流式接口返回 `application/x-ndjson`。
 
@@ -255,7 +256,8 @@ pytest -q
 
 ```bash
 cd frontend
-npx tsc -b
+npm run typecheck
+npm test
 npm run build
 ```
 
@@ -264,7 +266,7 @@ npm run build
 1. 打开 `http://localhost:5173/chat`。
 2. 上传一份 PDF / DOCX / TXT 简历。
 3. 发送"帮我匹配适合的后端岗位"。
-4. 确认右侧 Agent 过程出现 plan / think / tool_call / response。
+4. 展开助手消息的执行过程，核对匹配阶段和工具结果。
 5. 点击岗位匹配、简历优化或模拟面试按钮，确认跳转后信息自动带入。
 6. 打开记忆管理页面，确认待确认更新和档案编辑可用。
 7. 打开工具管理页面，确认工具启用/禁用和知识库管理可用。
@@ -289,8 +291,6 @@ agent-service/logs/
 - [RAG 知识库配置](docs/rag-service.md)
 - [外部岗位字段约定](docs/conventions-external-jobs-profile-hints.md)
 - [Agent 执行日志说明](docs/agent-execution-log.md)
-- [上下文工程优化建议](docs/iter3-context-engineering-recommendations.md)
-- [跨对话记忆优化建议](docs/iter3-cross-conversation-memory-recommendations.md)
-- [迭代三代码自评](docs/iter3-code-review.md)
-- [上下文评估报告](eval/iter3_context_eval_report.md)
-- [历史归档](docs/archive/)
+- [记忆模块开发与回归验证](docs/development-guide-member-a-memory-agent.md)
+- [岗位匹配工作流](docs/job-matching-workflow.md)
+- [简历优化工作流](docs/resume-optimization-workflow.md)

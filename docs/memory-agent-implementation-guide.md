@@ -1,477 +1,94 @@
-# JobAgent 记忆与画像系统实现说明
+# 记忆管理与用户画像
 
-本文档说明当前项目中已实现的“长期记忆、用户画像与上下文注入”能力，包含实现内容、数据表结构、接口说明，以及本地启动与部署方式。
+从聊天页选择一个会话，再打开 **记忆管理**（`/memory`）。先核对页头的姓名和会话编号。多个会话可以共用同一份长期画像。没有选中会话时，页面管理默认画像。
 
-## 1. 功能概览
+## 页面使用
 
-本次实现的核心目标是让 Agent 不再只依赖单次会话上下文，而是能够：
+| 需要做什么 | 操作和结果 |
+| --- | --- |
+| 修改长期求职目标、教育经历、技能等 | 在「用户画像」中编辑并点「保存全部」。列表支持换行或英文逗号分隔。整批保存成功才会生效。 |
+| 只想本轮试试另一个岗位 | 在聊天中说明本次任务的目标。会话目标可以覆盖长期目标。若产生长期更新建议，核对后再决定是否接受。 |
+| 记住一条近期安排 | 在「独立记忆」填写内容，可选本地到期时间。留空表示长期保留。每条最多 300 个字符，可编辑或单独忘记。 |
+| 查看助手建议 | 在「待确认与历史」核对来源、旧值和建议值。先保存画像草稿，再处理建议。拒绝不会修改画像。 |
+| 管理面试反馈 | 在「用户画像」查看和编辑面试薄弱点，或确认面试复盘建议。薄弱点有自己的状态和证据。 |
+| 只清除摘要 | 在「用户画像」点击「清除摘要」。原始记录和画像更新历史仍保留。 |
+| 重置整份画像 | 点击「一键清空记忆」，核对确认框中的画像后确认。操作不可撤销。 |
 
-- 读取并维护用户长期画像
-- 在新会话中恢复历史画像与偏好
-- 根据简历、对话、面试与岗位匹配结果更新画像
-- 记录每一次画像写入的审计事件
-- 将长期画像注入到 Agent 的规划、决策与回复上下文中
+### 为什么刚上传简历，长期画像仍为空？
 
-当前实现主要集中在 `agent-service`，前端无需感知底层存储结构即可正常使用。
+上传会保存简历资产和当前会话的候选人信息。匹配和简历优化可以立即使用文件内容。允许写入时，系统把有变化的姓名、教育经历、目标岗位、技能或摘要生成待确认建议。只有接受后才会更新长期画像。预览接口只提取内容。
 
-## 2. 已实现内容
+上传另一人的简历可能切换画像归属。系统按识别出的姓名生成 `person:<URL 编码姓名>`，无法区分时使用 `default-user`。同名、别名和识别错误都可能影响归属。手动修改姓名字段不会重命名画像主键。这个机制用于本地资料分组，不能用作账号鉴权。
 
-### 2.1 长期用户画像存储
+### 清空和遗忘的范围
 
-后端新增了用户级长期画像存储，不再只依赖会话级 portrait。
+- 忘记一条独立记忆后，后续请求不再从独立记忆读取它。过期记录在读取时被过滤，后续修改该画像的独立记忆时清理过期行。聊天原文中出现过的同一信息仍可能被引用。
+- 清空会删除当前画像的长期字段、独立记忆、所有状态的建议及画像更新事件，移除关联会话的画像缓存，并记录当时的会话和面试 ID 边界。清空前创建的会话和面试不再进入该画像的跨会话检索，即使后来重新打开或改名。新建记录仍可检索。
+- 简历文件、聊天记录、面试原文、运行日志、偏好设置及其他画像保留。重新打开旧会话时，本会话的原文和简历仍可用于回答。想从空白对话开始，请另开会话。
+- 「更新历史」记录画像字段的写入。独立记忆的编辑、到期和忘记不会在这里生成画像事件。
 
-支持的数据包括：
+## 三类开关
 
-- 基础信息：姓名、学历、经验水平
-- 职业目标：目标岗位、意向城市、意向行业
-- 技能列表
-- 优势与短板
-- 面试薄弱点
-- 简历问题
-- 记忆摘要
-- 来源映射与更新时间
-
-### 2.2 画像读写工具
-
-Agent 工具层新增了以下长期记忆能力：
-
-- `read_user_profile`：读取长期画像
-- `propose_profile_update`：提出画像更新建议，不直接落库
-- `commit_profile_update`：提交画像更新并写入审计记录
-
-同时保留了原有的会话级画像能力：
-
-- `read_portrait`
-- `update_portrait`
-
-### 2.3 上下文注入
-
-当前 Agent 上下文会把长期画像注入到：
-
-- `AgentContext.context_summary()`
-- `ContextComposer` 的 prompt 组合块
-- `chat` 工作流的会话恢复逻辑
-
-这样可以让 Agent 在计划、决策和回答时更容易利用长期画像。
-
-### 2.4 审计记录
-
-每次画像提交都会记录审计事件，便于追踪：
-
-- 谁在什么会话里发起了更新
-- 更新了哪个字段
-- 更新前后的值是什么
-- 为什么更新
-- 基于哪些证据
-- 置信度如何
-
-### 2.5 测试覆盖
-
-新增测试已覆盖：
-
-- 长期画像读取与提交
-- 画像审计事件写入
-- `AgentContext` 中长期画像摘要展示
-- 聊天上下文加载长期画像
-- 跨会话恢复同一画像
-
-## 3. 数据表说明
-
-当前长期记忆相关的数据表主要在 `agent-service/app/backend_store.py` 中初始化。
-
-### 3.1 `user_profile`
-
-用户长期画像主表。
-
-字段说明：
-
-| 字段名 | 类型 | 说明 |
+| 范围 | 字段 | 作用 |
 | --- | --- | --- |
-| `id` | integer | 主键 |
-| `user_id` | text | 用户唯一标识，当前默认 `default-user` |
-| `profile_json` | text | 画像 JSON 内容 |
-| `created_at` | text | 创建时间 |
-| `updated_at` | text | 更新时间 |
+| 默认配置 | `shared_memory`、`profile_write` | 通过 `GET /api/memory/config` 读取，`PATCH /api/memory/config` 修改，响应示例为 `{"config":{"shared_memory":true,"profile_write":true}}`。 |
+| 会话 | `memorySharingEnabled`、`profileWriteEnabled` | 通过 `PATCH /api/chat/sessions/{session_id}` 设置。前者影响读取与跨会话共享，后者影响自动生成画像建议。已有会话可保留自己的设置。 |
+| 聊天请求 | `crossSessionRetrievalEnabled` | 设为 false 时跳过历史检索和独立记忆加载。未传时沿用会话偏好。长期画像的读取还受共享开关控制。 |
 
-画像 JSON 示例结构：
+服务端 `AGENT_CONTEXT_CROSS_SESSION_ENABLED` 控制历史检索。关闭共享不会清除数据，也不会移除本会话上传的文件。手动管理画像与助手自动提出建议是不同的操作。
 
-```json
-{
-  "userId": "default-user",
-  "basicInfo": {
-    "name": "同学",
-    "education": [],
-    "experienceLevel": ""
-  },
-  "careerGoals": {
-    "targetRoles": [],
-    "preferredCities": [],
-    "preferredIndustries": []
-  },
-  "skills": [],
-  "strengths": [],
-  "weaknesses": [],
-  "interviewWeakPoints": [],
-  "resumeIssues": [],
-  "memorySummary": "",
-  "sourceMap": {},
-  "updatedAt": null
-}
-```
+## HTTP 接口
 
-### 3.2 `user_profile_event`
+下表路径相对于 `/api/memory`。除默认配置外，管理已有会话时每次都传查询参数 `?sessionId=42`，使用聊天会话编号。面试编号只用于证据筛选。省略会话编号会访问默认画像。先读 `profile.userId`，再将原值作为批量编辑、独立记忆及清空请求的 `expectedUserId`。不要根据页面上的姓名拼接 ID。
 
-用户长期画像审计表。
+| 方法与路径 | 请求或响应 |
+| --- | --- |
+| GET `/profile` | 返回 `profile`、`notes` 和默认 `config`。 |
+| PATCH `/profile` | 页面使用批量 `changes`，返回 `profile` 和 `events`。兼容单字段 `path/operation/value`，返回 `profile` 和 `event`。 |
+| GET `/pending` | 仅返回待处理的 `items`。可用 `sourceType`、`evidence` 筛选，例如 `evidence=interview_session:17`。 |
+| GET `/pending/{update_id}` | 返回单条 `item`，可查询已处理状态。 |
+| POST `/pending/{update_id}/accept` 或 `/pending/{update_id}/reject` | 在当前画像范围内确认或拒绝，返回 `item`。 |
+| GET `/events` | 返回画像更新历史 `items`，默认 `limit=50`。 |
+| POST `/notes` | 创建、编辑或忘记独立记忆，返回当前有效的 `notes`。 |
+| POST `/clear` | 需要 `expectedUserId` 和布尔值 `confirm: true`，成功返回 `{"cleared":true}`。 |
 
-字段说明：
+### 批量保存示例
 
-| 字段名 | 类型 | 说明 |
-| --- | --- | --- |
-| `id` | integer | 主键 |
-| `event_id` | text | 审计事件唯一标识 |
-| `user_id` | text | 用户唯一标识 |
-| `session_id` | integer | 触发更新的会话 ID |
-| `tool_call_id` | text | 触发更新的工具调用 ID |
-| `operation` | text | 操作类型，如 add/update/remove/merge/confirm |
-| `path` | text | 更新路径，如 `careerGoals.targetRoles` |
-| `old_value_json` | text | 更新前值 |
-| `new_value_json` | text | 更新后值 |
-| `reason` | text | 更新原因 |
-| `evidence_json` | text | 证据列表 |
-| `confidence` | real | 置信度 |
-| `created_at` | text | 创建时间 |
-
-### 3.3 `user_portrait`
-
-会话级画像兼容表。
-
-字段说明：
-
-| 字段名 | 类型 | 说明 |
-| --- | --- | --- |
-| `id` | integer | 主键 |
-| `candidate_profile_id` | integer | 候选人 ID |
-| `session_id` | integer | 会话 ID |
-| `summary` | text | 画像摘要 |
-| `skills_json` | text | 技能列表 |
-| `strengths_json` | text | 优势列表 |
-| `weak_points_json` | text | 薄弱点列表 |
-| `target_roles_json` | text | 目标岗位列表 |
-| `updated_at` | text | 更新时间 |
-
-### 3.4 现有会话与业务数据表
-
-系统还保留以下表：
-
-- `conversation_session`
-- `resume_asset`
-- `match_report`
-- `interview_session`
-- `interview_turn`
-- `candidate_profile`
-
-其中：
-
-- `conversation_session` 存储对话上下文
-- `resume_asset` 存储上传的简历或其他文件资产
-- `match_report` 存储岗位匹配结果
-- `interview_session` 与 `interview_turn` 存储面试流程与轮次
-- `candidate_profile` 存储历史候选人快照
-
-## 4. 接口说明
-
-### 4.1 Agent 工具接口
-
-以下接口由 Agent 工具注册后可在工作流中调用。
-
-#### `read_user_profile`
-
-读取长期画像。
-
-请求参数：
+假设读到的画像 ID 为 `person:Lin`，原技能只有 Java，原意向城市为空。向 `PATCH /api/memory/profile?sessionId=42` 发送：
 
 ```json
 {
-  "user_id": "default-user"
+  "expectedUserId": "person:Lin",
+  "changes": [
+    {"path": "skills", "expectedValue": ["Java"], "value": ["Java", "SQL"]},
+    {"path": "careerGoals.preferredCities", "expectedValue": [], "value": ["上海"]}
+  ]
 }
 ```
 
-返回示例：
+`expectedValue` 取自编辑前读取的原始字段，保留数组和对象类型。字段缺失、格式不匹配或重复时返回 400。画像归属变化、原值过时或重复确认会返回 409。整批冲突时页面保留草稿，刷新前先保留想继续使用的内容。会话不存在或建议不属于当前画像时可能返回 404，不能自动重试到默认画像。
+
+### 独立记忆示例
+
+向 `POST /api/memory/notes?sessionId=42` 发送以下请求创建一条记忆。编辑时附上返回的 `id`。到期时间为 Unix 时间戳，单位为秒，必须晚于当前时间。
 
 ```json
-{
-  "userId": "default-user",
-  "basicInfo": { "name": "同学", "education": [], "experienceLevel": "" },
-  "careerGoals": { "targetRoles": [], "preferredCities": [], "preferredIndustries": [] },
-  "skills": [],
-  "strengths": [],
-  "weaknesses": [],
-  "interviewWeakPoints": [],
-  "resumeIssues": [],
-  "memorySummary": "",
-  "sourceMap": {},
-  "updatedAt": "2026-01-01T00:00:00Z"
-}
+{"expectedUserId":"person:Lin","content":"练习面试时先让我回答，再给提示。","expiresAt":null}
 ```
 
-#### `propose_profile_update`
+忘记单条记忆时只需传 `expectedUserId`、该条 `id` 和 `forget: true`。这不会清空其他条目。
 
-提出画像更新建议，不直接写库。
+## 持久化和排查
 
-请求参数：
+SQLite 文件在配置的日志目录的父目录下，文件名为 `jobagent-python.db`。默认是 `agent-service/jobagent-python.db`。指定 `JOBAGENT_AGENT_LOG_DIR` 会同时影响数据库位置。若启动后资料意外为空，先核对日志目录、会话编号和画像 ID。
 
-```json
-{
-  "user_id": "default-user",
-  "session_id": 12,
-  "tool_call_id": "tool-123",
-  "operation": "update",
-  "path": "careerGoals.targetRoles",
-  "old_value": [],
-  "new_value": ["Java后端工程师"],
-  "reason": "用户明确表达求职方向",
-  "evidence": ["artifact:resume-1"],
-  "confidence": 0.9
-}
-```
+| 存储位置 | 内容 |
+| --- | --- |
+| `conversation_session.context_json`、`user_portrait` | 当前会话状态及用于展示的会话画像 |
+| `user_profile` | 已确认的长期画像，按 `user_id` 读取 |
+| `pending_profile_update`、`user_profile_event` | 建议状态及字段写入历史 |
+| `memory_note` | 可独立编辑和过期的记忆 |
+| `memory_history_boundary` | 每份画像清空时的会话和面试编号边界 |
+| `user_memory_config` | 共享与写入配置 |
 
-返回示例：
-
-```json
-{
-  "eventId": "profile_evt_xxx",
-  "userId": "default-user",
-  "sessionId": 12,
-  "toolCallId": "tool-123",
-  "operation": "update",
-  "path": "careerGoals.targetRoles",
-  "oldValue": [],
-  "newValue": ["Java后端工程师"],
-  "reason": "用户明确表达求职方向",
-  "evidence": ["artifact:resume-1"],
-  "confidence": 0.9
-}
-```
-
-#### `commit_profile_update`
-
-提交画像更新并落库，同时写入审计事件。
-
-请求参数与 `propose_profile_update` 一致。
-
-返回示例：
-
-```json
-{
-  "profile": {
-    "userId": "default-user",
-    "careerGoals": {
-      "targetRoles": ["Java后端工程师"]
-    }
-  },
-  "event": {
-    "eventId": "profile_evt_xxx",
-    "operation": "update"
-  }
-}
-```
-
-#### `read_memory_bundle`
-
-统一读取当前会话相关记忆快照，返回：
-
-- `conversation`
-- `userProfile`
-- `latestResumeAsset`
-- `portrait`
-- `candidate`
-- `candidateId`
-- `userId`
-
-适合在会话恢复、岗位匹配、简历优化、面试准备时直接读取。
-
-请求示例：
-
-```json
-{
-  "session_id": 85,
-  "candidate_id": 1,
-  "user_id": "default-user"
-}
-```
-
-### 4.3 画像 trace 接口
-
-#### `profile_memory_trace`
-
-这是内部统一 trace 构造方法，用于生成画像相关 trace 事件，当前用于：
-
-- `profile_read`
-- `profile_update_proposed`
-- `profile_update_committed`
-
-返回结构示例：
-
-```json
-{
-  "step": "profile_update_committed",
-  "status": "completed",
-  "summary": "简历上传已同步更新长期画像并记录审计事件",
-  "toolCalls": [],
-  "warnings": [],
-  "payload": {
-    "sessionId": 85,
-    "candidateId": 1
-  }
-}
-```
-
-### 4.2 会话接口
-
-聊天工作流会自动恢复长期画像。
-
-#### `POST /agent/chat`
-
-请求字段：
-
-- `message`
-- `history`
-- `candidate`
-- `resumeText`
-- `targetJobId`
-- `sessionId`
-
-行为：
-
-- 如果 `sessionId` 存在，则恢复已有会话上下文
-- 自动读取长期用户画像
-- 自动注入到 Agent 上下文
-
-#### `POST /agent/chat/stream`
-
-流式返回聊天过程中的 trace 与最终结果。
-
-### 4.3 其他现有业务接口
-
-当前项目还保留如下核心接口：
-
-- `POST /agent/match`
-- `POST /agent/match/stream`
-- `POST /agent/resume`
-- `POST /agent/interview`
-- `POST /agent/workflow`
-- `POST /agent/workflow/stream`
-
-这些接口会共享同一套上下文与长期画像基础设施。
-
-## 5. 代码落点
-
-本次实现主要分布在以下文件：
-
-- `agent-service/app/backend_store.py`
-- `agent-service/app/agent/context.py`
-- `agent-service/app/agent/context_composer.py`
-- `agent-service/app/agent/tools/__init__.py`
-- `agent-service/app/workflows/chat.py`
-- `agent-service/tests/test_memory_profile.py`
-
-## 6. 如何启动与部署
-
-### 6.1 本地开发环境
-
-推荐使用 Python 3.11。
-
-创建虚拟环境并安装依赖：
-
-```bash
-py -3.11 -m venv .venv311
-cd agent-service
-.\.venv311\Scripts\python -m pip install --upgrade pip setuptools wheel
-.\.venv311\Scripts\python -m pip install -r requirements.txt
-```
-
-### 6.2 启动后端服务
-查询数据库脚本
-cd G:\jobagent-master1\jobagent-master
-.\agent-service\.venv311\Scripts\python scripts\inspect_memory_state.py
-清理数据库
-cd G:\jobagent-master1\jobagent-master
-.\agent-service\.venv311\Scripts\python scripts\clear_memory_db.py --yes
-在 `agent-service` 目录下启动 FastAPI：
-.\.venv311\Scripts\python -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-```bash
-
-```
-
-启动后：
-
-- 后端接口默认监听 `http://localhost:8000`
-- OpenAPI 文档通常可在 `/docs` 查看
-
-### 6.3 启动前端
-
-进入前端目录：
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-前端默认会连接后端的 API 地址，具体以项目配置为准。
-
-### 6.4 数据与日志
-
-运行后会生成或使用以下内容：
-
-- SQLite 数据库文件：`agent-service/logs/..../jobagent-python.db` 附近路径
-- 运行日志目录：由 `JOBAGENT_AGENT_LOG_DIR` 配置控制
-- 上传文件、会话内容与画像数据都会落到本地持久化层
-
-### 6.5 环境变量
-
-常用环境变量如下：
-
-- `LLM_BASE_URL`
-- `LLM_API_KEY`
-- `LLM_MODEL`
-- `JOBAGENT_DATA_DIR`
-- `JOBAGENT_AGENT_LOG_DIR`
-- `JOBAGENT_LOG_LEVEL`
-- `AGENT_MAX_PLAN_STEPS`
-- `AGENT_MAX_ITERATIONS`
-- `AGENT_CONTEXT_*`
-
-如果未配置 LLM，系统会自动走降级逻辑，仍可完成部分功能与测试。
-
-## 7. 验证方式
-
-可以使用以下方式验证记忆系统是否正常：
-
-1. 上传简历并发起对话
-2. 让 Agent 读取或更新长期画像
-3. 新开一个会话，询问“我适合什么岗位”
-4. 检查 trace 中是否出现画像读取、建议更新、提交更新等流程
-5. 查看 `user_profile_event` 中是否有审计记录
-
-## 8. 测试结果
-
-当前已验证通过：
-
-- `tests/test_memory_profile.py`
-- `tests/test_agent_service.py`
-- `tests/test_agent_core_plan.py`
-
-在 Python 3.11 虚拟环境中执行结果为：
-
-- `22 passed`
-
-## 9. 后续可扩展方向
-
-后续可以继续增强的方向包括：
-
-- 引入更细粒度的 profile 字段版本管理
-- 支持 profile rollback
-- 在 trace 中展示 profile_read / profile_update_proposed / profile_update_committed 事件
-- 在前端增加画像查看与审计展示面板
-- 将 `user_id` 从默认单用户升级为真实登录用户体系
+代码入口、测试命令及扩展约定见[记忆模块开发指南](development-guide-member-a-memory-agent.md)。启动步骤见[项目 README](../README.md)。

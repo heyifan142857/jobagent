@@ -402,81 +402,11 @@
 
 ## Chat 对话驱动的优化流程
 
-当用户通过聊天触发简历优化时，完整流程如下：
+`POST /api/chat/stream` 会恢复当前会话和简历。对话编排器根据意图计划调度 `resume_optimize` 阶段，由 `WorkflowExecutor` 调用 `generate_resume`。若请求明确要求先匹配、再针对某个结果优化，阶段之间可以声明依赖。只询问当前简历内容时，计划也可以只读取上下文。
 
-```
-用户: "帮我优化简历"
-  │
-  ├── POST /api/chat/stream
-  │
-  ├── chat.py: iter_chat_events()
-  │     ├── 从 SQLite 恢复 AgentContext
-  │     ├── 检查是否有进行中的面试（有则走面试流程）
-  │     └── AgentCore.run(context, message)
-  │
-  ├── AgentCore Phase 1: 意图识别（intent_gate.py）
-  │     ├── 规则检测: user_message_requests_resume_workflow()
-  │     │     └── 关键词匹配: "优化简历"、"改简历"、"简历分析"、"简历诊断" 等
-  │     │     └── 复合匹配: "简历" + "帮我看/帮忙看/看一下"
-  │     │     └── 英文匹配: "cv" + "optimize/rewrite/review/improve/polish"
-  │     ├── LLM 分类: classify_intent()
-  │     │     └── 结果: IntentGateResult(intent="resume_optimize",
-  │     │           plan=["search_external_jobs", "generate_resume"])
-  │     └── 核心工具强制补入（INTENT_REQUIRED_TOOLS）
-  │           └── resume_optimize 必须包含 generate_resume
-  │
-  ├── AgentCore Phase 2: 计划生成
-  │     ├── LLM 或 _react_loose_plan 生成工具序列
-  │     ├── 可能有前置工具（如 search_external_jobs 获取目标岗位）
-  │     └── 核心工具 enforce: generate_resume 始终在 plan 中
-  │
-  ├── AgentCore Phase 3: 执行
-  │     ├── _decide() → {action: "tool_call", tool: "generate_resume", ...}
-  │     ├── 当 tool_name == "generate_resume":
-  │     │     └── 直接迭代 iter_resume_events() → 实时流式子步骤 trace
-  │     │           ├── 每个子步骤 yield ("trace", TraceStep)
-  │     │           ├── 最终 yield ("result", ResumeResponse.model_dump)
-  │     │           └── 设置 _trace_streamed = true 避免重复入 trace
-  │     ├── 结果存入 context.tool_results["generate_resume"]
-  │     └── 标记 _trace_streamed 后不再次加入 all_trace_steps
-  │
-  ├── AgentCore Phase 4: Plan Adjustment
-  │     ├── _adjust_after_generate_resume()
-  │     └── 如果 gap score < 40%: 在剩余计划前插入 match_jobs
-  │           └── 原因: "简历与目标岗位匹配度仅 X%，建议先重新匹配更合适的岗位"
-  │
-  └── AgentCore Phase 5: 生成回复
-        ├── _response_generate_resume()
-        └── 格式: "简历优化完成。\n- 匹配度：X%\n- 建议1\n- 建议2\n- 建议3"
-```
+上传保存的简历资产可以直接参与本次优化。长期画像的变动单独进入待确认流程，详见[记忆管理说明](memory-agent-implementation-guide.md)。排查时查看本轮阶段、工具结果及缺失输入，不要依赖固定关键词或某个分数自动触发重新匹配。
 
-### 意图识别的关键词规则
-
-在 `intent_gate.py` 的 `user_message_requests_resume_workflow()` 中：
-
-**直接动作短语**（任意一项即触发 resume_optimize 意图）:
-- "优化简历"、"改简历"、"生成简历"、"简历优化"
-- "定制简历"、"写简历"、"润色简历"、"改写简历"
-- "完善简历"、"调整简历"、"修改简历"
-- "分析简历"、"诊断简历"、"评价简历"、"检查简历"
-- "简历诊断"、"简历分析"
-- "简历建议"、"简历问题"
-- "简历有什么问题"、"简历哪里有问题"
-
-**复合匹配**:
-- "简历" + ("帮我看" / "帮忙看" / "看一下" / "看下" / "看看" / "过一下")
-
-**英文匹配**:
-- "cv" + ("optimize" / "rewrite" / "review" / "improve" / "polish")
-
-**负向阻断**（不触发，走 chat 意图）:
-- `user_message_asks_resume_visibility()` — 仅问"我的简历"而不要求修改
-
-### Plan Adjustment（匹配度不足时自动重定向）
-
-当 `generate_resume` 返回的 `gapAnalysis.score < 40%` 时，`_adjust_after_generate_resume()` 将剩余计划替换为 `["match_jobs"]`，让用户先匹配更合适的岗位。
-
-### 独立简历优化页面流程
+## 独立简历优化页面流程
 
 ```
 用户在 /resume 页面填写表单 / 上传简历
@@ -727,15 +657,15 @@ def _some_analysis_with_llm(engine, ...) -> Result:
 | `agent-service/app/agent/tools/__init__.py` | Tool 注册，`_run_generate_resume`、`_build_resume_request`、`_adjust_after_generate_resume`、summary/response handlers |
 | `agent-service/app/agent/tools/catalog.py` | `generate_resume` 的 ToolSpec 定义 |
 | `agent-service/app/agent/tools/schemas.py` | `RESUME_TOOL_SCHEMA` JSON Schema 定义 |
-| `agent-service/app/agent/tools/resume_events.py` | 匹配事件工具包装（`iter_resume_events_as_dict`） |
-| `agent-service/app/agent/core.py` | AgentCore 执行循环（`generate_resume` 分支直接迭代 iter_resume_events） |
+| `agent-service/app/agent/tools/resume_events.py` | 简历事件工具包装 |
+| `agent-service/app/agent/workflow_executor.py` | 执行简历工作流阶段 |
 | `agent-service/app/agent/intent_gate.py` | 意图识别（`resume_optimize` 规则 + LLM） |
 | `agent-service/app/agent/context.py` | AgentContext 状态管理 |
 | `agent-service/app/backend_api.py` | REST 端点（简历生成、解析上传、导出、审阅重写、CRUD） |
 | `agent-service/app/llm.py` | NarrativeEngine LLM 封装 |
 | `agent-service/app/scoring/compute.py` | 岗位匹配评分引擎（简历工作流不直接使用） |
 | `agent-service/app/scoring/normalize.py` | 技能同义词归一化 |
-| `agent-service/app/domain_tools/text_extract.py` | PDF/DOCX/TXT 文本抽取 |
+| `agent-service/app/backend_api.py` | `_extract_upload_text` 提取 PDF、DOCX、TXT 文本 |
 | `frontend/src/pages/ResumePage.tsx` | 前端简历优化页面 |
 | `frontend/src/components/ResumeLivePreview.tsx` | 实时解析预览组件 |
 | `frontend/src/components/TraceTimeline.tsx` | 实时 Trace 进度组件 |
@@ -754,10 +684,10 @@ def _some_analysis_with_llm(engine, ...) -> Result:
 | `LLM_MODEL` | 无 | LLM 模型名 |
 | `SILICONFLOW_API_KEY` | 无 | SiliconFlow 嵌入 API（仅 RAG 知识库需要） |
 | `ZAI_API_KEY` | 无 | 自在招聘 API 密钥（自动外部 JD 检索使用） |
-| `ZIZAI_JOBS_ENABLED` | false | 是否启用自在招聘搜索 |
+| `ZIZAI_JOBS_ENABLED` | true | 是否启用自在招聘搜索 |
 | `EXTERNAL_JOBS_HTTP_ENABLED` | false | 是否启用通用 HTTP 搜索 |
-| `AGENT_REACT_ON_EMPTY_PLAN` | false | 计划为空时是否启用关键词兜底 |
-| `AGENT_MAX_ITERATIONS` | 15 | 最大执行步数 |
+| `AGENT_REACT_ON_EMPTY_PLAN` | true | 计划为空时是否启用关键词兜底 |
+| `AGENT_MAX_ITERATIONS` | 8 | 最大执行步数 |
 | `AGENT_MAX_REPAIR_ATTEMPTS` | 2 | 工具失败最大重试次数 |
 | `RAG_CHROMA_DIR` | ./rag/chroma | Chroma 持久化目录 |
 
@@ -771,7 +701,7 @@ def _some_analysis_with_llm(engine, ...) -> Result:
   ```json
   { "title": "优化后简历", "markdown": "# ...", "format": "DOCX" }
   ```
-- **后端处理**: `agent-service/app/backend_api.py` — 使用 python-docx（DOCX）或 reportlab/Markdown→PDF 渲染
+- **后端处理**: `agent-service/app/backend_api.py` — 使用 python-docx 生成 DOCX，PDF 优先用 ReportLab 渲染文本，失败时回退到图片版
 - **前端触发**: 结果卡片中的"导出 DOCX/PDF"按钮
 
 ---
@@ -841,25 +771,9 @@ def _some_analysis_with_llm(engine, ...) -> Result:
   → 前端展示信息补充表单
 ```
 
-**全流程（匹配→简历→面试）:**
-```
-意图识别 → full_workflow → plan: ["match_jobs", "generate_resume", "start_interview"]
-  → match_jobs: 匹配出 8 个岗位
-  → generate_resume: 从 match 结果的 top-1 获取 job_snapshot 作为目标
-    → 草稿阶段 → 审阅 → 终版阶段
-  → start_interview: 以优化后的简历为基础开始模拟面试
-```
+**组合请求示例**
 
-**Plan Adjustment 触发（匹配度 < 40%）:**
-```
-generate_resume 返回 gapAnalysis.score = 32%
-  → _adjust_after_generate_resume:
-    → 原因: "简历与目标岗位匹配度仅 32%，建议先重新匹配更合适的岗位"
-    → 新 plan: ["match_jobs"] + [剩余原有计划]
-  → 用户被引导到岗位匹配流程
-```
-
----
+用户提出“先匹配岗位，再针对第一条优化简历，最后练习面试”时，先核对匹配结果是否可用，再检查简历阶段引用的岗位与输入。聊天中启动模拟面试需要用户确认。独立全流程接口见[项目文档](project-docs.md)。
 
 ## 设计原则
 

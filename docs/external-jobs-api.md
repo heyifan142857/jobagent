@@ -17,22 +17,13 @@
 
 ## 2. `search_external_jobs` 的优先级（数据源）
 
-工具实现在 `agent-service/app/tools.py` 的 `search_external_jobs`，逻辑顺序如下：
+工具实现在 [domain_tools/job.py](../agent-service/app/domain_tools/job.py)。相同关键词与请求条数可能命中缓存。未命中时，如果工具已关闭，会返回空列表及提示。工具开启时按下面的顺序选择一个来源。
 
-1. **自在招聘 API（优先）**  
-   条件：`ZIZAI_JOBS_ENABLED=true`（默认）且已配置 **`ZAI_API_KEY`**。  
-   调用失败或无结果时，会记录 warning，并 **回退** 到本地 mock 数据。
+1. 自在招聘。需要 `ZIZAI_JOBS_ENABLED=true` 和非空 `ZAI_API_KEY`。
+2. 通用 HTTP。没有选择自在招聘，同时配置 `EXTERNAL_JOBS_HTTP_ENABLED=true` 和 `EXTERNAL_JOBS_SEARCH_URL` 时使用。
+3. 本地模拟。没有选择上述真实来源时读取 `data/external_jobs_mock.json`。
 
-2. **通用外部 HTTP 岗位检索（可选）**  
-   条件：未走自在（例如关闭了自在或未配置 Key）、且 **`EXTERNAL_JOBS_HTTP_ENABLED=true`** 且配置了 **`EXTERNAL_JOBS_SEARCH_URL`**。  
-   无结果或失败时同样可回退 mock。
-
-3. **本地 Mock**  
-   文件：`data/external_jobs_mock.json`。在未配置有效自在 Key、或未启用 HTTP 外部检索时使用。
-
-匹配工作流 `workflows/matching.py` 在外部检索步骤中会调用上述链路；Agent 工具名仍为 **`search_external_jobs`**。
-
----
+真实接口调用失败或无可用结果时，外部检索工具会返回警告，不会用模拟岗位冒充该来源。匹配工作流另有降级逻辑：外部结果为空或关闭外部搜索时，检索 `data/jobs.json`。真实来源已有命中但数量不足时，也可能补入本地岗位。排查时同时核对 `warnings`、岗位引用和匹配阶段。
 
 ## 3. 环境变量一览
 
@@ -43,7 +34,7 @@
 | 变量 | 说明 |
 | --- | --- |
 | `ZAI_API_KEY` | 在 [官网 API Key 页面](https://zizai.work/user/apikey) 申请 |
-| `ZIZAI_JOBS_ENABLED` | 默认 `true`；若只想用 mock，设为 `false` |
+| `ZIZAI_JOBS_ENABLED` | 默认 `true`。仅用本地模拟数据时，同时关闭此开关和 `EXTERNAL_JOBS_HTTP_ENABLED` |
 | `ZIZAI_API_BASE_URL` | 默认 `https://zizai.work/api/v3`（不含末尾 `/work/list`） |
 | `ZIZAI_PUBLIC_ORIGIN` | 默认 `https://zizai.work`，用于拼接职位详情/投递相关外链 |
 | `ZIZAI_WORK_LIST_PATH` | 默认 `/work/list` |
@@ -89,7 +80,7 @@
 
 1. 在 `agent-service/.env` 配置 `ZAI_API_KEY`，保持 `ZIZAI_JOBS_ENABLED=true`。  
 2. 重启 **agent-service**，观察日志中 `tool.search_external_jobs provider=zizai.work`。  
-3. 在智能对话或岗位匹配流程中触发 **`search_external_jobs` 或 `match_jobs`**，确认返回岗位带来源与链接；无 Key 时应仍能从 `external_jobs_mock.json` 得到演示数据。  
+3. 在智能对话或岗位匹配流程中触发 **`search_external_jobs` 或 `match_jobs`**，确认返回岗位带来源与链接；未启用真实来源且工具可用时，可从 `external_jobs_mock.json` 得到演示数据。
 4. 勿将 `.env` 提交到 Git；生产环境用密钥管理注入上述变量。
 
 ---
@@ -97,7 +88,7 @@
 ## 6. 故障排查：换了电脑 / 硬编码了却不走自在 API
 
 1. **`.env` 路径（最常见）**  
-   配置类固定读取 **`agent-service` 目录下的 `.env`**（与 `app/config.py` 同级目录），**不依赖**你从哪个文件夹执行 `uvicorn`。若此前只在「当前目录」找 `.env`，在另一台机器上从仓库根目录启动时就会漏读，表现为 `ZAI_API_KEY` 为空、始终走 mock。请确认密钥写在 **`agent-service/.env`**，变量名为 **`ZAI_API_KEY`**（与 `config.py` 中 `alias="ZAI_API_KEY"` 一致）。
+   配置类固定读取 **`agent-service` 目录下的 `.env`**，**不依赖**你从哪个文件夹执行 `uvicorn`。若此前只在「当前目录」找 `.env`，在另一台机器上从仓库根目录启动时就会漏读，表现为 `ZAI_API_KEY` 为空、始终走 mock。请确认密钥写在 **`agent-service/.env`**，变量名为 **`ZAI_API_KEY`**（与 `config.py` 中 `alias="ZAI_API_KEY"` 一致）。
 
 2. **不要在业务代码里「硬编码 Key」替代环境变量**  
    自在开关逻辑只认 **`get_settings().zai_api_key`**（来自环境变量 / `.env`）。若只在某处 Python 文件里写死字符串而未接到 `Settings`，服务**不会**用到那段硬编码。
@@ -109,4 +100,4 @@
    若本机设置了空的 `ZAI_API_KEY=`，可能覆盖 `.env` 中的值；不需要时在系统环境变量里**删除**该项，或显式设为正确密钥。
 
 5. **显式关闭自在**  
-   `ZIZAI_JOBS_ENABLED=false` 时即使配置了 Key 也会跳过自在 API（用于强制 mock 或走 `EXTERNAL_JOBS_HTTP`）。
+   `ZIZAI_JOBS_ENABLED=false` 时即使配置了 Key 也会跳过自在 API（可改用通用 HTTP 或本地模拟）。

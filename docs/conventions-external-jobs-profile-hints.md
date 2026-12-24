@@ -46,7 +46,7 @@
    `u = (url or "").strip()`  
    `t = title.strip()`  
    `c = company.strip()`  
-2. 拼接（顺序固定，中间用 ASCII 单元分隔符 `\x1e`）：  
+2. 拼接（顺序固定，中间用 ASCII 记录分隔符 `\x1e`）：
    `payload = p + "\x1e" + u + "\x1e" + t + "\x1e" + c`  
 3. 哈希：`sha256` 十六进制小写，前缀 `sha256:`：  
    `canonicalJobId = "sha256:" + hashlib.sha256(payload.encode("utf-8")).hexdigest()`
@@ -71,15 +71,9 @@
 | `source` | 与 `provider` 同义或更细的来源说明 |
 | `fetchedAt` | 抓取时间 |
 
-### 4.2 存储位置（当前与迁移）
+### 4.2 存储位置
 
-- **现状**：`match_report` 表仅有 `job_posting_id`、`trace_json` 等，**没有专用快照列**。
-- **推荐迁移**：增加 `job_snapshot_json text`（或等价），存 `JobSnapshot` 的 JSON 字符串。
-- **过渡期**：允许把 `JobSnapshot` 放在 **`trace_json` 数组最后一项**或固定 key `"jobSnapshot"` 下，但须在改造迁移后统一到列存储。
-
-成员 B 在实现「保存匹配」时，应同时写入 **`jobRef` + 快照**，避免外链失效后无法解释历史记录。
-
----
+`match_report.job_snapshot_json` 保存岗位快照，`BackendStore.save_match_report` 负责写入。读取历史记录时兼容空快照。外部岗位引用需保留来源和原始 ID，便于核对同名岗位。
 
 ## 5. `profileUpdateHints`（成员 B 工具返回值）
 
@@ -92,7 +86,7 @@
 ```json
 {
   "type": "skill_gap | target_role | interview_weakness | resume_issue | preference | memory_summary | other",
-  "path": "可选，JSON Pointer 风格点号路径，见下表",
+  "path": "可选，画像字段的点号路径，见下表",
   "value": "任意，与 path / operation 配合",
   "reason": "人类可读原因",
   "evidence": ["可选证据：artifact id、job id、URL、tool_call_id 等"],
@@ -116,18 +110,16 @@
 
 ### 5.4 映射到现有画像工具
 
-- 每条 hint 理想流程：`read_user_profile` → `propose_profile_update(operation=suggestedOperation, path=..., new_value=..., reason=..., evidence=..., tool_call_id=当前工具调用 id)` → 用户确认或策略自动 `commit_profile_update`。
-- `evidence` 应尽量包含 **`tool_call_id`**（由 `AgentContext` 最近一次工具调用生成），以便写入 `user_profile_event`。
+- `profileUpdateHints` 是候选线索。匹配工作流会在结果中提供线索，不能假定每条线索都有对应的待确认记录。
+- 聊天画像阶段通过 `propose_profile_update` 生成建议。用户确认后，在同一事务中写入画像和更新事件，并标记建议状态。见[画像写入契约](development-guide-member-a-memory-agent.md)。
 
----
+## 6. 工具调用持久化
 
-## 6. 工具调用持久化（目标形态）
-
-与 `development-guide-member-b-tools-workflows.md` 阶段二一致，持久化表建议字段：
+`tool_call_log` 的主要字段如下。
 
 | 字段 | 说明 |
 |------|------|
-| `id` | 自增或 UUID |
+| `id` | SQLite 自增整数 |
 | `session_id` | 对话会话 |
 | `user_id` | 默认 `default-user` |
 | `tool_name` | 注册名 |
@@ -138,9 +130,7 @@
 | `duration_ms` | 整数 |
 | `created_at` | ISO8601 |
 
-**现状**：工具调用主要存在于 `AgentContext.tool_calls` 与 trace；**未保证**全部落 SQLite。成员 B 实现持久化时，应挂在 ToolRegistry 执行前后或统一装饰器，避免每个工具手写。
-
----
+`app/tool_execution.py` 中的 `ToolExecutor` 通过 `BackendStore.append_tool_call` 写入调用记录。工具调用记录、画像更新事件和聊天执行过程分别服务于不同的查询。查看画像归属时以会话绑定的 `profile_user_id` 为准。
 
 ## 7. 外部工具错误封装（推荐）
 
@@ -167,20 +157,11 @@
 
 ---
 
-## 8. 待实现功能清单（由成员 B / 协作完成）
+## 8. 联调检查
 
-以下项**本文已约定但未在仓库中全部完成**，实现时按优先级勾选。
-
-1. **`job_identity.compute_canonical_job_id`**：已在代码模块提供；各 workflow / `get_job_detail` 应改为调用。
-2. **`match_report` 表**：增加 `job_snapshot_json`（或等价），`save_match_report` 写入 `JobSnapshot`。
-3. **JD 工具**：`search_external_jobs`、`fetch_job_jd`（可先 mock）返回含 `JobRef` 的列表/详情。
-4. **面经工具**：`search_interview_experiences`、`search_interview_questions`（可先 mock）。
-5. **`get_job_detail` / `data_store`**：支持 `provider` + `providerJobId` 或 `canonicalJobId` 解析，local 走 `jobs.json`。
-6. **工具调用表**：新建表 + 在工具执行链路上写入。
-7. **工作流**：`matching.py` / `resume.py` / `interview.py` 串联新工具 + 降级 + `profileUpdateHints`。
-8. **Agent 提示词**：说明如何将 `profileUpdateHints` 转为 `propose_profile_update`（可与成员 A 共改 `prompts.py`）。
-
----
+1. 检查 `app/job_identity.py` 生成的岗位引用与 `match_report` 中保存的快照是否一致。
+2. 检查外部搜索、JD、面经和题库工具的注册及可用配置。未配置真实来源时核对返回值的来源标记。
+3. 核对工具调用记录、匹配线索和待确认建议，确保线索不会直接修改长期画像。
 
 ## 9. 修订记录
 

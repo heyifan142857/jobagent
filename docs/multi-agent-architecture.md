@@ -1,89 +1,37 @@
-# JobAgent Multi-Agent 架构
+# JobAgent 对话编排
 
-## 总览
+聊天入口为 `POST /api/chat` 和 `POST /api/chat/stream`。以下文件路径相对 `agent-service/app/`。独立页面直接调用匹配、简历、面试或全流程 API，见[项目文档](project-docs.md)。
 
-迭代三采用 **Router + Specialist** 多 Agent 模式，对话主路径由 `MultiAgentOrchestrator` 调度。
+## 一轮对话
 
-```text
-用户消息
-  └─ workflows/chat.py（会话锁、面试短路、确认工具）
-        └─ MultiAgentOrchestrator
-              ├─ 意图门禁 intent_gate
-              ├─ match_recall 快路径
-              ├─ agent.router 路由决策
-              └─ 专员 AgentCore（工具子集 + run_tail）
-                    ├─ match   → 岗位匹配专员
-                    ├─ resume  → 简历优化专员
-                    ├─ chat    → 对话助理
-                    └─ orchestrator → 全流程编排专员
+1. `workflows/chat.py` 通过 `services/context_factory.py` 加载会话、画像和当前简历，应用用户偏好并按需检索历史。
+2. 已确认的工具请求走 `run_confirmed_tool`。面试接续和直接响应可提前返回。普通对话交给 `MultiAgentOrchestrator`。
+3. `agent/intent_planner.py` 生成意图计划。`agent/multi_agent/execution_plan.py` 将任务转换为阶段，按依赖关系排序。没有工具需求时可以直接生成回复。
+4. `agent/multi_agent/orchestrator.py` 依次执行阶段，收集结果、来源、动作和警告。缺少可用前置结果的阶段会被跳过，其他独立阶段仍可执行。
+5. `agent/response_composer.py` 参与组织回复。会话保存使用版本校验，旧请求不能覆盖已更新的对话。画像写入有单独的确认和事务逻辑。
 
-面试进行中 / 用户确认开面试
-  └─ InterviewAgent（独立专员，不经 Orchestrator）
-```
+## 阶段、负责人和工具
 
-## 专员与工具范围
-
-| 专员 ID | 职责 | 工具子集 |
+| 任务类型 | 阶段负责人 | 行为 |
 | --- | --- | --- |
-| `match` | 岗位检索、匹配打分 | `match_jobs`, `search_*`, `get_job_detail`, 档案读取 |
-| `resume` | 简历优化生成 | `generate_resume`, JD/档案读取 |
-| `chat` | 对话、联网、面试入口确认 | 全工具 − `match_jobs` − `generate_resume` |
-| `orchestrator` | 一键全流程 | 全部聊天工具 |
+| `memory_context` | `memory` | 准备画像、会话和文件上下文。研究或工作流任务没有显式读取阶段时会自动补入。 |
+| `research` | `research` | 根据计划约束检索岗位、JD、知识库、面试题、网页等。 |
+| `job_match` | `workflow` | 调用 `match_jobs`。 |
+| `resume_optimize` | `workflow` | 调用 `generate_resume`。 |
+| `interview_start` | `workflow` | 准备 `start_interview`，聊天入口要求确认。 |
+| `profile_update` | `memory` | 只允许 `propose_profile_update`，结果进入待确认列表。 |
+| `match_recall` | `orchestrator` | 回顾本会话已有的匹配结果。 |
+| `direct_reply` | `answer` | 组织直接回答。 |
 
-定义见 `app/agent/tool_scopes.py`。
+阶段的 `owner` 与专员标识是两个维度。`match`、`resume`、`chat`、`orchestrator` 用于专员展示和工具范围选择，见 `agent/tool_scopes.py`。下一步建议不代表对应工具已经执行。
 
-## 路由规则
+### 示例
 
-`app/agent/multi_agent/router.py`：
+“先匹配岗位，再按第一条结果优化简历”可以拆成上下文读取、岗位匹配、简历优化。若简历任务明确依赖匹配结果，匹配失败时应检查后续阶段的 `dependency_unavailable`。单独调用全流程 API 的顺序由 `workflows/workflow.py` 定义。
 
-- `job_match` / `job_search` / `career_planning` → **match**
-- `resume_optimize` → **resume**
-- `full_workflow` → **orchestrator**
-- `chat` / `web_search` / `interview_start` 等 → **chat**
+## 排查执行过程
 
-路由结果写入 trace：`agent.router`、`agent.specialist.{id}`。
-
-## 专员接力（Handoff）
-
-`app/agent/multi_agent/handoff.py` 在专员完成本阶段后建议下一步：
-
-| 完成专员 | 建议动作 |
-| --- | --- |
-| `match`（有匹配结果） | `handoff_resume`、`handoff_interview` |
-| `resume` | `handoff_interview` |
-
-- `ChatResponse.activeSpecialist` 标记当前负责专员
-- 工作记忆 `working_memory.activeSpecialist` 跨轮保留
-- 前端气泡显示专员徽章，handoff 按钮一键发送接力话术
-
-### 全流程 Pipeline
-
-`full_workflow` 意图时，编排专员串行执行：
-
-```text
-match_jobs → agent.handoff → generate_resume → agent.handoff → start_interview
-```
-
-trace 中出现 `agent.handoff` 与 `agent.specialist.{id}`（含 `pipelineStage` 元数据）。
-
-## 与单 Agent 的关系
-
-- `AgentCore.run()` 仍保留，用于测试与 `run_confirmed_tool`
-- `run_tail()` 抽取计划→执行→回答，供专员复用
-- 准确性优先的工作流（`match_jobs`）仍在专员内流式执行，不走额外 LLM 规划
-
-## 前端可视化
-
-`TraceTimeline` 已增加：
-
-- `agent.router` — 路由到专员
-- `agent.specialist.match` / `.resume` / `.chat` / `.orchestrator`
-- `agent.handoff` — 专员接力
-- 助手气泡 `activeSpecialist` 徽章 + `handoff_*` 快捷按钮
-
-## 测试
-
-```bash
-cd agent-service
-python -m pytest tests/test_multi_agent.py -v
-```
+- `agent.intent_plan` 展示意图计划。`agent.orchestrator.plan` 列出阶段 ID、依赖、负责人和目标。
+- `agent.stage.*` 展示阶段结果。部分路径还会出现 `agent.router`、`agent.specialist.*`、`agent.tool.*` 和 `agent.answer`。具体事件随任务变化。
+- 前端通过 NDJSON 接收 `trace`、`delta`、`result` 或 `error`。聊天消息的执行过程由 `AgentTraceBlock` 展示。服务端 JSONL 的用途见[执行日志说明](agent-execution-log.md)。
+- 画像与跨会话检索见[记忆模块开发指南](development-guide-member-a-memory-agent.md)。排查调度可在 `agent-service/` 执行 `python -m pytest -q tests/test_multi_agent.py tests/test_services_layer.py`。

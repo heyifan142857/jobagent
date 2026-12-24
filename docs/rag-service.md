@@ -14,7 +14,7 @@ app/rag/                # 核心运行时 — Agent 查询时使用
 ├── retriever.py        # 查询时向量检索
 ├── management.py       # 集合列表 / 启停 / 元数据编辑（供前端管理页）
 ├── loaders.py          # 文档加载器（creference HTML 解析）
-├── imports.py          # 运行时导入流程（WebDAV/URL 上传）
+├── imports.py          # 运行时导入流程（文件上传或 URL 导入）
 └── types.py            # SourceDocument, Chunk 等数据类
 
 app/rag_ingest/         # 离线批量导入脚本 — 用于构建预置知识库
@@ -118,6 +118,19 @@ C 语言的标准参考手册，源于 cppreference.com 的离线 HTML book 发�
 #### cs_notes
 
 [CyC2018/CS-Notes](https://github.com/CyC2018/CS-Notes) 是中文 CS 技术面试笔记。收录 `notes/**/*.md`、`README.md`、`docs/README.md`，排除 `assets/`、站点样式和 docsify 内部文件。
+
+## 管理接口
+
+前端从工具管理入口进入知识库面板。以下路径均以 `/api/rag` 开头，注册在 [runtime.py](../agent-service/app/api/routes/runtime.py)。
+
+| 操作 | 方法与路径 |
+| --- | --- |
+| 查看集合 | `GET /collections` |
+| 更新、删除集合 | `PATCH /collections/{collection_name}`、`DELETE /collections/{collection_name}` |
+| 提交导入 | `POST /imports`，接受任务时返回 HTTP 202 |
+| 查询任务 | `GET /imports`、`GET /imports/{task_id}` |
+
+知识库集合与用户画像分开管理。清空长期记忆不会删除 Chroma 集合。
 
 ## 导入使用
 

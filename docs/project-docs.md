@@ -4,19 +4,19 @@
 
 JobAgent 是一个面向求职场景的 LLM Agent 应用。用户可以在对话页面上传简历、提出岗位匹配、简历优化、模拟面试等需求，Agent 会基于当前会话上下文自主规划、选择工具、执行任务并返回可视化结果。
 
-当前项目已经从三进程架构迁移为：
+本地开发主要运行前端和 FastAPI 两个进程。
 
 ```text
 Frontend: React / Vite
 Backend: Python / FastAPI
 Agent: Python library inside FastAPI process
-Storage: SQLite + local JSON data
+Storage: SQLite + local JSON data + ChromaDB (RAG)
 ```
 
-旧 Spring Boot 后端已经移除；当前默认前后端链路为：
+前端请求通过 FastAPI 进入对话编排或直接调用工作流。
 
 ```text
-frontend -> agent-service FastAPI -> AgentCore / workflows / SQLite
+frontend -> agent-service FastAPI -> MultiAgentOrchestrator / workflows / SQLite
 ```
 
 ## 2. 模块说明
@@ -26,10 +26,14 @@ frontend -> agent-service FastAPI -> AgentCore / workflows / SQLite
 | 页面 | 路由 | 说明 |
 | --- | --- | --- |
 | 智能对话 | `/chat` | 核心入口。支持上传简历、选择历史会话、查看 Agent 过程、进入岗位匹配/简历优化/面试子页面。 |
-| 一键流程 | `/` | 项目首页和快捷入口。 |
+| 一键流程 | `/start` | 项目首页和快捷入口。 |
 | 岗位匹配 | `/match` | 展示岗位匹配结果，也可作为独立入口使用。 |
 | 简历优化 | `/resume` | 展示基础版和定制版简历，支持导出。 |
 | 模拟面试 | `/interview` | 支持从 Chat 自动带入目标岗位和简历上下文并开始面试。 |
+| 记忆管理 | `/memory` | 画像编辑、独立记忆、待确认建议、更新历史与清空。 |
+| 工具管理 | `/tools` | 管理工具与知识库。设置页版本会重定向到 `/settings?tab=tools`。 |
+
+根路径 `/` 跳转到 `/chat`。
 
 关键文件：
 
@@ -39,7 +43,7 @@ frontend -> agent-service FastAPI -> AgentCore / workflows / SQLite
 - `frontend/src/lib/chatContext.tsx`
 - `frontend/src/components/TraceTimeline.tsx`
 
-Chat 页面只保留前端展示所需的轻量状态。对话历史、工具结果、上传文件和画像以 FastAPI 后端中的 AgentContext 为准。
+Chat 页面只保留前端展示所需的轻量状态。会话状态由后端恢复，已确认的长期画像以 SQLite 中的 `user_profile` 为准。
 
 ### 2.2 FastAPI 后端模块
 
@@ -57,7 +61,7 @@ Chat 页面只保留前端展示所需的轻量状态。对话历史、工具结
 
 | 文件 | 说明 |
 | --- | --- |
-| `agent-service/app/agent/core.py` | AgentCore，负责计划、决策、工具调用、继续判断、异常修复和最终回复。 |
+| `agent-service/app/agent/multi_agent/orchestrator.py` | 对话编排、阶段执行与结果汇总。 |
 | `agent-service/app/agent/context.py` | AgentContext，保存会话上下文、工具调用、文件、画像和观察。 |
 | `agent-service/app/agent/context_composer.py` | 按阶段聚合上下文，控制进入 LLM prompt 的窗口大小。 |
 | `agent-service/app/agent/registry.py` | 工具注册与执行。 |
@@ -69,10 +73,10 @@ Chat 页面只保留前端展示所需的轻量状态。对话历史、工具结
 
 | 文件 | 说明 |
 | --- | --- |
-| `workflows/chat.py` | 智能对话入口，负责恢复/保存 AgentContext 并运行 AgentCore。 |
+| `workflows/chat.py` | 智能对话入口，负责恢复/保存 AgentContext 并调用对话编排器。 |
 | `workflows/matching.py` | 岗位匹配。 |
 | `workflows/resume.py` | 简历解析、生成和优化。 |
-| `workflows/interview.py` | 模拟面试、评分、追问和复盘。 |
+| `workflows/interview/` | 模拟面试、评分、追问和复盘。 |
 | `workflows/workflow.py` | 全流程编排。 |
 
 ## 3. Agent 上下文设计
@@ -81,16 +85,18 @@ Chat 页面只保留前端展示所需的轻量状态。对话历史、工具结
 
 | 字段 | 说明 |
 | --- | --- |
-| `dialogue_messages` | 用户和 Agent 的自然语言消息。 |
+| `conversation_messages` | 用户和 Agent 的自然语言消息。 |
 | `tool_calls` | 工具调用名称、参数、是否成功、原始返回值和错误信息。 |
 | `observations` | Agent 对工具结果、异常和修复过程的观察。 |
 | `artifacts` | 会话文件资产列表，例如上传的简历。 |
 | `active_artifacts` | 当前会话优先使用的文件资产。 |
-| `portrait` | 用户画像，包括技能、目标岗位、优势、弱点等。 |
-| `memory_summary` | 长期记忆摘要。 |
+| `portrait` | 会话画像，供展示与候选人信息恢复使用。 |
+| `memory_summary`、`session_summary` | 会话级提示与对话压缩摘要。 |
+| `profile_user_id`、`user_profile` | 画像归属和本次加载的长期字段。长期摘要位于 `user_profile.memorySummary`。 |
+| `memory_notes` | 请求级独立记忆，排除过期条目，不进入序列化会话快照。 |
 | legacy fields | `candidate`、`resume_text`、`target_job_id` 等旧工作流兼容字段。 |
 
-前端发送聊天请求时不再传递完整 history 或 resumeText，只传当前消息和 sessionId：
+已有会话可使用以下最小请求继续聊天：
 
 ```json
 {
@@ -112,8 +118,10 @@ Agent 根据 sessionId 从 SQLite 恢复上下文。
 | `match_jobs` | workflow | 执行岗位匹配。 |
 | `generate_resume` | workflow | 执行简历生成和优化。 |
 | `start_interview` | workflow | 开始模拟面试。 |
-| `read_portrait` | memory | 读取用户画像。 |
-| `update_portrait` | memory | 更新用户画像。 |
+| `read_portrait` | memory | 读取会话画像。 |
+| `update_portrait` | memory | 更新会话画像。 |
+| `read_user_profile` | memory | 读取长期画像。 |
+| `propose_profile_update` | memory | 生成待确认建议。 |
 | `list_artifacts` | file | 列出当前会话文件。 |
 | `read_artifact` | file | 读取指定文件内容。 |
 
@@ -121,28 +129,9 @@ Agent 根据 sessionId 从 SQLite 恢复上下文。
 
 ## 5. Agent 执行流程
 
-```text
-用户消息
-  -> 恢复 AgentContext
-  -> 写入 dialogue_messages
-  -> LLM 生成计划
-  -> LLM 决策：直接回复或调用工具
-  -> ToolRegistry 执行工具
-  -> 写入 tool_calls 和 observations
-  -> LLM 判断是否继续
-  -> 异常时 LLM 尝试 repair
-  -> 生成最终回复
-  -> 保存 AgentContext
-  -> 返回 ChatResponse / NDJSON events
-```
+聊天请求先恢复上下文和偏好。已确认的操作、面试接续等可走专用路径。一般任务由意图计划拆分为阶段，按依赖执行，再组合回复。没有可用前置结果时，对应下游阶段会被跳过。详见[多 Agent 架构](multi-agent-architecture.md)。
 
-Agent 执行预算由环境变量控制：
-
-- `AGENT_MAX_PLAN_STEPS`
-- `AGENT_MAX_ITERATIONS`
-- `AGENT_MAX_REPAIR_ATTEMPTS`
-
-上下文窗口由 `AGENT_CONTEXT_*` 配置控制。原始工具结果保存在上下文里，prompt 只按阶段裁剪。
+`AGENT_CONTEXT_*` 控制上下文窗口和历史检索。模型看到的内容由 `ContextComposer` 按阶段裁剪。排查执行情况时可查看前端消息的过程面板和[服务端执行日志](agent-execution-log.md)。
 
 ## 6. API 文档
 
@@ -151,12 +140,12 @@ Agent 执行预算由环境变量控制：
 - 基础路径：`/api`
 - 普通响应：`application/json`
 - 流式响应：`application/x-ndjson`
-- 流式事件格式：
+- 流式事件示例（每行独立，成功返回 result，出错时可返回 error）：
 
-```json
-{"event":"trace","traceStep":{...}}
+```jsonl
+{"event":"trace","traceStep":{"step":"agent.answer","status":"running"}}
 {"event":"delta","delta":"..."}
-{"event":"result","result":{...}}
+{"event":"result","result":{"sessionId":1}}
 {"event":"error","message":"..."}
 ```
 
@@ -201,6 +190,9 @@ Agent 执行预算由环境变量控制：
 | `GET` | `/api/chat/sessions` | 获取历史会话列表。 |
 | `POST` | `/api/chat/sessions` | 创建新会话。 |
 | `GET` | `/api/chat/sessions/{session_id}` | 获取会话详情和消息。 |
+| `PATCH` | `/api/chat/sessions/{session_id}` | 修改会话元数据或共享、写入偏好。 |
+| `POST` | `/api/chat/sessions/{session_id}/archive` | 归档会话。 |
+| `POST` | `/api/chat/sessions/{session_id}/restore` | 恢复已归档会话。 |
 | `DELETE` | `/api/chat/sessions/{session_id}` | 删除历史会话。 |
 
 ### 6.3 岗位接口
@@ -220,7 +212,7 @@ Agent 执行预算由环境变量控制：
 | `POST` | `/api/resumes/extract-upload-preview` | 上传并预览提取文本。 |
 | `POST` | `/api/resumes/generate` | 生成基础版和定制版简历。 |
 | `POST` | `/api/resumes/generate/stream` | 流式生成简历。 |
-| `POST` | `/api/resumes/export` | 导出 PDF 简历。 |
+| `POST` | `/api/resumes/export` | 导出 DOCX 或 PDF 简历。 |
 
 上传简历时，如果请求没有 sessionId，后端会创建新会话，并将简历写入该会话 artifact。
 
@@ -242,46 +234,25 @@ Agent 执行预算由环境变量控制：
 | `POST` | `/api/workflows/full-cycle` | 同步执行全流程。 |
 | `POST` | `/api/workflows/full-cycle/stream` | 流式执行全流程。 |
 
+### 6.7 记忆与画像
+
+`GET /api/memory/profile?sessionId=42` 返回画像、有效独立记忆和默认配置。表单使用 `PATCH /api/memory/profile` 批量提交原值和新值。简历上传与复盘建议需要确认。接口参数、冲突处理、删除范围和开关说明见[记忆管理指南](memory-agent-implementation-guide.md)。
+
+### 6.8 工具和知识库
+
+工具清单使用 `GET /api/tools/agent`，按名称修改使用 `PATCH /api/tools/agent/{tool_name}`。知识库集合与导入任务分别通过 `/api/rag/collections` 和 `/api/rag/imports` 管理。完整路由见 [runtime.py](../agent-service/app/api/routes/runtime.py)。
+
 ## 7. 持久化
 
-SQLite 持久化由 `backend_store.py` 管理，当前保存：
+SQLite 由 `backend_store.py` 管理，数据库位于日志目录的父目录。候选人、简历、面试、匹配报告及会话分别保存。对话恢复会读取 `conversation_session.context_json` 和当前绑定的画像。会话写入使用版本校验，画像批量编辑与确认使用事务。
 
-- candidate profile
-- resume asset
-- interview session
-- interview turn
-- match report
-- conversation session
-- user portrait
-- conversation artifact
-
-会话恢复时，后端读取 conversation session 中的上下文 JSON 并恢复 AgentContext。并发写入通过进程内锁和 SQLite busy timeout 缓解。
+画像表、记忆条目和清空边界见[记忆数据说明](memory-agent-implementation-guide.md)。知识库检索使用单独的 [RAG 存储](rag-service.md)。
 
 ## 8. 岗位数据与 ID 策略
 
-当前岗位匹配主要依赖 `data/jobs.json`，其中的 `job_id` 只适合作为本地演示数据和兼容接口使用。后续接入网络岗位检索后，不应继续假设岗位 ID 是全局稳定、长期可复现的业务标识。
+岗位数据可以来自本地 `data/jobs.json`、外部检索或模拟数据。本地 `job_id` 只标识本地记录。跨来源引用使用 `provider`、`providerJobId` 与 `canonicalJobId`，生成逻辑见 [job_identity.py](../agent-service/app/job_identity.py)。
 
-**外部岗位 API（自在招聘官网、API Key、环境变量、`search_external_jobs` 优先级）** 见 [external-jobs-api.md](./external-jobs-api.md)。
-
-更细的 **JobRef、`canonicalJobId` 算法、岗位快照、`profileUpdateHints`** 见 [conventions-external-jobs-profile-hints.md](./conventions-external-jobs-profile-hints.md)， canonical ID 实现见 `agent-service/app/job_identity.py`。
-
-建议后续将岗位来源抽象为 provider：
-
-```json
-{
-  "canonicalJobId": "hash(provider + url + title + company)",
-  "provider": "local 或 external-provider",
-  "providerJobId": "数据源原始岗位 ID",
-  "url": "",
-  "title": "",
-  "company": "",
-  "fetchedAt": ""
-}
-```
-
-匹配报告应保存岗位快照，而不是只保存 `job_id`。这样即使外部岗位下线、JD 变更或来源 ID 失效，历史匹配结果仍然可查看、可解释、可用于 Agent 后续推理。
-
-本地 `jobs.json` 应逐步退化为 fallback provider，用于离线演示和外部检索失败时的降级。
+`match_report.job_snapshot_json` 可以保留匹配时的岗位信息。读取旧记录时应允许快照为空。数据源配置见[外部岗位 API](external-jobs-api.md)，字段约定见[岗位快照和画像更新线索](conventions-external-jobs-profile-hints.md)。
 
 ## 9. 前端状态策略
 
@@ -296,12 +267,7 @@ SQLite 持久化由 `backend_store.py` 管理，当前保存：
 
 ## 10. 简历导出
 
-简历导出使用 ReportLab 生成真实文本 PDF：
-
-- 支持中文显示。
-- 文本可选择、复制、搜索。
-- 文件名使用 ASCII fallback + `filename*`，避免 HTTP header 中文编码错误。
-- Markdown 列表使用普通文本段落渲染，避免出现 `bullet` 字样。
+`POST /api/resumes/export` 接受 `title`、`markdown` 和 `format`。默认导出 DOCX。选择 PDF 时先用 ReportLab 渲染文本，失败时回退到图片版 PDF，图片版可能无法复制或搜索文字。
 
 ## 11. 启动与验证
 
@@ -333,13 +299,10 @@ cd frontend
 npx tsc -b
 ```
 
-## 12. 后续演进建议
+## 12. 已知限制
 
-- 引入向量数据库，保存简历片段、岗位 JD、面试复盘和历史工具结果。
-- 增加 `semantic_search_resumes`、`semantic_search_jobs`、`search_history` 等检索工具。
-- 将 SQLite 替换或扩展为 PostgreSQL，增强多用户并发能力。
-- 为工具调用增加权限控制、超时控制、审计日志和更细粒度错误恢复。
-- 将 Agent 内部状态流转做成前端可展开调试面板。
+- 画像目前按简历姓名分组，同名用户可能被识别为同一人。多人部署需另行设计认证和数据隔离。
+- 清空长期记忆会隔离历史检索，原始会话、简历、面试和运行日志仍保留。
 
 ## 13. 近期安全改进
 

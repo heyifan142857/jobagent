@@ -257,16 +257,17 @@ Agent 在所有 LLM 调用阶段实施了输入边界保护。
 
 ### 8.4 Rate Limiting（请求限流）
 
-所有 Agent 端点已通过 `slowapi` 实施 per-IP 请求频率限制：
+后端通过 `slowapi` 按来源 IP 限流。以下为代码中各处理函数的配置，普通请求与对应的流式请求使用相同的频率设置。
 
-| 端点 | 限制 |
-|------|------|
-| `POST /agent/chat`, `/agent/chat/stream` | 30 次/分钟 |
-| `POST /agent/match`, `/agent/resume`, `/agent/interview`, `/agent/workflow` 及其 `/stream` 变体 | 20 次/分钟 |
+| POST 接口 | 每分钟次数 |
+| --- | --- |
+| `/agent/chat`、`/api/chat` 及各自的 `/stream` | 30 |
+| `/agent/match`、`/agent/resume`、`/agent/interview`、`/agent/workflow` 及各自的 `/stream` | 20 |
+| `/agent/interview/early-exit` | 20 |
+| `/api/jobs/match`、`/api/resumes/generate`、`/api/interviews/start`、`/api/interviews/{session_id}/reply` 及各自的 `/stream` | 20 |
+| `/api/workflows/full-cycle` 和 `/api/workflows/full-cycle/stream` | 10 |
 
-超限时返回 HTTP 429（Too Many Requests），响应体包含 `Retry-After` 头。
-
-**依赖**：`slowapi==0.1.9`（已加入 `requirements.txt`）。
+超限返回 HTTP 429。处理函数见 [main.py](../agent-service/app/main.py) 和 [backend_api.py](../agent-service/app/backend_api.py)。
 
 ### 8.5 日志凭证脱敏
 
