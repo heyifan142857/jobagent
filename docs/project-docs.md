@@ -28,9 +28,9 @@ frontend -> agent-service FastAPI -> MultiAgentOrchestrator / workflows / SQLite
 | 智能对话 | `/chat` | 核心入口。支持上传简历、选择历史会话、查看 Agent 过程、进入岗位匹配/简历优化/面试子页面。 |
 | 一键流程 | `/start` | 项目首页和快捷入口。 |
 | 岗位匹配 | `/match` | 展示岗位匹配结果，也可作为独立入口使用。 |
-| 简历优化 | `/resume` | 展示基础版和定制版简历，支持导出。 |
+| 简历优化 | `/resume` | 全屏追问共创、A4 宽屏终稿、修改对照、放大阅读、导出与对话续改。 |
 | 模拟面试 | `/interview` | 支持从 Chat 自动带入目标岗位和简历上下文并开始面试。 |
-| 记忆管理 | `/memory` | 画像编辑、独立记忆、待确认建议、更新历史与清空。 |
+| 记忆管理 | `/memory` | 自动写入的画像编辑、独立记忆、更新历史（含遗留建议一键写入）与清空。 |
 | 工具管理 | `/tools` | 管理工具与知识库。设置页版本会重定向到 `/settings?tab=tools`。 |
 
 根路径 `/` 跳转到 `/chat`。
@@ -121,7 +121,7 @@ Agent 根据 sessionId 从 SQLite 恢复上下文。
 | `read_portrait` | memory | 读取会话画像。 |
 | `update_portrait` | memory | 更新会话画像。 |
 | `read_user_profile` | memory | 读取长期画像。 |
-| `propose_profile_update` | memory | 生成待确认建议。 |
+| `propose_profile_update` | memory | 校验稳定事实；开启自动写入时直接写入长期画像并记录审计。 |
 | `list_artifacts` | file | 列出当前会话文件。 |
 | `read_artifact` | file | 读取指定文件内容。 |
 
@@ -210,8 +210,9 @@ Agent 根据 sessionId 从 SQLite 恢复上下文。
 | --- | --- | --- |
 | `POST` | `/api/resumes/parse-upload` | 上传并解析简历，支持 PDF / DOCX / MD。 |
 | `POST` | `/api/resumes/extract-upload-preview` | 上传并预览提取文本。 |
-| `POST` | `/api/resumes/generate` | 生成基础版和定制版简历。 |
-| `POST` | `/api/resumes/generate/stream` | 流式生成简历。 |
+| `POST` | `/api/resumes/generate` | 简历工作流；支持 `planMode` 预览/继续、`clarifications` 与 `autoReview`。 |
+| `POST` | `/api/resumes/generate/stream` | 流式生成简历；`autoReview=true` 时单次直出含 ATS 与质量报告的 `completed` 终稿。 |
+| `POST` | `/api/chat/sessions/{session_id}/continue-resume` | 将当前优化稿绑定为会话活动简历并写入承接消息，用于回到对话续改。 |
 | `POST` | `/api/resumes/export` | 导出 DOCX 或 PDF 简历。 |
 
 上传简历时，如果请求没有 sessionId，后端会创建新会话，并将简历写入该会话 artifact。

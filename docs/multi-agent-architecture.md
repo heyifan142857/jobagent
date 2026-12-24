@@ -66,7 +66,7 @@ flowchart LR
 | `job_match` | `workflow` | 调用 `match_jobs`。 |
 | `resume_optimize` | `workflow` | 调用 `generate_resume`。 |
 | `interview_start` | `workflow` | 准备 `start_interview`，聊天入口要求确认。 |
-| `profile_update` | `memory` | 只允许 `propose_profile_update`，结果进入待确认列表。 |
+| `profile_update` | `memory` | 只允许 `propose_profile_update`；经质量门与去重后自动写入长期画像并记录事件（关闭开关时跳过）。 |
 | `match_recall` | `orchestrator` | 回顾本会话已有的匹配结果。 |
 | `direct_reply` | `answer` | 组织直接回答。 |
 

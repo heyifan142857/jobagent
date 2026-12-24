@@ -21,10 +21,10 @@ JobAgent 是一个面向计算机相关专业学生的求职 Agent 应用，覆�
 - **智能对话**：通过自然语言提出需求，在消息中展开查看执行阶段、工具调用及结果。
 - **多 Agent 编排**：按任务依赖组织记忆读取、资料检索和业务工作流。聊天中启动面试需要确认。
 - **岗位匹配**：基于目标岗位、技能、简历和本地/外部岗位数据生成匹配结果，含岗位族过滤和规则打分。
-- **简历优化**：支持 PDF / DOCX / MD 上传解析，生成基础版和定制版简历，支持 DOCX 和 PDF 导出。
+- **简历优化**：支持 PDF / DOCX / MD 上传解析；全屏过渡后进入左问答、右实时 diff 预览的共创空间，先补充关键事实再一次生成终版；终稿进入宽屏 A4 工作区，支持修改对照、放大阅读、导出与一键回智能对话续改。
 - **模拟面试**：根据岗位和简历生成面试问题，支持多轮回答、评分、追问和复盘。
-- **会话上下文**：结合近期消息、工作记忆、会话摘要和长期画像。可单独控制共享、建议写入和历史检索。
-- **记忆管理**：按会话查看画像，批量修改字段，确认或拒绝建议，管理可到期的独立记忆。清空后，旧会话和旧面试不再进入该画像的跨会话检索，原始记录和文件保留。
+- **会话上下文**：结合近期消息、工作记忆、会话摘要和长期画像。可单独控制跨会话读取、自动写入和历史检索。
+- **记忆管理**：开启沉淀即自动写入长期画像，按会话查看与批量修正画像、查看更新历史，管理可到期的独立记忆；此前遗留的待确认建议可一键全部写入。清空后，旧会话和旧面试不再进入该画像的跨会话检索，原始记录和文件保留。
 - **工具管理**：按类别启用/禁用工具，管理 RAG 知识库（上传文件、URL 导入、重建），实时跟踪导入进度。
 - **语音输入**：支持讯飞语音听写流式输入（需配置讯飞 API Key）。
 
@@ -195,9 +195,9 @@ VITE_XF_API_SECRET=your_api_secret_here
 | 一键开始 | `/start` | 项目首页和快捷入口 |
 | 智能对话 | `/chat` | 核心入口，支持上传简历、多轮对话、语音输入、跨会话共享开关 |
 | 岗位匹配 | `/match` | 展示岗位匹配结果，可独立使用 |
-| 简历优化 | `/resume` | 展示基础版和定制版简历，支持 DOCX 和 PDF 导出 |
+| 简历优化 | `/resume` | 全屏分步追问与实时 diff，宽屏 A4 终稿、修改对照、投递建议、DOCX/PDF 导出与对话续改 |
 | 模拟面试 | `/interview` | 支持从 Chat 自动带入目标岗位和简历上下文 |
-| 记忆管理 | `/memory` | 用户画像、独立记忆、待确认与历史、一键清空 |
+| 记忆管理 | `/memory` | 用户画像、独立记忆、更新历史（含历史建议一键写入）、一键清空 |
 | 工具管理 | `/tools` | 启用/禁用工具、管理 RAG 知识库。设置页版本重定向到 `/settings?tab=tools` |
 
 ## LLM API 接入
@@ -229,12 +229,12 @@ Python 服务通过 `langchain_openai.ChatOpenAI` 调用模型，因此支持 Op
 | 岗位详情 | `GET /api/jobs/{job_id}` |
 | 岗位匹配 | `POST /api/jobs/match`、`POST /api/jobs/match/stream` |
 | 简历上传解析 | `POST /api/resumes/parse-upload` |
-| 简历生成 | `POST /api/resumes/generate`、`POST /api/resumes/generate/stream` |
+| 简历生成 | `POST /api/resumes/generate`、`POST /api/resumes/generate/stream`、`POST /api/chat/sessions/{session_id}/continue-resume`（绑定当前优化稿并回到对话续改） |
 | 简历导出 | `POST /api/resumes/export` |
 | 面试开始 | `POST /api/interviews/start`、`POST /api/interviews/start/stream` |
 | 面试回答 | `POST /api/interviews/{id}/reply`、`POST /api/interviews/{id}/reply/stream` |
 | 画像与默认配置 | `GET/PATCH /api/memory/profile`、`GET/PATCH /api/memory/config` |
-| 待确认与历史 | `GET /api/memory/pending`、`POST /api/memory/pending/{update_id}/accept`、`POST /api/memory/pending/{update_id}/reject`、`GET /api/memory/events` |
+| 历史建议与更新历史 | `GET /api/memory/pending`、`POST /api/memory/pending/accept-all`、`POST /api/memory/pending/{update_id}/accept`、`POST /api/memory/pending/{update_id}/reject`、`GET /api/memory/events` |
 | 独立记忆与清空 | `POST /api/memory/notes`、`POST /api/memory/clear` |
 | 知识库管理 | `GET /api/rag/collections`、`PATCH/DELETE /api/rag/collections/{collection_name}`、`GET/POST /api/rag/imports`、`GET /api/rag/imports/{task_id}` |
 | 工具管理 | `GET /api/tools/agent`、`PATCH /api/tools/agent/{tool_name}` |
@@ -268,7 +268,7 @@ npm run build
 3. 发送"帮我匹配适合的后端岗位"。
 4. 展开助手消息的执行过程，核对匹配阶段和工具结果。
 5. 点击岗位匹配、简历优化或模拟面试按钮，确认跳转后信息自动带入。
-6. 打开记忆管理页面，确认待确认更新和档案编辑可用。
+6. 打开记忆管理页面，确认自动写入后的画像与更新历史展示正确。
 7. 打开工具管理页面，确认工具启用/禁用和知识库管理可用。
 8. 返回 Chat 页面，确认最近一次对话中的卡片和按钮仍保留。
 9. 如已配置讯飞语音，尝试语音输入。

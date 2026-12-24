@@ -13,14 +13,15 @@
 
 | 来源 | 路径 | 需要保持的行为 |
 | --- | --- | --- |
-| 简历上传 | `services/upload_service.py` → `services/profile_service.py::propose_resume_updates` | 识别新文件的归属，保存资产，按差异生成建议。证据引用 `resume_asset:{id}`。 |
-| 聊天 | `agent/multi_agent/memory.py` → `agent/tools/__init__.py` | `profile_update` 阶段只允许 `propose_profile_update`。由运行时绑定画像和会话，校验字段、置信度与证据。 |
-| 面试复盘 | `backend_api.py::_create_interview_pending_updates`、`profile_update_quality.py` | 根据关联聊天会话选择画像。证据引用 `interview_session:{id}`。更新结构化薄弱点或摘要。 |
-| 用户确认 | `BackendStore.accept_pending_profile_update` | 检查归属、状态和旧值。替换操作遇到过期原值时报冲突，合并操作以当前值为基础。画像、事件、建议状态在同一事务中提交。 |
+| 简历上传 | `services/upload_service.py` → `services/profile_service.py::apply_resume_updates` | 识别新文件归属、保存资产；开启沉淀时按差异自动写入画像，证据引用 `resume_asset:{id}`。 |
+| 聊天 | `agent/multi_agent/memory.py` → `agent/tools/__init__.py` | `profile_update` 阶段只允许 `propose_profile_update`（运行时行为为校验后自动写入）。检查全局与会话 `profile_write` 开关、字段白名单、置信度与内容质量。 |
+| 面试复盘 | `backend_api.py::_apply_interview_profile_updates`、`profile_update_quality.py` | 根据关联聊天会话选择画像；开关开启时自动更新结构化薄弱点与摘要，按 `interview_session:{id}` 去重。 |
+| 自动写入与去重 | `BackendStore.commit_profile_update_if_changed` | 在同一事务中应用操作、比较结果，值无变化不提交；提交画像与 `user_profile_event` 审计记录。 |
+| 历史遗留建议 | `BackendStore.accept_all_pending_profile_updates` / `accept_pending_profile_update` | 仅用于处理升级前的 pending 数据；一键全部写入或逐条处理，旧值冲突时跳过并保留。 |
 | 手动编辑 | `BackendStore.edit_profile_fields` | 按字段校验 `expectedValue`，整批提交或回滚。更新 `sourceMap`、`updatedAt` 和审计记录。 |
 | 独立记忆与清空 | `memory_notes`、`change_memory_note`、`clear_long_term_memory` | 按画像操作。独立记忆不复制进摘要，清空时保留原始记录并更新检索边界。 |
 
-注意同名函数的区别。聊天工具 `propose_profile_update` 会经校验创建待确认记录。存储层 `BackendStore.propose_profile_update` 只构建事件数据，待确认记录由 `create_pending_profile_update` 写入。
+注意同名函数的区别。聊天工具 `_run_propose_profile_update` 在通过质量门且开关开启时会直接调用 `commit_profile_update_if_changed` 写入；存储层 `BackendStore.propose_profile_update` 只构建事件对象，不单独落 pending。`create_pending_profile_update` 与 accept/reject 接口保留用于兼容历史数据。
 
 ## 新增画像字段
 
