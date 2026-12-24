@@ -141,3 +141,8 @@ export function findJobId(jobs: JobSummary[], targetRole: string, companyName?: 
   const matchedJob = jobs.find((job) => job.title === targetRole && (!companyName || job.company === companyName));
   return matchedJob?.id ?? null;
 }
+
+export function combineResumeText(source: string, notes: string) {
+  if (!source.trim()) return notes.trim();
+  return notes.trim() ? source + '\n\n【用户补充】\n' + notes.trim() : source;
+}

@@ -1,3 +1,5 @@
+import { ResumeNotes } from '../components/ResumeNotes';
+import { combineResumeText } from '../lib/profile';
 import { ActiveInterviewCard } from '@/features/interview/components/ActiveInterviewCard';
 import { InterviewHistorySection } from '@/features/interview/components/InterviewHistorySection';
 import { upsertTraceStep } from '@/lib/utils';
@@ -118,10 +120,7 @@ export function InterviewPage() {
     'jobagent:interview:manualSummary',
     passedSkills.length ? `掌握 ${passedSkills.join('、')} 等技能` : '',
   );
-  const [inputMode, setInputMode] = useSessionState<'upload' | 'manual'>(
-    'jobagent:interview:inputMode',
-    hasChatContext ? 'manual' : 'upload',
-  );
+  const [notes, setNotes] = useSessionState('jobagent:interview:notes', '');
   const [selectedSkills, setSelectedSkills] = useSessionState<string[]>(
     'jobagent:interview:selectedSkills',
     passedSkills,
@@ -227,7 +226,7 @@ export function InterviewPage() {
     setManualResumeText(text);
     setManualSummary(readSessionState(WORKFLOW_STORE_KEYS.interviewManualSummary, ''));
     setSelectedSkills(readSessionState<string[]>(WORKFLOW_STORE_KEYS.interviewSelectedSkills, []));
-    setInputMode(readSessionState<'upload' | 'manual'>(WORKFLOW_STORE_KEYS.interviewInputMode, 'manual'));
+
     setUploadedFileName(readSessionState(WORKFLOW_STORE_KEYS.interviewUploadedFileName, ''));
     const tr = readSessionState<string>(WORKFLOW_STORE_KEYS.interviewTargetRole, '');
     if (tr.trim()) {
@@ -348,17 +347,13 @@ export function InterviewPage() {
       return;
     }
     setError(null);
-    setInputMode('manual');
+    writeSessionFile(interviewUploadFileKey, null);
     setSelectedUploadFile(null);
     setUploadResult(null);
     setUploadedFileName(asset.fileName || resumeAssetTitle(asset));
     setManualResumeText(body);
-    if (asset.structuredContent?.summary) {
-      setManualSummary(asset.structuredContent.summary);
-    }
-    if (asset.structuredContent?.skills?.length) {
-      setSelectedSkills(asset.structuredContent.skills);
-    }
+    setManualSummary('');
+    setSelectedSkills(asset.structuredContent?.skills ?? []);
     const role = normalizeTargetRole(asset.targetRole || targetRole);
     if (role) {
       setTargetRole(role);
@@ -436,7 +431,7 @@ export function InterviewPage() {
     const openingAvoid = readInterviewOpeningHistory();
 
     try {
-      const derivedResumeText = chatResumeText ?? manualResumeText ?? manualSummary;
+      const derivedResumeText = combineResumeText(manualResumeText || manualSummary, notes);
       const candidate = buildManualCandidateProfile({
         targetRole: roleForInterview,
         summary: manualSummary || chatProfile.skills.join('、'),
@@ -565,12 +560,8 @@ export function InterviewPage() {
       setError('请选择目标岗位。');
       return;
     }
-    if (inputMode === 'upload' && !selectedUploadFile) {
-      setError('请先上传简历文件。');
-      return;
-    }
-    if (inputMode === 'manual' && !manualResumeText.trim() && !manualSummary.trim()) {
-      setError('请填写简历或介绍文本（可从对话同步后再试）。');
+    if (!selectedUploadFile && !manualResumeText.trim() && !manualSummary.trim() && !notes.trim()) {
+      setError('请上传简历或填写简历内容。');
       return;
     }
 
@@ -582,85 +573,38 @@ export function InterviewPage() {
     const openingAvoid = readInterviewOpeningHistory();
 
     try {
-      if (inputMode === 'manual') {
-        const derived = manualResumeText.trim() || manualSummary.trim();
-        const candidate = buildManualCandidateProfile({
-          targetRole: roleNorm,
-          summary: manualSummary || selectedSkills.join('、'),
-          projectsText: '',
-          resumeText: derived,
-          skills: selectedSkills,
-        });
-        const response = await startInterviewStream(
-          {
-            candidate,
-            targetJobId: targetJobId || null,
-            resumeText: derived,
-            resumeAssetId: selectedResumeAssetId ?? undefined,
-            interviewType: selectedInterviewType,
-            useInterviewMemory,
-            rounds: selectedRounds,
-            focusInstructions: focusText.trim() ? focusText.split('\n').filter(Boolean) : undefined,
-            avoidInstructions: avoidText.trim() ? avoidText.split('\n').filter(Boolean) : undefined,
-            customInstructions: customText.trim() || undefined,
-            competencies:
-              selectedInterviewType === 'custom' && customCompetencies.trim()
-                ? customCompetencies
-                    .split('\n')
-                    .filter(Boolean)
-                    .map((name, i) => ({
-                      id: `cust.${i + 1}`,
-                      name: name.trim(),
-                      required: true,
-                      category: 'custom',
-                      questionStyle: 'custom',
-                      rubric: ['证据具体', '过程清晰', '结果可验证'],
-                      probeHints: ['请结合一个具体场景说明', '当时你的判断依据是什么', '结果如何验证'],
-                    }))
-                : undefined,
-            conversationSessionId: resolvedConversationSessionId,
-            metadata: {
-              source: 'interview_page',
-              deliveryMode: 'page_structured',
-              interviewType: selectedInterviewType,
-            },
-            avoidFirstQuestions: openingAvoid.length ? openingAvoid : undefined,
-          },
-          {
-            onTraceStep: (step) => setStreamTrace((current) => upsertTraceStep(current, step)),
-          },
-        );
-        setSession(response);
-        setShowAllHistory(true);
-        setStreamTrace(response.trace);
-        setAnswer('');
-        setDurationMs(window.performance.now() - startedAt);
-        if (response.nextQuestion?.trim()) {
-          appendInterviewOpeningQuestion(response.nextQuestion);
-        }
-        void refreshHistoryAssets();
-        return;
-      }
-
       let nextUploadResult = uploadResult;
-      if (!nextUploadResult) {
+      if (selectedUploadFile && !nextUploadResult) {
         setLoadingUpload(true);
-        nextUploadResult = await parseResumeUpload(selectedUploadFile!, roleNorm);
+        nextUploadResult = await parseResumeUpload(selectedUploadFile, roleNorm);
         setUploadResult(nextUploadResult);
         setSelectedResumeAssetId(nextUploadResult.assetId);
-        setSelectedSkills(nextUploadResult.structuredResume.skills);
       }
+      const derived = combineResumeText(
+        nextUploadResult
+          ? buildResumeText(nextUploadResult.extractedText, nextUploadResult.structuredResume)
+          : manualResumeText.trim() || manualSummary.trim(),
+        notes,
+      );
       const response = await startInterviewStream(
         {
-          candidate: buildCandidateProfile({
-            targetRole: roleNorm,
-            structuredResume: nextUploadResult.structuredResume,
-            resumeText: nextUploadResult.extractedText,
-            skills: nextUploadResult.structuredResume.skills,
-          }),
+          candidate: !nextUploadResult
+            ? buildManualCandidateProfile({
+                targetRole: roleNorm,
+                summary: manualSummary,
+                projectsText: '',
+                resumeText: derived,
+                skills: selectedSkills,
+              })
+            : buildCandidateProfile({
+                targetRole: roleNorm,
+                structuredResume: nextUploadResult.structuredResume,
+                resumeText: derived,
+                skills: nextUploadResult.structuredResume.skills,
+              }),
           targetJobId: targetJobId || null,
-          resumeText: buildResumeText(nextUploadResult.extractedText, nextUploadResult.structuredResume),
-          resumeAssetId: nextUploadResult.assetId,
+          resumeText: derived,
+          resumeAssetId: nextUploadResult?.assetId ?? selectedResumeAssetId ?? undefined,
           interviewType: selectedInterviewType,
           useInterviewMemory,
           rounds: selectedRounds,
@@ -852,84 +796,38 @@ export function InterviewPage() {
                   </div>
                 </div>
 
-                {inputMode === 'upload' ? (
-                  <FileDropzone
-                    id="interview-upload"
-                    label="上传简历"
-                    fileName={uploadedFileName}
-                    loading={loadingUpload}
-                    helperText="上传后先暂存文件，开始面试时才读取全文并交给 agent 解析"
-                    onFile={(file) => {
-                      handleUpload(file);
-                    }}
-                    onError={setError}
-                  />
-                ) : (
-                  <div className="grid gap-5">
-                    <div className="space-y-3">
-                      <Label htmlFor="interview-summary">个人介绍</Label>
-                      <Textarea
-                        id="interview-summary"
-                        placeholder="简单介绍你的方向和技能"
-                        value={manualSummary}
-                        onChange={(event) => setManualSummary(event.target.value)}
-                      />
-                    </div>
-                    <div className="space-y-3">
-                      <Label htmlFor="interview-resume">补充简历内容</Label>
-                      <Textarea
-                        id="interview-resume"
-                        placeholder="粘贴你的简历文本"
-                        value={manualResumeText}
-                        onChange={(event) => setManualResumeText(event.target.value)}
-                      />
-                    </div>
-                  </div>
-                )}
+                <FileDropzone
+                  id="interview-upload"
+                  label="上传简历"
+                  fileName={uploadedFileName || (manualResumeText || manualSummary ? '已关联简历' : '')}
+                  loading={loadingUpload}
+                  helperText="文件选填。开始面试时会同时读取文件和补充内容。"
+                  onFile={(file) => {
+                    handleUpload(file);
+                  }}
+                  onError={setError}
+                />
+                <ResumeNotes
+                  value={notes}
+                  onChange={setNotes}
+                  onRemove={
+                    selectedUploadFile || manualResumeText || manualSummary
+                      ? () => {
+                          setError(null);
+                          setUploadedFileName('');
+                          setSelectedUploadFile(null);
+                          writeSessionFile(interviewUploadFileKey, null);
+                          setUploadResult(null);
+                          setSelectedResumeAssetId(null);
+                          setManualResumeText('');
+                          setManualSummary('');
+                          setSelectedSkills([]);
+                        }
+                      : undefined
+                  }
+                />
 
                 {error ? <div className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div> : null}
-
-                {fromChat && !hasChatContext ? (
-                  <div className="flex gap-2">
-                    <Button
-                      type="button"
-                      variant={inputMode === 'upload' ? 'default' : 'secondary'}
-                      onClick={() => {
-                        setInputMode('upload');
-                        setError(null);
-                      }}
-                    >
-                      上传简历
-                    </Button>
-                    <Button
-                      type="button"
-                      variant={inputMode === 'manual' ? 'default' : 'secondary'}
-                      onClick={() => {
-                        setInputMode('manual');
-                        setError(null);
-                      }}
-                    >
-                      手动填写
-                    </Button>
-                  </div>
-                ) : null}
-
-                {uploadResult ? (
-                  <div className="rounded-2xl border border-slate-200 bg-slate-50/90 p-5">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <p className="text-sm font-semibold text-slate-950">简历提取完成</p>
-                        <p className="mt-2 text-sm leading-6 text-slate-600">
-                          文件已暂存；开始面试时会读取全文，并由 agent 用 LLM 分析简历内容。
-                        </p>
-                      </div>
-                      <div className="flex gap-2">
-                        {companyName ? <Badge variant="accent">{companyName}</Badge> : null}
-                        <Badge variant="success">可以开始</Badge>
-                      </div>
-                    </div>
-                  </div>
-                ) : null}
 
                 {hasChatContext && (
                   <div className="rounded-2xl border border-slate-200 bg-slate-50/90 p-5">
@@ -1115,7 +1013,11 @@ export function InterviewPage() {
                 {!session ? (
                   <Button
                     size="lg"
-                    onClick={fromChat ? handleStartFromChat : handleStart}
+                    onClick={
+                      fromChat && !selectedUploadFile && (manualResumeText || manualSummary)
+                        ? handleStartFromChat
+                        : handleStart
+                    }
                     disabled={
                       loadingUpload ||
                       loadingAction ||
@@ -1226,7 +1128,9 @@ export function InterviewPage() {
           </CardHeader>
           <CardContent>
             <div className="flex min-h-[360px] items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center text-sm leading-6 text-slate-500">
-              {fromChat && hasChatContext ? '正在基于对话信息准备面试…' : '选择目标岗位并上传简历后，开始模拟面试'}
+              {fromChat && hasChatContext
+                ? '正在基于对话信息准备面试…'
+                : '选择目标岗位并上传或填写简历后，开始模拟面试'}
             </div>
           </CardContent>
         </Card>

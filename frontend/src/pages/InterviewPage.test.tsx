@@ -179,6 +179,8 @@ describe('InterviewPage', () => {
 
     await chooseSearchableOption('目标岗位', '产品经理');
     await chooseSearchableOption('练习方向（可选）', '星图互动 · 产品经理 · 上海');
+    const notes = screen.getByLabelText('简历内容或补充说明');
+    await userEvent.type(notes, '新增项目成果');
     await userEvent.upload(
       screen.getByLabelText('上传简历'),
       new File(['resume'], 'resume.txt', { type: 'text/plain' }),
@@ -187,6 +189,14 @@ describe('InterviewPage', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '开始模拟面试' }));
     await waitFor(() => expect(screen.getByText('请介绍一个你最有代表性的产品项目。')).toBeInTheDocument());
+    const submitted = fetchMock.mock.calls.find(([input]) =>
+      requestUrl(input).includes('/api/interviews/start/stream'),
+    );
+    expect(requestBody<{ resumeText: string }>(submitted?.[1]).resumeText).toBe(
+      '我做过活动平台改版和实习复盘。\n\n【用户补充】\n新增项目成果',
+    );
+    expect(notes).toHaveValue('新增项目成果');
+
     expect(uploadCalls).toBe(1);
 
     await userEvent.type(screen.getByLabelText('你的回答'), '我负责活动平台改版，推进了关键流程优化。');

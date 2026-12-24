@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 
 import { JobMatchPage } from './JobMatchPage';
-import { chooseSearchableOption, renderWithRouter, requestUrl } from '../test-utils';
+import { chooseSearchableOption, renderWithRouter, requestUrl, requestBody } from '../test-utils';
 
 const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
 
@@ -126,16 +126,24 @@ describe('JobMatchPage', () => {
     renderWithRouter(<JobMatchPage />);
 
     await chooseSearchableOption('目标岗位', 'Java后端开发工程师');
+    const notes = screen.getByLabelText('简历内容或补充说明');
+    await userEvent.type(notes, '新增项目成果');
     await userEvent.upload(
       screen.getByLabelText('上传简历'),
       new File(['resume'], 'resume.txt', { type: 'text/plain' }),
     );
     await waitFor(() => expect(previewCalls).toBe(1));
-    expect(screen.getByRole('button', { name: /Java/ })).toBeInTheDocument();
+    expect(notes).toHaveValue('新增项目成果');
 
     await userEvent.click(screen.getByRole('button', { name: '开始匹配' }));
 
     await waitFor(() => expect(screen.getByText('命中后端开发方向')).toBeInTheDocument());
+    const submitted = fetchMock.mock.calls.find(([input]) => requestUrl(input).includes('/api/jobs/match/stream'));
+    expect(requestBody<{ resumeText: string }>(submitted?.[1]).resumeText).toBe(
+      '我用 Java 和 Spring Boot 做过课程管理系统。\n\n【用户补充】\n新增项目成果',
+    );
+    expect(notes).toHaveValue('新增项目成果');
+
     expect(previewCalls).toBe(1);
     expect(screen.getByText('待补强：Redis')).toBeInTheDocument();
   });
@@ -244,9 +252,8 @@ describe('JobMatchPage', () => {
     renderWithRouter(<JobMatchPage />);
 
     await chooseSearchableOption('目标岗位', 'Java后端开发工程师');
-    await userEvent.click(screen.getByRole('button', { name: '手动填写' }));
-    await userEvent.type(screen.getByLabelText('个人介绍'), '做过课程管理系统与实验室预约系统。');
-    await userEvent.type(screen.getByLabelText('项目 / 经历亮点'), '负责接口设计与数据库建模');
+    await userEvent.type(screen.getByLabelText('简历内容或补充说明'), '做过课程管理系统与实验室预约系统。');
+    await userEvent.type(screen.getByLabelText('简历内容或补充说明'), '负责接口设计与数据库建模');
 
     await userEvent.click(screen.getByRole('button', { name: '开始匹配' }));
 
