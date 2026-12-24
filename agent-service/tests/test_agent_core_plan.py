@@ -9,6 +9,7 @@ sys.path.append(str(Path(__file__).resolve().parents[1]))
 from app import llm as llm_module
 from app.agent import AgentCore, AgentContext
 from app.agent.core import _user_message_requests_match_workflow, _user_message_requests_resume_workflow
+from app.agent.intent_gate import IntentGateResult
 from app.agent.registry import ToolRegistry
 from app.agent.tools import _summary_read_artifact, _summary_web_search
 from app.models import TraceStep
@@ -368,7 +369,10 @@ class TestAgentCorePlanAndExecute:
         from app.llm import NarrativeEngine
 
         core = AgentCore(engine=NarrativeEngine(), registry=registry)
-        monkeypatch.setattr(core, "_plan", lambda _ctx, _msg: ["get_job_detail"])
+        monkeypatch.setattr(
+            core, "_classify_intent",
+            lambda *_: IntentGateResult("job_match", 1.0, True, ["get_job_detail"]),
+        )
         ctx = AgentContext(candidate=sample_candidate())
         events = list(core.run(ctx, "查看岗位详情"))
         trace_steps = [p for e, p in events if e == "trace"]
@@ -416,7 +420,10 @@ class TestAgentCorePlanAndExecute:
         from app.llm import NarrativeEngine
 
         core = AgentCore(engine=NarrativeEngine(), registry=registry)
-        monkeypatch.setattr(core, "_plan", lambda _ctx, _msg: ["apply_zizai_job"])
+        monkeypatch.setattr(
+            core, "_classify_intent",
+            lambda *_: IntentGateResult("job_match", 1.0, True, ["apply_zizai_job"]),
+        )
         ctx = AgentContext(candidate=sample_candidate())
 
         events = list(core.run(ctx, "帮我投递这个岗位"))
@@ -442,22 +449,17 @@ class TestAgentCorePlanAndExecute:
         assert ctx.tool_calls[-1]["success"] is True
         assert confirmed_result.warnings == []
 
-    def test_plan_adjustment_when_match_empty(self):
+    def test_plan_adjustment_when_match_empty(self, monkeypatch):
         core = make_core_with_mock_tools()
-        # 替换 match_jobs 返回空结果
-        core.registry._tools["match_jobs"].handler = lambda candidate=None, **kwargs: {
-            "matches": [],
-            "trace": [],
-            "warnings": [],
-        }
+
+        def empty_matches(_args):
+            yield "result", {"matches": [], "trace": [], "warnings": []}
+
+        monkeypatch.setattr(core, "_iter_match_jobs_events", empty_matches)
         ctx = AgentContext(candidate=sample_candidate())
         events = list(core.run(ctx, "帮我匹配岗位然后优化简历"))
-
-        trace_steps = [p for e, p in events if e == "trace"]
-        # 匹配为空时，应该触发 plan_adjust 或插入 search_jobs
-        # 由于 heuristic plan 包含 match_jobs -> generate_resume，
-        # 当 match_jobs 返回空时，_check_plan_adjustment 会插入 search_jobs
-        assert any(t.step == "agent.plan_adjust" for t in trace_steps)
+        assert ctx.get_tool_result("match_jobs")["matches"] == []
+        assert any(p.step == "agent.plan_adjust" for e, p in events if e == "trace")
 
     def test_chat_heuristic_fallback(self):
         core = make_core_with_mock_tools()
@@ -528,7 +530,7 @@ class TestAgentCorePlanAndExecute:
         assert result.interview is None
         trace_steps = [p for e, p in events if e == "trace"]
         assert any(t.step == "agent.interview_choice" and t.status == "completed" for t in trace_steps)
-        assert any(t.step == "agent.tool.start_interview" for t in trace_steps)
+        assert not any(t.step == "agent.tool.start_interview" for t in trace_steps)
 
     def test_llm_reply_overridden_for_short_start_interview_phrase(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """「开始面试」与「开始模拟面试」同属开场意图，应先交给前端选择入口。"""
@@ -553,7 +555,7 @@ class TestAgentCorePlanAndExecute:
         assert result.interview is None
         trace_steps = [p for e, p in events if e == "trace"]
         assert any(t.step == "agent.interview_choice" and t.status == "completed" for t in trace_steps)
-        assert any(t.step == "agent.tool.start_interview" for t in trace_steps)
+        assert not any(t.step == "agent.tool.start_interview" for t in trace_steps)
 
     def test_interview_start_intent_tolerates_spaces(self) -> None:
         core = make_core_with_mock_tools()
@@ -566,24 +568,18 @@ class TestAgentCorePlanAndExecute:
         assert result.actions[0].action_type == "start_interview"
         trace_steps = [p for e, p in events if e == "trace"]
         assert any(t.step == "agent.interview_choice" and t.status == "completed" for t in trace_steps)
-        assert any(t.step == "agent.tool.start_interview" for t in trace_steps)
+        assert not any(t.step == "agent.tool.start_interview" for t in trace_steps)
 
     def test_interview_start_action_includes_recommended_config(self, monkeypatch: pytest.MonkeyPatch) -> None:
         core = make_core_with_mock_tools()
         monkeypatch.setattr(core, "_plan", lambda ctx, msg: ["start_interview"])
         monkeypatch.setattr(
-            core,
-            "_decide",
-            lambda ctx, msg, current_step=None: {
-                "action": "tool_call",
-                "tool": "start_interview",
-                "arguments": {
-                    "interviewType": "system_design",
-                    "rounds": 8,
-                    "focusInstructions": ["high concurrency", "cache"],
-                },
-                "reasoning": "simulated llm recommendation",
-            },
+            "app.agent.workflow_executor.build_workflow_planned_args",
+            lambda **kwargs: ({
+                "interviewType": "system_design",
+                "rounds": 8,
+                "focusInstructions": ["high concurrency", "cache"],
+            }, "llm"),
         )
         ctx = AgentContext(candidate=sample_candidate())
         events = list(core.run(ctx, "I want a system design interview for high concurrency"))
@@ -733,7 +729,10 @@ class TestAgentCorePlanAndExecute:
                 "reasoning": "simulated bad llm",
             },
         )
-        monkeypatch.setattr(core, "_plan", lambda ctx, msg: ["search_external_jobs", "match_jobs"])
+        monkeypatch.setattr(
+            core, "_classify_intent",
+            lambda *_: IntentGateResult("job_match", 1.0, True, ["search_external_jobs", "match_jobs"]),
+        )
         ctx = AgentContext(candidate=sample_candidate())
         events = list(core.run(ctx, "帮我做岗位匹配"))
         result = [p for e, p in events if e == "result"][0]
@@ -877,7 +876,7 @@ class TestAgentCorePlanAndExecute:
                 "snippet": "AI 工程师趋势",
             }
         ]
-        assert "1. [搜索结果](<https://example.com>)" in result.message
+        assert "[搜索结果]" not in result.message  # The UI renders result.sources once.
 
     def test_terminal_rag_search_skips_llm_continue_before_answer_loading(self, monkeypatch: pytest.MonkeyPatch) -> None:
         core = make_core_with_mock_tools()
@@ -1011,6 +1010,7 @@ class TestAgentCorePlanAndExecute:
         assert result.sources == [
             {
                 "id": 1,
+                "kind": "web",
                 "title": "腾讯校园招聘",
                 "url": url,
                 "snippet": "腾讯校园招聘页面，包含岗位详情、招聘流程、工作地点和 FAQ。",
@@ -1054,8 +1054,8 @@ class TestAgentCorePlanAndExecute:
         assert "你可以直接点击以下标题详细阅读原文" not in output
         assert "[来源一](https://example.com/1) [^1]" not in output
         assert "[[^1]](<https://example.com/1>)" in output
-        assert "[[^2]](<https://example.com/4>)" in output
-        assert "[[^4]](<https://example.com/4>)" not in output
+        assert "[[^2]](<https://example.com/4>)" not in output
+        assert "[[^4]](<https://example.com/4>)" in output
         assert "**参考来源**" not in output
         assert "4. [来源四](<https://example.com/4>)" not in output
         assert "## 结合你的情况" in output

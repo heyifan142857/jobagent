@@ -363,15 +363,6 @@ def _normalize_replan_objective(objective: str) -> str:
     return text
 
 
-def _step_objective_replan(step: InterviewPlanStep) -> str:
-    name = _normalize_replan_objective(step.objective or "")
-    if not name:
-        return "基础概念"
-    if name.endswith("基础概念"):
-        return name
-    return f"{name}基础概念"
-
-
 def _replan_insert_basic_step(state, plan, step) -> InterviewExecutionPlan | None:
     if len(plan.steps) >= MAX_INTERVIEW_ROUNDS:
         return None
@@ -416,8 +407,7 @@ def _step_objective_replan(step: InterviewPlanStep) -> str:
         return _clean_replan_objective(step.next_probe[:60])
     if step.missing_points:
         return _clean_replan_objective(f"围绕{step.missing_points[0][:40]}补充验证")
-    name = _clean_replan_objective(step.objective or "")
-    name = name.split("—")[0].strip() if "—" in name else name
+    name = _normalize_replan_objective(_clean_replan_objective(step.objective or ""))
     return f"{name}基础概念" if name else "补充验证基础概念"
 
 

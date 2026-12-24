@@ -14,6 +14,32 @@ import pytest
 from app.config import Settings
 from app.web_fetch import fetch_webpage
 
+pytestmark = pytest.mark.usefixtures("public_test_dns")
+
+
+@pytest.fixture
+def offline_get(monkeypatch):
+    import httpx
+
+    requested = []
+
+    def fail_request(self, url, **kwargs):
+        requested.append(url)
+        raise httpx.ConnectError("offline")
+
+    monkeypatch.setattr(httpx.Client, "get", fail_request)
+    return requested
+
+
+def test_private_dns_result_blocks_fetch(offline_get, monkeypatch):
+    from app import ssrf_guard
+
+    monkeypatch.setattr(ssrf_guard.socket, "getaddrinfo",
+                        lambda host, port: [(2, 1, 6, "", ("10.0.0.1", 0))])
+    result = fetch_webpage("https://example.com", _settings=make_settings())
+    assert "拒绝访问内网地址" in result["error"]
+    assert offline_get == []
+
 
 def make_settings(**kwargs) -> Settings:
     return Settings(_env_file=None, **kwargs)
@@ -161,10 +187,10 @@ def test_fetch_empty_url_returns_error() -> None:
     assert result["content_length"] == 0
 
 
-def test_fetch_missing_scheme_adds_https() -> None:
-    """无 scheme 的 URL 自动补全 https://，然后走正常的请求流程（会因网络失败而报错，但 URL 已补全）。"""
-    s = make_settings()
+def test_fetch_missing_scheme_adds_https(offline_get) -> None:
+    s = make_settings(WEB_FETCH_JS_RENDER_ENABLED=False)
     result = fetch_webpage("careers.tencent.com", _settings=s)
+    assert offline_get == ["https://careers.tencent.com"]
     assert result["url"] == "https://careers.tencent.com"
 
 
@@ -256,12 +282,12 @@ def test_fetch_non_html_content_type_returns_warning(monkeypatch: pytest.MonkeyP
 # ---------------------------------------------------------------------------
 
 
-def test_fetch_result_includes_url_in_response() -> None:
+def test_fetch_result_includes_url_in_response(offline_get) -> None:
     """返回结果中必须包含原始 URL，方便 agent 引用来源。"""
-    # 测试空 URL 情况
-    s = make_settings()
+    s = make_settings(WEB_FETCH_JS_RENDER_ENABLED=False)
     result = fetch_webpage("https://careers.huawei.com", _settings=s)
-    # 由于没有 mock 网络，这里会报错，但 url 字段应该已设置
+    assert offline_get == ["https://careers.huawei.com"]
+    assert result["error"]
     assert result["url"] == "https://careers.huawei.com"
 
 

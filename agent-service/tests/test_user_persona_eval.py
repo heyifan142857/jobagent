@@ -291,14 +291,15 @@ def test_save_path_skips_llm_compression(monkeypatch: pytest.MonkeyPatch):
     assert llm_called["value"] is False
 
 
-def test_result_yielded_before_save(monkeypatch: pytest.MonkeyPatch):
-    """流式路径应先 yield result 再持久化。"""
+def test_session_saved_before_result(monkeypatch: pytest.MonkeyPatch):
+    """首次保存可能创建会话 ID，客户端收到结果时必须已有 ID。"""
     from app.workflows import chat as chat_module
     from app.models import ChatRequest
 
     order: list[str] = []
 
     def _fake_save(context):
+        context.session_id = 501
         order.append("save")
 
     def _fake_run(self, context, message):
@@ -306,14 +307,15 @@ def test_result_yielded_before_save(monkeypatch: pytest.MonkeyPatch):
         yield "result", ChatResponse(sessionId=1, message="ok", actions=[], trace=[])
 
     monkeypatch.setattr(chat_module, "_save_context", _fake_save)
-    monkeypatch.setattr(AgentCore, "run", _fake_run)
+    monkeypatch.setattr(MultiAgentOrchestrator, "run_with_plan", _fake_run)
 
-    req = ChatRequest(message="你好", session_id=501)
-    for event, _ in chat_module.iter_chat_events(req):
+    req = ChatRequest(message="你好")
+    for event, payload in chat_module.iter_chat_events(req):
         if event == "result":
+            assert payload.session_id == 501
             order.append("yield_result")
 
-    assert order.index("yield_result") < order.index("save")
+    assert order == ["save", "yield_result"]
 
 
 def _make_orchestrator(mock_match_payload: dict | None = None) -> MultiAgentOrchestrator:

@@ -292,7 +292,7 @@ def test_resume_endpoint_warns_without_llm_config(monkeypatch: pytest.MonkeyPatc
     payload = response.json()
     assert payload["structuredResume"]["skills"]
     assert payload["warnings"]
-    assert "LLM" in payload["warnings"][0]
+    assert any("LLM" in warning for warning in payload["warnings"])
 
 
 def test_resume_endpoint_extracts_internship_section_items() -> None:

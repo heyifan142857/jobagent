@@ -391,6 +391,9 @@ def user_message_requests_match_workflow(message: str) -> bool:
             return True
         if any(x in raw for x in ("帮我", "给我", "重新", "再", "继续", "更多")):
             return True
+    # A target role in a request to adapt existing material is not a job search.
+    if any(k in raw for k in ("材料", "简历")) and any(k in raw for k in ("贴近", "契合", "针对")):
+        return False
     if any(k in raw for k in ("匹配", "岗位", "职位", "适合", "推荐岗", "找工作", "方向", "哪些岗")):
         return any(ctx in raw for ctx in ("岗位", "职位", "工作", "岗", "求职", "推荐", "找", "方向", "哪些"))
     return False
@@ -711,7 +714,7 @@ def classify_intent_by_rules(message: str, rag_catalog_text: str | None = None) 
         return IntentGateResult("chat", 0.95, False, reasoning="普通对话或历史确认。", reply_hint="direct_reply")
     if has_job_task_intent(text):
         return IntentGateResult("ambiguous", 0.45, False, reasoning="存在求职领域词，但任务动作不明确。", reply_hint="clarify")
-    return IntentGateResult("chat", 0.9, False, reasoning="普通对话。", reply_hint="direct_reply")
+    return IntentGateResult("chat", 0.5, False, reasoning="普通对话。", reply_hint="direct_reply")
 
 
 def classify_intent(
@@ -772,7 +775,7 @@ def classify_intent(
         return classify_intent_by_rules(message)
 
     # ── Fast path — high-confidence rule matches (skip LLM intent RTT) ──
-    rules_fast = classify_intent_by_rules(message)
+    rules_fast = classify_intent_by_rules(message, rag_catalog_text=rag_catalog_text)
     if rules_fast.confidence >= 0.85 and (
         rules_fast.should_call_tool
         or rules_fast.intent in {"resume_status_query", "chat", "web_fetch", "current_date", "match_recall"}

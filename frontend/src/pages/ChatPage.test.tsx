@@ -257,7 +257,7 @@ describe('ChatPage', () => {
     await userEvent.type(input, '搜索 AI 工程师趋势');
     await userEvent.keyboard('{Enter}');
 
-    const inlineCitation = await screen.findByRole('link', { name: /\[\^4\]/ });
+    const inlineCitation = await screen.findByRole('link', { name: /^\[4\]$/ });
     expect(inlineCitation).toHaveAttribute('href', 'https://example.com/4');
     expect(screen.queryByText('参考来源')).not.toBeInTheDocument();
   });

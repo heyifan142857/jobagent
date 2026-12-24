@@ -3,10 +3,8 @@ from __future__ import annotations
 import pytest
 
 from app.agent.context import AgentContext
-from app.agent.core import AgentCore
-from app.agent.registry import ToolRegistry
+from app.agent.research_agent import extract_research_result_from_context
 from app.config import Settings
-from app.llm import NarrativeEngine
 from app.rag.chunking import chunk_document
 from app.rag.embeddings import SiliconFlowEmbeddingProvider
 from app.rag.loaders import load_creference_documents
@@ -289,14 +287,14 @@ def test_agent_extracts_rag_sources() -> None:
             ]
         },
     )
-    core = AgentCore(NarrativeEngine(), ToolRegistry())
-
-    sources = core._extract_web_sources(context)
-
-    assert sources == [
+    research = extract_research_result_from_context(context)
+    assert research is not None
+    assert research.sources == [
         {
             "id": 1,
-            "title": "malloc / Return value",
+            "title": "malloc",
+            "kind": "knowledge",
+            "section": "Return value",
             "url": "https://en.cppreference.com/w/c/memory/malloc",
             "snippet": "Returns a pointer or null.",
         }

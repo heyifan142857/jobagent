@@ -232,6 +232,7 @@ describe('InterviewPage', () => {
       </ChatProvider>,
     );
 
+    await userEvent.click(await screen.findByRole('button', { name: '历史资料' }));
     await userEvent.click(await screen.findByRole('button', { name: '载入' }));
 
     expect(await screen.findByLabelText('你的回答')).toBeInTheDocument();
@@ -295,13 +296,14 @@ describe('InterviewPage', () => {
       </ChatProvider>,
     );
 
+    await userEvent.click(await screen.findByRole('button', { name: '历史资料' }));
     await userEvent.click(await screen.findByRole('button', { name: '载入' }));
 
     expect(await screen.findByText('面试复盘')).toBeInTheDocument();
     expect(abandonCalls).toBe(0);
   });
 
-  it('auto-starts from chat only once under StrictMode', async () => {
+  it.each([false, true])('starts once under StrictMode (confirm first: %s)', async (structured) => {
     let startCalls = 0;
     fetchMock.mockImplementation((input, init) => {
       const url = String(input);
@@ -354,7 +356,7 @@ describe('InterviewPage', () => {
               targetRole: '前端开发工程师',
               resumeText: 'React 项目经验。',
               skills: ['React'],
-              launchMode: 'page_structured',
+              launchMode: structured ? 'page_structured' : undefined,
               interviewLaunchId: 'launch-from-chat-1',
             },
           }],
@@ -362,6 +364,11 @@ describe('InterviewPage', () => {
       },
     );
 
+    if (structured) {
+      const start = await screen.findByRole('button', { name: '开始模拟面试' });
+      expect(startCalls).toBe(0);
+      await userEvent.click(start);
+    }
     expect(await screen.findByText('请介绍一个你最有代表性的项目。')).toBeInTheDocument();
     await waitFor(() => expect(startCalls).toBe(1));
   });

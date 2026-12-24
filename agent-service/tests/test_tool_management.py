@@ -14,7 +14,7 @@ def test_managed_agent_tools_default_enabled(tmp_path, monkeypatch):
 
     assert tools
     assert all(tool["enabled"] is True for tool in tools)
-    assert all(tool["name"] in CHAT_AGENT_TOOL_NAMES for tool in tools)
+    assert {tool["name"] for tool in tools} == CHAT_AGENT_TOOL_NAMES | {"commit_profile_update"}
 
 
 def test_set_agent_tool_enabled_persists(tmp_path, monkeypatch):

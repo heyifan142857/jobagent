@@ -2637,8 +2637,11 @@ function CitationMarker({ sourceId, sources }: { sourceId: number; sources: Cita
 function AssistantMarkdown({ content, sources }: { content: string; sources?: CitationSource[] | null }) {
   const sourceItems = normalizeCitationSources(sources ?? []);
   const hasSources = sourceItems.length > 0;
-  const showSourceList = hasSources;
   const renderedContent = hasSources ? normalizeCitationTokens(content, sourceItems) : content;
+  const hasLinkedCitation = sourceItems.some(
+    (source) => source.url && renderedContent.includes(`[${source.id}](#citation-${source.id})`),
+  );
+  const showSourceList = hasSources && !hasLinkedCitation;
   const markdownComponents = {
     a: ({ href, title, children }: { href?: string; title?: string; children?: ReactNode }) => {
       const citationId = parseCitationHref(href);

@@ -8,7 +8,10 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 import pytest
+
 from app.js_render import render_page_with_js
+
+pytestmark = pytest.mark.usefixtures("public_test_dns")
 
 
 # ---------------------------------------------------------------------------
