@@ -458,9 +458,12 @@ export function ToolManagementPage() {
       </Card>
 
       {importDialogOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4" role="presentation">
+        <div
+          className="modal-backdrop-enter fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4"
+          role="presentation"
+        >
           <div
-            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-white p-5 shadow-2xl shadow-slate-950/20"
+            className="modal-panel-enter max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-white p-5 shadow-2xl shadow-slate-950/20"
             role="dialog"
             aria-modal="true"
             aria-labelledby="rag-import-title"

@@ -200,11 +200,11 @@ export function PendingUpdateCard({ sessionId, item, onDecided, compact }: Props
 
   const detailModal = showDetail ? (
     <div
-      className="fixed inset-0 z-[100] bg-black/30 backdrop-blur-sm flex items-center justify-center"
+      className="modal-backdrop-enter fixed inset-0 z-[100] flex items-center justify-center bg-black/30 backdrop-blur-sm"
       onClick={() => setShowDetail(false)}
     >
       <div
-        className="mx-4 max-h-[80vh] w-full max-w-lg overflow-y-auto overflow-x-hidden rounded-xl bg-white shadow-xl"
+        className="modal-panel-enter mx-4 max-h-[80vh] w-full max-w-lg overflow-y-auto overflow-x-hidden rounded-xl bg-white shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b px-5 py-4">

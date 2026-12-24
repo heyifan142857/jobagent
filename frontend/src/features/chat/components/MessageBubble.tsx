@@ -6,6 +6,7 @@ import {
   type ResumeReviewDecision,
   type ResumeReviewItem,
   type ResumeResponse,
+  type TraceStep,
 } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
@@ -21,6 +22,7 @@ import {
 } from '@/features/chat/utils';
 import type { ChatResumeReviewMeta, InterviewFlowExtra } from '@/features/chat/utils';
 import { AssistantMarkdown } from '@/features/chat/components/AssistantMarkdown';
+import { AgentTraceBlock } from '@/features/chat/components/AgentTraceBlock';
 
 import { reviewEditorReducer, withLocalKeys } from '@/features/chat/reviewEditor';
 
@@ -165,7 +167,7 @@ function ResumeReviewBubbleSection({
   profile: { targetRole: string; skills: string[]; name: string };
   onNavigate: (actionType: string, meta?: MessageMeta) => void;
   onMessageUpdate: (index: number, updater: (msg: MessageMeta) => MessageMeta) => void;
-  onStreamTrace: (steps: import('@/lib/types').TraceStep[]) => void;
+  onStreamTrace: (steps: TraceStep[], messageIndex: number) => void;
 }) {
   const resumeData = msg.resumeData;
   const reviewItems: ResumeReviewItem[] = useMemo(() => resumeData?.reviewItems ?? [], [resumeData?.reviewItems]);
@@ -247,7 +249,7 @@ function ResumeReviewBubbleSection({
       });
       dispatchEditor({ type: 'supplementApplied', localKey, newItem: result.reviewItem });
       if (result.trace) {
-        onStreamTrace(result.trace);
+        onStreamTrace(result.trace, messageIndex);
       }
     } catch (err) {
       console.error('rewriteReviewItem failed', err);
@@ -312,7 +314,7 @@ function ResumeReviewBubbleSection({
           conversationSessionId: sessionId ?? undefined,
         },
         {
-          onTraceStep: (step) => onStreamTrace([step]),
+          onTraceStep: (step) => onStreamTrace([step], messageIndex),
         },
       );
 
@@ -473,14 +475,17 @@ function ResumeReviewBubbleSection({
           已处理 {decidedCount}/{totalCount} 项
         </span>
         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-amber-200">
-          <div className="h-full rounded-full bg-amber-500 transition-all" style={{ width: `${progressPct}%` }} />
+          <div
+            className="h-full rounded-full bg-amber-500 transition-[width] duration-500 ease-out"
+            style={{ width: `${progressPct}%` }}
+          />
         </div>
         <span>{progressPct}%</span>
       </div>
 
       {/* Review item cards (collapsible) */}
       {!collapsed && (
-        <div className="mt-2 space-y-2">
+        <div className="ja-detail-in mt-2 space-y-2">
           {localItems.map((item) => {
             const decision = decisions[item._localKey];
             const isRewriting = rewritingItemId === item._localKey;
@@ -765,107 +770,141 @@ export const MessageBubble = memo(function MessageBubble({
   onAction: (action: ChatAction, meta?: MessageMeta) => void;
   onNavigate: (actionType: string, meta?: MessageMeta, flowExtra?: InterviewFlowExtra) => void;
   onMessageUpdate: (index: number, updater: (msg: MessageMeta) => MessageMeta) => void;
-  onStreamTrace: (steps: import('@/lib/types').TraceStep[]) => void;
+  onStreamTrace: (steps: TraceStep[], messageIndex: number) => void;
 }) {
-  return (
-    <div className={`flex min-w-0 gap-3 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-      {msg.role === 'assistant' && (
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700 ring-1 ring-brand-100">
-          <Bot className="size-4" />
-        </span>
+  const traceSteps = msg.trace ?? [];
+  const showTrace =
+    msg.role === 'assistant' &&
+    (Boolean(msg.streaming) ||
+      traceSteps.length > 0 ||
+      (msg.traceDurationMs !== undefined && msg.traceDurationMs !== null));
+  const hasRichSections = Boolean(
+    msg.actions?.length || (msg.matchData && msg.matchData.matches.length) || msg.resumeData || msg.activeSpecialist,
+  );
+  const showBubble =
+    msg.role === 'user' || Boolean(msg.content) || (!msg.streaming && hasRichSections) || (!showTrace && msg.streaming);
+
+  const bubbleContent = (
+    <>
+      {msg.role === 'assistant' ? (
+        msg.content ? (
+          <AssistantMarkdown content={msg.content} sources={msg.sources} streaming={Boolean(msg.streaming)} />
+        ) : null
+      ) : (
+        <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{msg.content}</p>
       )}
-      <div
-        className={`min-w-0 max-w-[80%] overflow-hidden rounded-2xl px-4 py-3 text-sm leading-6 ${msg.role === 'user' ? 'rounded-br-md bg-slate-900 text-white' : 'rounded-bl-md border border-slate-200 bg-white text-slate-900 shadow-sm'}`}
-      >
-        {msg.role === 'assistant' ? (
-          msg.content ? (
-            <AssistantMarkdown content={msg.content} sources={msg.sources} />
-          ) : msg.streaming ? (
-            <Loader2 className="size-4 animate-spin text-slate-400" aria-label="正在生成回复" />
-          ) : null
+
+      {msg.role === 'assistant' && msg.activeSpecialist ? (
+        <Badge variant="secondary" className="mt-2 text-[10px] font-normal text-slate-600">
+          {SPECIALIST_LABELS[msg.activeSpecialist] ?? msg.activeSpecialist}
+        </Badge>
+      ) : null}
+
+      {msg.actions && msg.actions.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {msg.actions.map((action) => {
+            const flow = FLOW_LABELS[action.actionType];
+            return (
+              <Button
+                key={action.actionType + action.description}
+                variant="outline"
+                size="sm"
+                className="gap-1.5 rounded-full border-slate-300 text-xs transition-all hover:-translate-y-0.5"
+                onClick={() => onAction(action, msg)}
+                disabled={loading}
+              >
+                {flow ? <flow.icon className="size-3" /> : <ArrowRight className="size-3" />}
+                {actionButtonLabel(action)}
+              </Button>
+            );
+          })}
+        </div>
+      )}
+
+      {msg.matchData && msg.matchData.matches.length > 0 ? (
+        <MatchResultsBubbleSection matches={msg.matchData.matches} msg={msg} onNavigate={onNavigate} />
+      ) : null}
+
+      {msg.resumeData &&
+        (msg.resumeData.status === 'needs_review' ? (
+          <ResumeReviewBubbleSection
+            msg={msg}
+            messageIndex={messageIndex}
+            sessionId={sessionId}
+            resumeText={resumeText}
+            profile={profile}
+            onNavigate={onNavigate}
+            onMessageUpdate={onMessageUpdate}
+            onStreamTrace={onStreamTrace}
+          />
         ) : (
-          <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{msg.content}</p>
-        )}
-
-        {msg.role === 'assistant' && msg.activeSpecialist ? (
-          <Badge variant="secondary" className="mt-2 text-[10px] font-normal text-slate-600">
-            {SPECIALIST_LABELS[msg.activeSpecialist] ?? msg.activeSpecialist}
-          </Badge>
-        ) : null}
-
-        {msg.actions && msg.actions.length > 0 && (
-          <div className="mt-3 flex flex-wrap gap-2">
-            {msg.actions.map((action) => {
-              const flow = FLOW_LABELS[action.actionType];
-              return (
-                <Button
-                  key={action.actionType + action.description}
-                  variant="outline"
-                  size="sm"
-                  className="gap-1.5 rounded-full border-slate-300 text-xs"
-                  onClick={() => onAction(action, msg)}
-                  disabled={loading}
-                >
-                  {flow ? <flow.icon className="size-3" /> : <ArrowRight className="size-3" />}
-                  {actionButtonLabel(action)}
-                </Button>
-              );
-            })}
+          <div className="mt-3 rounded-xl bg-slate-50 p-3 text-xs">
+            <>
+              <p className="font-medium text-slate-900">
+                {(msg.resumeData.optimizedResume ?? msg.resumeData.targetedResume).title}
+              </p>
+              <p className="mt-1 text-slate-500 line-clamp-2">
+                {(msg.resumeData.optimizedResume ?? msg.resumeData.targetedResume).markdown.slice(0, 150)}…
+              </p>
+              {msg.resumeData.suggestions.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {msg.resumeData.suggestions.slice(0, 3).map((s) => (
+                    <Badge key={s} variant="secondary">
+                      {s.slice(0, 20)}
+                    </Badge>
+                  ))}
+                </div>
+              )}
+              <Button
+                size="sm"
+                variant="outline"
+                className="mt-2 gap-1.5 text-xs"
+                onClick={() => onNavigate('generate_resume', msg)}
+              >
+                <FileText className="size-3" />
+                查看简历详情
+              </Button>
+            </>
           </div>
-        )}
+        ))}
+    </>
+  );
 
-        {msg.matchData && msg.matchData.matches.length > 0 ? (
-          <MatchResultsBubbleSection matches={msg.matchData.matches} msg={msg} onNavigate={onNavigate} />
-        ) : null}
-
-        {msg.resumeData &&
-          (msg.resumeData.status === 'needs_review' ? (
-            <ResumeReviewBubbleSection
-              msg={msg}
-              messageIndex={messageIndex}
-              sessionId={sessionId}
-              resumeText={resumeText}
-              profile={profile}
-              onNavigate={onNavigate}
-              onMessageUpdate={onMessageUpdate}
-              onStreamTrace={onStreamTrace}
-            />
-          ) : (
-            <div className="mt-3 rounded-xl bg-slate-50 p-3 text-xs">
-              <>
-                <p className="font-medium text-slate-900">
-                  {(msg.resumeData.optimizedResume ?? msg.resumeData.targetedResume).title}
-                </p>
-                <p className="mt-1 text-slate-500 line-clamp-2">
-                  {(msg.resumeData.optimizedResume ?? msg.resumeData.targetedResume).markdown.slice(0, 150)}…
-                </p>
-                {msg.resumeData.suggestions.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {msg.resumeData.suggestions.slice(0, 3).map((s) => (
-                      <Badge key={s} variant="secondary">
-                        {s.slice(0, 20)}
-                      </Badge>
-                    ))}
-                  </div>
-                )}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="mt-2 gap-1.5 text-xs"
-                  onClick={() => onNavigate('generate_resume', msg)}
-                >
-                  <FileText className="size-3" />
-                  查看简历详情
-                </Button>
-              </>
-            </div>
-          ))}
-      </div>
-      {msg.role === 'user' && (
+  if (msg.role === 'user') {
+    return (
+      <div className="ja-bubble-user flex min-w-0 justify-end gap-3">
+        <div className="min-w-0 max-w-[80%] overflow-hidden rounded-2xl rounded-br-md bg-gradient-to-br from-slate-900 to-slate-800 px-4 py-3 text-sm leading-6 text-white shadow-sm shadow-slate-900/10">
+          {bubbleContent}
+        </div>
         <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-slate-200 text-slate-600">
           <User className="size-4" />
         </span>
-      )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="ja-bubble-assistant flex min-w-0 items-start gap-3">
+      <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700 ring-1 ring-brand-100">
+        <Bot className="size-4" />
+      </span>
+      <div className="flex min-w-0 max-w-[calc(100%-2.75rem)] flex-1 flex-col items-stretch gap-2">
+        {showTrace ? (
+          <AgentTraceBlock
+            trace={traceSteps}
+            isRunning={Boolean(msg.streaming)}
+            durationMs={msg.traceDurationMs}
+            startedAt={msg.traceStartedAt}
+            outcome={msg.traceOutcome}
+          />
+        ) : null}
+        {msg.streaming && !msg.content ? <span className="sr-only" aria-label="正在生成回复" /> : null}
+        {showBubble ? (
+          <div className="min-w-0 max-w-full overflow-hidden rounded-2xl rounded-bl-md border border-slate-200 bg-white px-4 py-3 text-sm leading-6 text-slate-900 shadow-xs transition-shadow duration-300 hover:shadow-sm">
+            {bubbleContent}
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 });

@@ -596,7 +596,7 @@ export function HomePage() {
       />
 
       {matchResult || resumeResult || interviewResult ? (
-        <section className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
+        <section className="ja-page-enter grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
           <Card>
             <CardHeader>
               <CardTitle>第 1 步：岗位匹配结果</CardTitle>

@@ -7,7 +7,7 @@ import type { TraceStep } from '../lib/types';
 import { cn, formatDuration } from '../lib/utils';
 import { Badge } from './ui/badge';
 
-const STEP_LABELS: Record<string, string> = {
+export const STEP_LABELS: Record<string, string> = {
   'workflow.plan': '整理本次练习流程',
   'workflow.execute_match': '岗位匹配已完成',
   'workflow.execute_resume': '简历优化已完成',
@@ -100,7 +100,7 @@ const STEP_LABELS: Record<string, string> = {
   profile_read: '读取档案信息',
 };
 
-const TOOL_LABELS: Record<string, string> = {
+export const TOOL_LABELS: Record<string, string> = {
   search_jobs: '岗位检索',
   get_job_detail: '岗位详情',
   parse_resume_text: '简历提取',
@@ -191,7 +191,13 @@ function metadataRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
 
-function TraceMetadata({ metadata }: { metadata?: Record<string, unknown> }) {
+export function TraceMetadata({
+  metadata,
+  compact = false,
+}: {
+  metadata?: Record<string, unknown>;
+  compact?: boolean;
+}) {
   if (!metadata) {
     return null;
   }
@@ -309,7 +315,12 @@ function TraceMetadata({ metadata }: { metadata?: Record<string, unknown> }) {
   }
 
   return (
-    <div className="mt-3 min-w-0 max-w-full space-y-2 overflow-hidden rounded-2xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs text-slate-600 [overflow-wrap:anywhere]">
+    <div
+      className={cn(
+        'min-w-0 max-w-full space-y-2 overflow-hidden border border-slate-100 bg-slate-50 text-xs text-slate-600 [overflow-wrap:anywhere]',
+        compact ? 'mt-0 rounded-xl px-2.5 py-2' : 'mt-3 rounded-2xl px-3 py-2',
+      )}
+    >
       {fileName ? (
         <p className="min-w-0">
           <span className="font-medium text-slate-800">文件：</span>
@@ -506,7 +517,7 @@ function TraceMetadata({ metadata }: { metadata?: Record<string, unknown> }) {
               <span className="font-medium text-slate-800">能力覆盖：</span>
               <div className="h-1.5 flex-1 rounded-full bg-slate-200">
                 <div
-                  className="h-full rounded-full bg-emerald-500"
+                  className="h-full rounded-full bg-emerald-500 transition-[width] duration-500 ease-out"
                   style={{ width: `${Math.round(coverage * 100)}%` }}
                 />
               </div>
@@ -686,12 +697,17 @@ export function TraceTimeline({
     <Collapsible.Root
       open={open}
       onOpenChange={setOpen}
-      className="min-w-0 max-w-full overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-50/80"
+      className={cn(
+        'min-w-0 max-w-full overflow-hidden rounded-2xl border bg-slate-50/80 transition-colors duration-300',
+        isRunning ? 'border-brand-200 shadow-sm shadow-brand-100/60' : 'border-slate-200/80',
+      )}
     >
-      <Collapsible.Trigger className="flex w-full min-w-0 items-center justify-between gap-3 px-5 py-4 text-left transition hover:bg-white/70">
+      <Collapsible.Trigger className="flex w-full min-w-0 items-center justify-between gap-3 px-5 py-4 text-left transition-colors duration-200 hover:bg-white/70">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-sm font-semibold text-slate-900">{workedLabel}</p>
+            <p className={cn('text-sm font-semibold text-slate-900', isRunning && 'agent-shimmer-text')}>
+              {workedLabel}
+            </p>
             {showLlmMissingNotice ? (
               <Badge variant="accent" className="border border-amber-300 bg-amber-200 text-amber-950">
                 大模型 API 未接入
@@ -705,7 +721,9 @@ export function TraceTimeline({
           </div>
           <p className="text-xs text-slate-500">{isRunning ? '每一步都会自动展开显示' : '点击可以查看本次处理过程'}</p>
         </div>
-        <ChevronRight className={cn('size-4 text-slate-500 transition', open && 'rotate-90')} />
+        <ChevronRight
+          className={cn('size-4 shrink-0 text-slate-500 transition-transform duration-300', open && 'rotate-90')}
+        />
       </Collapsible.Trigger>
 
       {showRuntimeNotice ? (
@@ -715,10 +733,14 @@ export function TraceTimeline({
         </div>
       ) : null}
 
-      <Collapsible.Content className="min-w-0 border-t border-slate-200/80 px-5 py-5">
-        <div className="min-w-0 space-y-4">
+      <Collapsible.Content className="collapsible-content min-w-0 border-t border-slate-200/80">
+        <div className="min-w-0 space-y-4 px-5 py-5">
           {items.map((item, index) => (
-            <div key={`${item.step}-${index}`} className="relative min-w-0 pl-10">
+            <div
+              key={`${item.step}-${index}`}
+              className="ja-step-item relative min-w-0 pl-10"
+              style={{ animationDelay: `${Math.min(index, 10) * 35}ms` }}
+            >
               {index < items.length - 1 ? (
                 <span className="absolute left-[11px] top-6 h-[calc(100%+12px)] w-px bg-slate-200" aria-hidden="true" />
               ) : null}
@@ -727,7 +749,14 @@ export function TraceTimeline({
                 {renderStatusIcon(item.displayStatus)}
               </span>
 
-              <div className="min-w-0 max-w-full overflow-hidden rounded-xl border border-slate-200/80 bg-white/85 p-4 shadow-sm shadow-slate-100/80">
+              <div
+                className={cn(
+                  'min-w-0 max-w-full overflow-hidden rounded-xl border bg-white/85 p-4 shadow-sm shadow-slate-100/80 transition-all duration-300',
+                  item.displayStatus === 'running'
+                    ? 'border-brand-200 ring-2 ring-brand-500/5'
+                    : 'border-slate-200/80 hover:border-slate-300/80',
+                )}
+              >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 space-y-1">
                     <p className="text-sm font-semibold text-slate-900 [overflow-wrap:anywhere]">

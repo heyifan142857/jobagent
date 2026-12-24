@@ -26,6 +26,10 @@ export type MessageMeta = {
   interviewData?: ChatResponse['interview'];
   sources?: ChatResponse['sources'];
   streaming?: boolean;
+  trace?: TraceStep[];
+  traceDurationMs?: number | null;
+  traceStartedAt?: number;
+  traceOutcome?: 'completed' | 'stopped' | 'error';
 };
 
 export type AgentPreferences = {

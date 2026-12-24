@@ -91,7 +91,7 @@ export function MatchTreatmentDetailTrigger({ item, variant = 'default' }: Props
 
       {open ? (
         <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-[2px]"
+          className="modal-backdrop-enter fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-[2px]"
           role="presentation"
           onClick={() => setOpen(false)}
         >
@@ -99,7 +99,7 @@ export function MatchTreatmentDetailTrigger({ item, variant = 'default' }: Props
             role="dialog"
             aria-modal="true"
             aria-labelledby="treatment-dialog-title"
-            className="max-h-[min(85vh,720px)] w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
+            className="modal-panel-enter max-h-[min(85vh,720px)] w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="border-b border-slate-100 px-6 py-4">

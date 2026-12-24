@@ -390,7 +390,7 @@ export function JobMatchPage() {
         />
       </div>
 
-      <Card>
+      <Card className="ja-page-enter">
         <CardHeader>
           <CardTitle>匹配结果</CardTitle>
           <CardDescription>你可以先看更适合练习的岗位，再决定后续重点准备哪一类问题。</CardDescription>

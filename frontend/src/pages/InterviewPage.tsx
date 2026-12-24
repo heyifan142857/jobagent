@@ -1149,7 +1149,7 @@ export function InterviewPage() {
       </div>
 
       {session ? (
-        <div className="grid min-w-0 gap-6">
+        <div className="ja-page-enter grid min-w-0 gap-6">
           {(() => {
             const plan = (session.executionPlan ||
               ((session.metadata as Record<string, unknown>)?.interview_state as Record<string, unknown> | undefined)

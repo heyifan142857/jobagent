@@ -329,6 +329,79 @@ describe('ChatPage', () => {
     expect(screen.queryByText('参考来源')).not.toBeInTheDocument();
   });
 
+  it('shows Agent trace inline in the assistant turn and collapses it when streaming completes', async () => {
+    const stream = controlledNdjsonResponse();
+    fetchMock.mockImplementation((input) => {
+      const url = requestUrl(input);
+      if (url.includes('/api/chat/sessions')) {
+        return jsonResponse([]);
+      }
+      if (url.includes('/api/chat/stream')) {
+        return stream.response;
+      }
+      return jsonResponse([]);
+    });
+
+    renderWithRouter(<ChatPage />);
+
+    expect(screen.queryByRole('heading', { name: 'Agent 过程' })).not.toBeInTheDocument();
+    const input = await screen.findByPlaceholderText(/告诉我你想做什么/);
+    await userEvent.type(input, '帮我查一下岗位趋势{Enter}');
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    act(() => {
+      stream.send({
+        event: 'trace',
+        traceStep: {
+          step: 'agent.tool.web_search',
+          status: 'completed',
+          summary: '联网搜索「岗位趋势」返回 3 条结果',
+          toolCalls: ['web_search'],
+          warnings: [],
+          metadata: { query: '岗位趋势', resultCount: 3 },
+        },
+      });
+    });
+
+    expect((await screen.findAllByText('联网搜索「岗位趋势」返回 3 条结果')).length).toBeGreaterThan(0);
+    const runningTrigger = screen.getByRole('button', { name: /Agent 正在执行/ });
+    expect(runningTrigger).toHaveAttribute('aria-expanded', 'true');
+
+    act(() => {
+      stream.send({
+        event: 'result',
+        result: {
+          message: '这是岗位趋势结论。',
+          actions: [],
+          match: null,
+          resume: null,
+          interview: null,
+          trace: [
+            {
+              step: 'agent.tool.web_search',
+              status: 'completed',
+              summary: '联网搜索「岗位趋势」返回 3 条结果',
+              toolCalls: ['web_search'],
+              warnings: [],
+              metadata: { query: '岗位趋势', resultCount: 3 },
+            },
+          ],
+          warnings: [],
+        },
+      });
+      stream.close();
+    });
+
+    expect(await screen.findByText('这是岗位趋势结论。')).toBeInTheDocument();
+    await waitFor(
+      () => expect(screen.getByRole('button', { name: /处理耗时/ })).toHaveAttribute('aria-expanded', 'false'),
+      {
+        timeout: 2000,
+      },
+    );
+    expect(screen.getByRole('button', { name: /处理耗时/ })).toHaveTextContent('1 个执行步骤 · 1 次工具调用');
+  });
+
   it('keeps the last chat duration after leaving and returning to the chat tab', async () => {
     fetchMock.mockImplementation((input) => {
       const url = requestUrl(input);

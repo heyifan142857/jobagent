@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react';
-import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
+import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { Brain, FileText, Loader2, MessageSquare, Sparkles, Target, Wrench, Zap } from 'lucide-react';
 
 import { ChatProvider } from './lib/chatContext';
@@ -30,6 +30,8 @@ function isInsideDropzone(target: EventTarget | null): boolean {
 }
 
 export function App() {
+  const location = useLocation();
+
   useEffect(() => {
     function preventOutsideDrop(event: DragEvent) {
       if (!isInsideDropzone(event.target)) {
@@ -50,11 +52,11 @@ export function App() {
         <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
           <div className="mx-auto w-full max-w-7xl px-4 md:px-6">
             <div className="flex items-center justify-between gap-4 py-3 lg:h-16 lg:py-0">
-              <NavLink to="/chat" className="flex shrink-0 items-center gap-2.5">
+              <NavLink to="/chat" className="group flex shrink-0 items-center gap-2.5">
                 <img
                   src="/jobagent-logo.png"
                   alt="JobAgent logo"
-                  className="size-9 rounded-xl bg-slate-900 object-cover p-1"
+                  className="size-10 object-contain transition-transform duration-300 ease-out group-hover:-translate-y-0.5 group-hover:rotate-[-4deg]"
                 />
                 <div className="flex flex-col">
                   <span className="text-base leading-tight font-semibold tracking-tight text-slate-900">JobAgent</span>
@@ -69,14 +71,14 @@ export function App() {
                     to={item.to}
                     className={({ isActive }) =>
                       cn(
-                        'flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+                        'group flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-all duration-200 active:scale-[0.98]',
                         isActive
-                          ? 'bg-brand-50 text-brand-700'
+                          ? 'bg-brand-50 text-brand-700 shadow-xs ring-1 ring-brand-100'
                           : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
                       )
                     }
                   >
-                    <item.icon className="size-4" />
+                    <item.icon className="size-4 transition-transform duration-200 group-hover:-translate-y-0.5" />
                     {item.label}
                   </NavLink>
                 ))}
@@ -93,14 +95,14 @@ export function App() {
                   to={item.to}
                   className={({ isActive }) =>
                     cn(
-                      'flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+                      'group flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-all duration-200 active:scale-[0.98]',
                       isActive
-                        ? 'bg-brand-50 text-brand-700'
+                        ? 'bg-brand-50 text-brand-700 shadow-xs ring-1 ring-brand-100'
                         : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
                     )
                   }
                 >
-                  <item.icon className="size-4" />
+                  <item.icon className="size-4 transition-transform duration-200 group-hover:-translate-y-0.5" />
                   {item.label}
                 </NavLink>
               ))}
@@ -109,25 +111,27 @@ export function App() {
         </header>
 
         <main className="mx-auto w-full max-w-7xl px-4 py-5 md:px-6 md:py-6">
-          <Suspense
-            fallback={
-              <div className="flex items-center justify-center gap-2 py-24 text-sm text-slate-500" role="status">
-                <Loader2 className="size-4 animate-spin text-brand-500" />
-                页面加载中…
-              </div>
-            }
-          >
-            <Routes>
-              <Route path="/" element={<Navigate to="/chat" replace />} />
-              <Route path="/start" element={<HomePage />} />
-              <Route path="/match" element={<JobMatchPage />} />
-              <Route path="/resume" element={<ResumePage />} />
-              <Route path="/interview" element={<InterviewPage />} />
-              <Route path="/memory" element={<MemoryPage />} />
-              <Route path="/chat" element={<ChatPage />} />
-              <Route path="/tools" element={<ToolManagementPage />} />
-            </Routes>
-          </Suspense>
+          <div key={location.pathname} className="ja-page-enter">
+            <Suspense
+              fallback={
+                <div className="flex items-center justify-center gap-2 py-24 text-sm text-slate-500" role="status">
+                  <Loader2 className="size-4 animate-spin text-brand-500" />
+                  页面加载中…
+                </div>
+              }
+            >
+              <Routes>
+                <Route path="/" element={<Navigate to="/chat" replace />} />
+                <Route path="/start" element={<HomePage />} />
+                <Route path="/match" element={<JobMatchPage />} />
+                <Route path="/resume" element={<ResumePage />} />
+                <Route path="/interview" element={<InterviewPage />} />
+                <Route path="/memory" element={<MemoryPage />} />
+                <Route path="/chat" element={<ChatPage />} />
+                <Route path="/tools" element={<ToolManagementPage />} />
+              </Routes>
+            </Suspense>
+          </div>
         </main>
       </div>
     </ChatProvider>

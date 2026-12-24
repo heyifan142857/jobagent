@@ -1,4 +1,5 @@
 import { type CitationSource } from '@/lib/types';
+import { cn } from '@/lib/utils';
 
 import { type HTMLAttributes, type ReactNode } from 'react';
 import Markdown from 'react-markdown';
@@ -41,7 +42,15 @@ function CitationMarker({ sourceId, sources }: { sourceId: number; sources: Cita
   );
 }
 
-export function AssistantMarkdown({ content, sources }: { content: string; sources?: CitationSource[] | null }) {
+export function AssistantMarkdown({
+  content,
+  sources,
+  streaming = false,
+}: {
+  content: string;
+  sources?: CitationSource[] | null;
+  streaming?: boolean;
+}) {
   const sourceItems = normalizeCitationSources(sources ?? []);
   const hasSources = sourceItems.length > 0;
   const renderedContent = hasSources ? normalizeCitationTokens(content, sourceItems) : content;
@@ -76,7 +85,12 @@ export function AssistantMarkdown({ content, sources }: { content: string; sourc
   };
 
   return (
-    <div className="chat-markdown min-w-0 max-w-full overflow-hidden break-words [overflow-wrap:anywhere]">
+    <div
+      className={cn(
+        'chat-markdown min-w-0 max-w-full overflow-hidden break-words [overflow-wrap:anywhere]',
+        streaming && 'is-streaming',
+      )}
+    >
       <Markdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
         {renderedContent}
       </Markdown>

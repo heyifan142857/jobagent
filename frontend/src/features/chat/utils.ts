@@ -211,7 +211,9 @@ export function mergePreservedMessageMeta(serverMessages: MessageMeta[], localMe
       localMessage &&
       localMessage.role === serverMessage.role &&
       localMessage.content === serverMessage.content &&
-      hasRichMessageData(localMessage)
+      (hasRichMessageData(localMessage) ||
+        Boolean(localMessage.trace?.length) ||
+        (localMessage.traceDurationMs !== undefined && localMessage.traceDurationMs !== null))
     ) {
       return {
         ...serverMessage,
@@ -219,6 +221,10 @@ export function mergePreservedMessageMeta(serverMessages: MessageMeta[], localMe
         matchData: localMessage.matchData,
         resumeData: localMessage.resumeData,
         interviewData: localMessage.interviewData,
+        trace: localMessage.trace,
+        traceDurationMs: localMessage.traceDurationMs,
+        traceStartedAt: localMessage.traceStartedAt,
+        traceOutcome: localMessage.traceOutcome,
       };
     }
     return serverMessage;

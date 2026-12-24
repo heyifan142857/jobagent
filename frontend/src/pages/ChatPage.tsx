@@ -17,7 +17,7 @@ import { normalizeTargetRole } from '@/lib/targetRole';
 import { useChatContext } from '@/lib/chatContext';
 import type { MessageMeta } from '@/lib/chatContext';
 import { syncWorkflowStoresFromChatResume } from '@/lib/syncWorkflowStoresFromChatResume';
-import { type ChatAction, type ChatSessionSummary, type ResumeUploadResponse } from '@/lib/types';
+import { type ChatAction, type ChatSessionSummary, type ResumeUploadResponse, type TraceStep } from '@/lib/types';
 import { cn, extractResumeSnapshot, finalizeTrace, upsertTraceStep } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -25,7 +25,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { ResumeLivePreview } from '@/components/ResumeLivePreview';
-import { TraceTimeline } from '@/components/TraceTimeline';
 import { SearchableSelect } from '@/components/SearchableSelect';
 import { SessionDrawer } from '@/components/SessionDrawer';
 import { PendingUpdateCard } from '@/components/PendingUpdateCard';
@@ -34,7 +33,6 @@ import { MessageBubble } from '@/features/chat/components/MessageBubble';
 import {
   CHAT_INTERVIEW_MAX_ROUNDS,
   CHAT_INTERVIEW_MIN_ROUNDS,
-  CHAT_RUNNING_STEPS,
   FLOW_LABELS,
   HANDOFF_MESSAGES,
   INTERVIEW_TYPE_LABELS,
@@ -81,7 +79,6 @@ export function ChatPage() {
     setSessionId,
     streamTrace,
     setStreamTrace,
-    chatDurationMs,
     setChatDurationMs,
     loading,
     setLoading,
@@ -103,6 +100,7 @@ export function ChatPage() {
   const [editingSessionTitle, setEditingSessionTitle] = useState('');
   const [savingSessionId, setSavingSessionId] = useState<number | null>(null);
   const [showSessionDrawer, setShowSessionDrawer] = useState(false);
+  const [stickToBottom, setStickToBottom] = useState(true);
   const [loadingSession, setLoadingSession] = useState(false);
   const [pendingMemoryUpdates, setPendingMemoryUpdates] = useState<MemoryUpdateItem[]>([]);
   const [pendingMemoryLoading, setPendingMemoryLoading] = useState(false);
@@ -135,11 +133,11 @@ export function ChatPage() {
     } finally {
       setSessionsLoading(false);
     }
-  const pendingRequest = useRef(0);
   }, []);
-    const request = ++pendingRequest.current;
 
+  const pendingRequest = useRef(0);
   const refreshPendingMemoryUpdates = useCallback(async () => {
+    const request = ++pendingRequest.current;
     setPendingMemoryLoading(true);
     setPendingMemoryError('');
     try {
@@ -461,10 +459,19 @@ export function ChatPage() {
       return;
     }
     setInput('');
+    setStickToBottom(true);
     setMessages((prev) => [
       ...prev,
       { role: 'user', content: text },
-      { role: 'assistant', content: '', streaming: true },
+      {
+        role: 'assistant',
+        content: '',
+        streaming: true,
+        trace: [],
+        traceDurationMs: null,
+        traceStartedAt: Date.now(),
+        traceOutcome: 'completed',
+      },
     ]);
     setLoading(true);
     setStreamTrace([]);
@@ -520,7 +527,13 @@ export function ChatPage() {
           crossSessionRetrievalEnabled: agentPreferences.crossSessionRetrievalEnabled,
         },
         {
-          onTraceStep: (step) => setStreamTrace((current) => upsertTraceStep(current, step)),
+          onTraceStep: (step) => {
+            setStreamTrace((current) => upsertTraceStep(current, step));
+            updateStreamingAssistant((current) => ({
+              ...current,
+              trace: upsertTraceStep(current.trace ?? [], step),
+            }));
+          },
           onDelta: (delta) => {
             if (!delta) {
               return;
@@ -550,12 +563,24 @@ export function ChatPage() {
       }
 
       setStreamTrace((current) => finalizeTrace(current, response.trace));
+      const finishedDurationMs = readNowMs() - startedAt;
       // 在对话气泡中展示完整回复 + 内嵌操作按钮（不再自动跳转）
       updateStreamingAssistant((current) => {
         const finalContent = shouldPreserveStreamingCitations(current.content, response.message, response.sources)
           ? current.content
           : response.message;
-        return enrichAssistantMessage({ role: 'assistant', content: finalContent, streaming: false }, response);
+        return enrichAssistantMessage(
+          {
+            ...current,
+            role: 'assistant',
+            content: finalContent,
+            streaming: false,
+            trace: finalizeTrace(current.trace ?? [], response.trace),
+            traceDurationMs: finishedDurationMs,
+            traceOutcome: 'completed',
+          },
+          response,
+        );
       });
       const assistantMessage = enrichAssistantMessage(
         { role: 'assistant', content: response.message, streaming: false },
@@ -573,17 +598,25 @@ export function ChatPage() {
       void refreshSessions();
       void refreshPendingMemoryUpdates();
     } catch (error) {
+      const finishedDurationMs = readNowMs() - startedAt;
       if (abortController.signal.aborted || isAbortError(error)) {
         updateStreamingAssistant((current) => ({
           ...current,
           content: current.content.trim() ? current.content : '已停止生成。',
           streaming: false,
+          trace: finalizeTrace(current.trace ?? [], []),
+          traceDurationMs: finishedDurationMs,
+          traceOutcome: 'stopped',
         }));
       } else {
-        updateStreamingAssistant(() => ({
+        updateStreamingAssistant((current) => ({
+          ...current,
           role: 'assistant',
           content: '抱歉，处理时出现了问题，请稍后再试。',
           streaming: false,
+          trace: finalizeTrace(current.trace ?? [], []),
+          traceDurationMs: finishedDurationMs,
+          traceOutcome: 'error',
         }));
       }
     } finally {
@@ -959,11 +992,32 @@ export function ChatPage() {
   );
 
   const handleBubbleStreamTrace = useCallback(
-    (steps: import('@/lib/types').TraceStep[]) => {
-      setStreamTrace((current) => [...current, ...steps]);
+    (steps: TraceStep[], messageIndex: number) => {
+      setStreamTrace((current) => steps.reduce((acc, step) => upsertTraceStep(acc, step), current));
+      setMessages((prev) =>
+        prev.map((message, index) =>
+          index === messageIndex && message.role === 'assistant'
+            ? { ...message, trace: steps.reduce((acc, step) => upsertTraceStep(acc, step), message.trace ?? []) }
+            : message,
+        ),
+      );
     },
-    [setStreamTrace],
+    [setMessages, setStreamTrace],
   );
+
+  const messageScrollRef = useRef<HTMLDivElement>(null);
+  const lastMessage = messages[messages.length - 1];
+  const lastMessageContentLength = lastMessage?.content.length ?? 0;
+  const lastMessageTraceLength = lastMessage?.trace?.length ?? 0;
+  const lastMessageStreaming = Boolean(lastMessage?.streaming);
+
+  useEffect(() => {
+    if (!lastMessageStreaming || !stickToBottom) return;
+    const container = messageScrollRef.current;
+    if (container && typeof container.scrollTo === 'function') {
+      container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
+    }
+  }, [lastMessageContentLength, lastMessageStreaming, lastMessageTraceLength, stickToBottom]);
 
   return (
     <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -990,7 +1044,7 @@ export function ChatPage() {
             <button
               type="button"
               className={cn(
-                'flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium transition-colors disabled:opacity-50',
+                'flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-50',
                 memoryConfigEnabled ? 'bg-emerald-50 text-emerald-700' : 'text-slate-500 hover:bg-white',
               )}
               onClick={() => {
@@ -1009,7 +1063,7 @@ export function ChatPage() {
             <button
               type="button"
               className={cn(
-                'flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium transition-colors disabled:opacity-50',
+                'flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-50',
                 profileWriteEnabled ? 'bg-emerald-50 text-emerald-700' : 'text-slate-500 hover:bg-white',
               )}
               onClick={() => {
@@ -1040,8 +1094,13 @@ export function ChatPage() {
             </div>
           ) : null}
           <div
+            ref={messageScrollRef}
+            onScroll={(event) => {
+              const el = event.currentTarget;
+              setStickToBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 120);
+            }}
             className={cn(
-              'flex min-h-[320px] max-h-[56vh] min-w-0 flex-1 flex-col space-y-4 overflow-y-auto overflow-x-hidden rounded-xl border border-slate-200/80 bg-slate-50/80 p-4 transition-colors',
+              'flex h-[62vh] min-h-[460px] max-h-[780px] min-w-0 flex-col space-y-4 overflow-y-auto overflow-x-hidden rounded-xl border border-slate-200/80 bg-slate-50/80 p-4 transition-colors',
               isDraggingResume && 'border-brand-400 bg-brand-50/80',
             )}
           >
@@ -1516,6 +1575,7 @@ export function ChatPage() {
               {pendingMemoryError ? <p className="text-red-500">{pendingMemoryError}</p> : null}
               {pendingMemoryUpdates.map((item) => (
                 <PendingUpdateCard
+                  sessionId={sessionId}
                   key={item.id}
                   item={item as unknown as import('@/lib/types').PendingMemoryUpdate}
                   compact
@@ -1575,7 +1635,6 @@ export function ChatPage() {
                 </div>
               </div>
             )}
-                  sessionId={sessionId}
 
             <div>
               <p className="font-medium text-slate-950">简历</p>
@@ -1594,21 +1653,6 @@ export function ChatPage() {
                 <p className="text-xs text-slate-500">{messages.filter((m) => m.role === 'user').length} 轮</p>
               </div>
             )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm">Agent 过程</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <TraceTimeline
-              trace={streamTrace}
-              expectedSteps={loading && streamTrace.length === 0 ? CHAT_RUNNING_STEPS : undefined}
-              isRunning={loading}
-              durationMs={chatDurationMs}
-              emptyMessage="发送消息后，这里会实时显示 Agent 的思考与工具调用过程。"
-            />
           </CardContent>
         </Card>
 
