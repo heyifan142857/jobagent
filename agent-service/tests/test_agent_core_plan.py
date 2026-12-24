@@ -461,10 +461,10 @@ class TestAgentCorePlanAndExecute:
     def test_plan_adjustment_when_match_empty(self, monkeypatch):
         core = make_core_with_mock_tools()
 
-        def empty_matches(_args):
+        def empty_matches(**_args):
             yield "result", {"matches": [], "trace": [], "warnings": []}
 
-        monkeypatch.setattr(core, "_iter_match_jobs_events", empty_matches)
+        monkeypatch.setattr(core.registry.get("match_jobs"), "stream_handler", empty_matches)
         ctx = AgentContext(candidate=sample_candidate())
         events = list(core.run(ctx, "帮我匹配岗位然后优化简历"))
         assert ctx.get_tool_result("match_jobs")["matches"] == []

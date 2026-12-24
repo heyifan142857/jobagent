@@ -26,6 +26,7 @@ class ToolDefinition:
     llm_exposed: bool = True
     requires_confirmation: bool = False
     metadata: dict[str, Any] | None = None
+    stream_handler: Callable[..., Any] | None = None
 
     def openai_schema(self) -> dict:
         return {
@@ -83,6 +84,7 @@ class ToolRegistry:
         llm_exposed: bool = True,
         requires_confirmation: bool = False,
         metadata: dict[str, Any] | None = None,
+        stream_handler: Callable[..., Any] | None = None,
     ) -> None:
         self._tools[name] = ToolDefinition(
             name=name,
@@ -99,6 +101,7 @@ class ToolRegistry:
             llm_exposed=llm_exposed,
             requires_confirmation=requires_confirmation,
             metadata=metadata or {},
+            stream_handler=stream_handler,
         )
 
     def register_spec(self, spec: ToolSpec) -> None:
@@ -117,6 +120,7 @@ class ToolRegistry:
             llm_exposed=spec.llm_exposed,
             requires_confirmation=spec.requires_confirmation,
             metadata=spec.metadata,
+            stream_handler=spec.stream_handler,
         )
 
     def get(self, name: str) -> ToolDefinition:

@@ -91,10 +91,6 @@ def _make_core() -> AgentCore:
     )
     core = AgentCore(engine=llm_module.NarrativeEngine(), registry=registry)
 
-    def fake_match_events(_resolved_args):
-        yield "result", mock_match_payload
-
-    core._iter_match_jobs_events = fake_match_events  # type: ignore[method-assign]
     return core
 
 
@@ -345,13 +341,6 @@ def _make_orchestrator(mock_match_payload: dict | None = None) -> MultiAgentOrch
     return MultiAgentOrchestrator(engine=llm_module.NarrativeEngine(), registry=registry)
 
 
-def _patch_match_events(monkeypatch: pytest.MonkeyPatch, payload: dict) -> None:
-    def fake_match_events(self, _resolved_args):
-        yield "result", payload
-
-    monkeypatch.setattr(AgentCore, "_iter_match_jobs_events", fake_match_events)
-
-
 def _collect_orchestrator_events(orchestrator: MultiAgentOrchestrator, context: AgentContext, message: str) -> dict:
     started = time.perf_counter()
     traces: list[TraceStep] = []
@@ -390,7 +379,6 @@ def test_persona_a_orchestrator_match_returns_many_jobs(monkeypatch: pytest.Monk
         "trace": [],
         "warnings": [],
     }
-    _patch_match_events(monkeypatch, payload)
     orchestrator = _make_orchestrator(payload)
     ctx = AgentContext(session_id=501, candidate={"targetRole": "后端开发", "name": "同学", "skills": ["Java"]})
     out = _collect_orchestrator_events(orchestrator, ctx, "帮我匹配后端岗位")
@@ -415,7 +403,6 @@ def test_persona_b_orchestrator_handoff_after_match(monkeypatch: pytest.MonkeyPa
         "trace": [],
         "warnings": [],
     }
-    _patch_match_events(monkeypatch, payload)
     orchestrator = _make_orchestrator(payload)
     ctx = AgentContext(session_id=502, candidate={"targetRole": "后端开发", "name": "同学", "skills": ["Java"]})
     out = _collect_orchestrator_events(orchestrator, ctx, "帮我匹配后端岗位")

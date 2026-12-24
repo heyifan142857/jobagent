@@ -12,16 +12,19 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from typing import Any
+from uuid import uuid4
 
 from ..llm import NarrativeEngine
-from ..models import ChatResponse, TraceStep
+from ..models import ChatAction, ChatResponse, TraceStep
 from ..logging_config import request_id_var
 from ..config import get_settings
 from .context import AgentContext
 from .stage_result import StageResult
-from .core import AgentCore
+from .chat_tool_runtime import ChatToolRuntime
+from .interview_choice import _interview_config_from_args, _recommended_interview_config_from_message
+from .tool_reply import ToolReplyComposer
+from .workflow_results import WorkflowResults
 from .execution_logger import AgentExecutionLogger
-from .intent_gate import IntentGateResult
 from .registry import ToolRegistry, get_global_registry
 from .tool_scopes import specialist_id_for_tool
 from .tool_management import enabled_agent_tool_names
@@ -72,23 +75,11 @@ class WorkflowExecutor:
 
         sid = specialist_id_for_tool(tool_name)
 
-        from .tool_scopes import (
-            MATCH_AGENT_TOOL_NAMES,
-            RESUME_AGENT_TOOL_NAMES,
-            CHAT_SPECIALIST_TOOL_NAMES,
-        )
-        scopes = {
-            "match": MATCH_AGENT_TOOL_NAMES,
-            "resume": RESUME_AGENT_TOOL_NAMES,
-            "chat": CHAT_SPECIALIST_TOOL_NAMES,
-        }
-        allowed = scopes.get(sid, frozenset()).intersection(self._enabled)
-
-        specialist = AgentCore(
-            engine=self.engine,
-            registry=self.registry.subset(allowed),
-            allowed_tools=allowed,
-        )
+        if tool_name not in self._enabled or not self.registry.has(tool_name):
+            warning = f"工作流不可用：{tool_name}"
+            yield "result", ChatResponse(sessionId=context.session_id, message=warning, warnings=[warning])
+            return
+        specialist = ChatToolRuntime(self.engine, self.registry, {tool_name})
 
         planned_args, argument_source = build_workflow_planned_args(
             tool_name=tool_name,
@@ -145,7 +136,7 @@ class WorkflowExecutor:
                 if source_key in args:
                     interview_config[target_key] = args[source_key]
 
-        dummy_intent = TraceStep(
+        workflow_step = TraceStep(
             step=f"agent.workflow.{tool_name}",
             status="completed",
             summary=goal or f"Execute {tool_name}",
@@ -164,19 +155,64 @@ class WorkflowExecutor:
                 enabled=settings.agent_execution_log_enabled,
             )
 
-        yield from specialist.run_tail(
-            context,
-            message or goal,
-            intent_gate=IntentGateResult(
-                intent=tool_name,
-                confidence=1.0,
-                should_call_tool=True,
-                plan=[tool_name],
-                reasoning=goal or f"Execute {tool_name}",
-            ),
-            intent_step=dummy_intent,
-            forced_plan=[tool_name],
-            specialist_id=sid,
+        yield "trace", workflow_step
+        if tool_name == "start_interview":
+            config = (
+                _interview_config_from_args(args, context, source=argument_source)
+                if planned_args else _recommended_interview_config_from_message(message, context)
+            )
+            from ..workflows.interview.interview_plan import INTERVIEW_TYPE_STRATEGIES
+
+            label = INTERVIEW_TYPE_STRATEGIES[config["interviewType"]].label
+            config["interviewTypeLabel"] = label
+            yield "trace", completed_step(
+                "agent.interview_choice", f"已推荐{label}，等待用户选择练习方式。",
+                metadata={"requiresConfirmation": True, "interviewConfig": config},
+            )
+            yield "result", ChatResponse(
+                sessionId=context.session_id,
+                message=f"建议选择{label}。{config.get('recommendationReason', '')}请先选择练习方式。",
+                actions=[ChatAction(actionType="start_interview", description=f"开始{label}", interviewConfig=config)],
+                activeSpecialist=sid,
+            )
+            return
+
+        defaults = specialist._default_arguments(tool_name, context, message)
+        resolved = specialist._resolve_arguments(tool_name, {**defaults, **args}, context)
+        result = yield from specialist.run_tool(tool_name, resolved, context, metadata={"specialist": sid})
+        if specialist.tool_requires_confirmation(result):
+            token = uuid4().hex
+            context.pending_tool_confirmation = {
+                "confirmationId": token, "tool": tool_name, "arguments": resolved, "risk": result.get("risk"),
+            }
+            yield "result", ChatResponse(
+                sessionId=context.session_id,
+                message=specialist.confirmation_required_reply(tool_name, resolved, result),
+                actions=[ChatAction(actionType=f"confirm_tool:{tool_name}", confirmationId=token,
+                                    description=f"确认执行{specialist.workflow_label(tool_name)}")],
+                warnings=["该工具需要用户确认后才能执行。"],
+            )
+            return
+        if not specialist.tool_result_success(result):
+            error = specialist.summarize_tool_result(tool_name, result)
+            yield "result", ChatResponse(sessionId=context.session_id, message=error, warnings=[error])
+            return
+
+        from .multi_agent.handoff import suggest_handoff_actions
+
+        artifacts = WorkflowResults()
+        artifacts.apply(context, tool_name, result)
+        context.mark_workflow_completed(tool_name)
+        if context.aggregate_workflow_results:
+            reply = specialist.summarize_tool_result(tool_name, result)
+        elif artifacts.match:
+            reply = ToolReplyComposer._factual_match_follow_up_reply(artifacts.match, context, message)
+        else:
+            reply = specialist.registry.get(tool_name).render_response(result)
+        yield "result", ChatResponse(
+            sessionId=context.session_id, message=reply, match=artifacts.match, resume=artifacts.resume,
+            actions=suggest_handoff_actions(sid, match_result=artifacts.match, resume_result=artifacts.resume),
+            activeSpecialist=sid, warnings=result.get("warnings", []) if isinstance(result, dict) else [],
         )
 
 

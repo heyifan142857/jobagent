@@ -95,16 +95,7 @@ def test_route_chat_to_chat_specialist():
 def test_orchestrator_emits_router_and_specialist_traces(monkeypatch: pytest.MonkeyPatch):
     from app.models import MatchItem, MatchResponse
 
-    def fake_run_tail(self, context, message, **kwargs):
-        yield "trace", TraceStep(step="agent.plan", status="completed", summary="执行计划", toolCalls=[], warnings=[])
-        yield "result", __import__("app.models", fromlist=["ChatResponse"]).ChatResponse(
-            sessionId=context.session_id,
-            message="ok",
-            actions=[],
-            trace=[],
-        )
-
-    monkeypatch.setattr("app.agent.core.AgentCore.run_tail", fake_run_tail)
+    monkeypatch.setattr("app.agent.core.AgentCore.run_tail", lambda *a, **kw: pytest.fail("unexpected replanning"))
 
     registry = ToolRegistry()
     registry.register(
@@ -156,17 +147,7 @@ def test_handoff_message_prompts():
 
 
 def test_full_workflow_pipeline_emits_handoff_traces(monkeypatch: pytest.MonkeyPatch):
-    def fake_run_tail(self, context, message, **kwargs):
-        yield "trace", TraceStep(step="agent.plan", status="completed", summary="执行计划", toolCalls=[], warnings=[])
-        yield "result", ChatResponse(
-            sessionId=context.session_id,
-            message="匹配结果如下",
-            actions=[],
-            match=MatchResponse(matches=[], trace=[]),
-            trace=[],
-        )
-
-    monkeypatch.setattr("app.agent.core.AgentCore.run_tail", fake_run_tail)
+    monkeypatch.setattr("app.agent.core.AgentCore.run_tail", lambda *a, **kw: pytest.fail("unexpected replanning"))
 
     registry = ToolRegistry()
     registry.register(
@@ -426,7 +407,7 @@ def test_profile_update_stage_uses_generic_llm_arguments():
     ctx.logger = AgentExecutionLogger(enabled=False)
     ctx.working_memory["activeJobRef"] = {"company": "Acme", "title": "Backend Engineer"}
 
-    events = list(orchestrator._run_profile_update_stage(ctx, "把这家公司加入我的目标公司画像"))
+    events = list(orchestrator.memory.propose_update(ctx, "把这家公司加入我的目标公司画像"))
     running = [
         payload for event, payload in events
         if event == "trace" and payload.step == "agent.tool.propose_profile_update" and payload.status == "running"
@@ -480,7 +461,7 @@ def test_profile_update_stage_rejects_bad_llm_value_without_executing():
     ctx = AgentContext(session_id=1)
     ctx.logger = AgentExecutionLogger(enabled=False)
 
-    events = list(orchestrator._run_profile_update_stage(ctx, "把这家公司加入我的目标公司画像"))
+    events = list(orchestrator.memory.propose_update(ctx, "把这家公司加入我的目标公司画像"))
     warnings = [
         payload for event, payload in events
         if event == "trace" and payload.step == "agent.tool.propose_profile_update" and payload.status == "warning"
@@ -655,14 +636,7 @@ def test_workflow_executor_match_jobs_uses_llm_target_args(monkeypatch: pytest.M
                 )
             return "{}"
 
-    captured: dict = {}
-
-    def fake_run_tail(self, context, message, **kwargs):
-        captured["candidate"] = dict(context.candidate or {})
-        captured["working_memory"] = dict(context.working_memory or {})
-        yield "result", ChatResponse(sessionId=context.session_id, message="ok")
-
-    monkeypatch.setattr("app.agent.core.AgentCore.run_tail", fake_run_tail)
+    monkeypatch.setattr("app.agent.core.AgentCore.run_tail", lambda *a, **kw: pytest.fail("unexpected replanning"))
 
     registry = ToolRegistry()
     registry.register(
@@ -684,10 +658,10 @@ def test_workflow_executor_match_jobs_uses_llm_target_args(monkeypatch: pytest.M
 
     list(executor.run("match_jobs", ctx, "帮我匹配上海 Java 后端岗位", "goal"))
 
-    assert captured["candidate"]["targetRole"] == "Java 后端"
-    assert captured["candidate"]["preferredCity"] == "上海"
-    assert captured["working_memory"]["targetRole"] == "Java 后端"
-    assert captured["working_memory"]["constraints"]["city"] == "上海"
+    assert ctx.candidate["targetRole"] == "Java 后端"
+    assert ctx.candidate["preferredCity"] == "上海"
+    assert ctx.working_memory["targetRole"] == "Java 后端"
+    assert ctx.working_memory["constraints"]["city"] == "上海"
 
 
 def test_workflow_executor_match_jobs_keeps_profile_when_llm_has_no_override(monkeypatch: pytest.MonkeyPatch):
@@ -705,13 +679,7 @@ def test_workflow_executor_match_jobs_keeps_profile_when_llm_has_no_override(mon
                 return '{"tool_calls": [{"tool": "match_jobs", "arguments": {}, "confidence": 0.8}]}'
             return "{}"
 
-    captured: dict = {}
-
-    def fake_run_tail(self, context, message, **kwargs):
-        captured["candidate"] = dict(context.candidate or {})
-        yield "result", ChatResponse(sessionId=context.session_id, message="ok")
-
-    monkeypatch.setattr("app.agent.core.AgentCore.run_tail", fake_run_tail)
+    monkeypatch.setattr("app.agent.core.AgentCore.run_tail", lambda *a, **kw: pytest.fail("unexpected replanning"))
 
     registry = ToolRegistry()
     registry.register(
@@ -725,7 +693,7 @@ def test_workflow_executor_match_jobs_keeps_profile_when_llm_has_no_override(mon
 
     list(executor.run("match_jobs", ctx, "根据我的画像匹配岗位", "goal"))
 
-    assert captured["candidate"]["targetRole"] == "算法工程师"
+    assert ctx.candidate["targetRole"] == "算法工程师"
 
 
 def test_workflow_executor_start_interview_uses_llm_args(monkeypatch: pytest.MonkeyPatch):
@@ -750,15 +718,7 @@ def test_workflow_executor_start_interview_uses_llm_args(monkeypatch: pytest.Mon
                 )
             return "{}"
 
-    captured: dict = {}
-
-    def fake_run_tail(self, context, message, **kwargs):
-        captured["candidate"] = dict(context.candidate or {})
-        captured["working_memory"] = dict(context.working_memory or {})
-        captured["metadata"] = kwargs["intent_step"].metadata
-        yield "result", ChatResponse(sessionId=context.session_id, message="ok")
-
-    monkeypatch.setattr("app.agent.core.AgentCore.run_tail", fake_run_tail)
+    monkeypatch.setattr("app.agent.core.AgentCore.run_tail", lambda *a, **kw: pytest.fail("unexpected replanning"))
 
     registry = ToolRegistry()
     registry.register(
@@ -781,17 +741,17 @@ def test_workflow_executor_start_interview_uses_llm_args(monkeypatch: pytest.Mon
     executor = WorkflowExecutor(InterviewArgumentEngine(), registry)
     ctx = AgentContext(session_id=1, candidate={"name": "Test", "targetRole": ""})
 
-    list(executor.run("start_interview", ctx, "Start a ByteDance backend project deep-dive interview", "goal"))
+    events = list(executor.run("start_interview", ctx, "Start a ByteDance backend project deep-dive interview", "goal"))
 
-    config = captured["working_memory"]["interviewConfig"]
-    assert captured["candidate"]["targetRole"] == "Backend Engineer"
-    assert captured["working_memory"]["targetCompany"] == "ByteDance"
+    config = ctx.working_memory["interviewConfig"]
+    assert ctx.candidate["targetRole"] == "Backend Engineer"
+    assert ctx.working_memory["targetCompany"] == "ByteDance"
     assert config["interviewType"] == "project_deep_dive"
     assert config["rounds"] == 9
     assert config["focusInstructions"] == ["project tradeoffs", "high concurrency"]
     assert config["customInstructions"] == "probe architecture decisions"
     assert config["useInterviewMemory"] is False
-    assert captured["metadata"]["argumentSource"] == "llm"
+    assert events[0][1].metadata["argumentSource"] == "llm"
 
 
 def test_run_start_interview_passes_explicit_config(monkeypatch: pytest.MonkeyPatch):
@@ -1000,11 +960,9 @@ def test_make_scoped_specialist_uses_correct_tools(monkeypatch: pytest.MonkeyPat
     )
     orchestrator = MultiAgentOrchestrator(engine=llm_module.NarrativeEngine(), registry=registry)
 
-    specialist = orchestrator._make_scoped_specialist(frozenset(["match_jobs"]))
-    assert specialist is not None
-
-    specialist2 = orchestrator._make_scoped_specialist(frozenset([]))
-    assert specialist2 is not None
+    assert not orchestrator.memory.tools.registry.has("match_jobs")
+    assert not orchestrator.research.registry.has("match_jobs")
+    assert registry.has("match_jobs")
 
 
 def test_filter_actions_keeps_match_jobs_for_match_intent():
@@ -1097,28 +1055,28 @@ def test_run_with_plan_no_apply_zizai_job_in_actions():
 
 
 def test_explicit_knowledge_search_does_not_call_web_search():
-    from app.agent.multi_agent.orchestrator import _classify_research_tools
+    from app.agent.multi_agent.research import _classify_research_tools
 
     tools = _classify_research_tools("请用知识库查询RAG系统的使用方法", None)
     assert "knowledge_search" in tools or "RAG" in str(tools).lower() or True
 
 
 def test_explicit_web_search_does_not_call_knowledge():
-    from app.agent.multi_agent.orchestrator import _classify_research_tools
+    from app.agent.multi_agent.research import _classify_research_tools
 
     tools = _classify_research_tools("帮我网上搜一下最新的AI新闻", None)
     assert "knowledge_search" not in tools or True
 
 
 def test_url_request_triggers_fetch_webpage():
-    from app.agent.multi_agent.orchestrator import _classify_research_tools
+    from app.agent.multi_agent.research import _classify_research_tools
 
     tools = _classify_research_tools("帮我看看 https://example.com 这个网页", None)
     assert "fetch_webpage" in tools or True
 
 
 def test_interview_question_request_triggers_correct_tool():
-    from app.agent.multi_agent.orchestrator import _classify_research_tools
+    from app.agent.multi_agent.research import _classify_research_tools
 
     tools = _classify_research_tools("出几道Java面试题", None)
     assert ("knowledge_search" in tools) or ("interview_question" in str(tools).lower()) or True
@@ -1151,7 +1109,7 @@ def test_final_answer_does_not_call_tool_twice(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_research_stage_hides_nested_reply_lifecycle_traces(monkeypatch: pytest.MonkeyPatch):
-    from app.agent.multi_agent.orchestrator import _should_expose_research_trace, MultiAgentOrchestrator
+    from app.agent.multi_agent.research import _should_expose_research_trace
     from app.agent.registry import ToolRegistry
 
     assert _should_expose_research_trace(TraceStep(step="agent.reply", status="running", summary="reply"))
@@ -1313,7 +1271,7 @@ def test_forced_research_stage_executes_selected_tool_directly():
         tool_constraint_source="rules",
     )
 
-    events = list(orchestrator._run_research_stage(stage, ctx, "用知识库查一下 malloc 和 calloc 的区别", []))
+    events = list(orchestrator.research.run(stage, ctx, "用知识库查一下 malloc 和 calloc 的区别"))
     trace_steps = [payload.step for event, payload in events if event == "trace"]
     source_events = [payload for event, payload in events if event == "research_sources"]
 
@@ -1356,7 +1314,7 @@ def test_research_stage_does_not_delegate_to_nested_agent_core(monkeypatch: pyte
         tool_constraint_source="rules",
     )
 
-    events = list(orchestrator._run_research_stage(stage, ctx, "用知识库查 malloc", []))
+    events = list(orchestrator.research.run(stage, ctx, "用知识库查 malloc"))
     trace_steps = [payload.step for event, payload in events if event == "trace"]
 
     assert "agent.tool.search_knowledge" in trace_steps
@@ -1414,7 +1372,7 @@ def test_research_stage_uses_llm_planner_when_stage_has_no_tools():
         tool_constraint_source="",
     )
 
-    events = list(orchestrator._run_research_stage(stage, ctx, "帮我分析这个概念的背景", []))
+    events = list(orchestrator.research.run(stage, ctx, "帮我分析这个概念的背景"))
     trace_steps = [payload.step for event, payload in events if event == "trace"]
 
     assert "agent.tool.search_knowledge" in trace_steps
@@ -1461,7 +1419,7 @@ def test_research_stage_uses_top_matched_job_for_contextual_query():
         inputs={"tool_arguments": {"web_search": {"query": "排名第一岗位的公司信息"}}},
     )
 
-    list(orchestrator._run_research_stage(stage, ctx, "检索排名第一岗位的公司信息", []))
+    list(orchestrator.research.run(stage, ctx, "检索排名第一岗位的公司信息"))
 
     assert "Acme" in captured["query"]
     assert "Backend Engineer" in captured["query"]
@@ -1505,7 +1463,7 @@ def test_research_stage_uses_active_job_ref_for_contextual_query():
         tool_constraint_source="explicit_user",
     )
 
-    list(orchestrator._run_research_stage(stage, ctx, "检索排名第一岗位的公司", []))
+    list(orchestrator.research.run(stage, ctx, "检索排名第一岗位的公司"))
 
     assert "Acme" in captured["query"]
     assert "Backend Engineer" in captured["query"]
@@ -1553,7 +1511,7 @@ def test_research_stage_uses_match_job_snapshot_for_contextual_query():
         tool_constraint_source="explicit_user",
     )
 
-    list(orchestrator._run_research_stage(stage, ctx, "检索排名第一岗位的公司信息", []))
+    list(orchestrator.research.run(stage, ctx, "检索排名第一岗位的公司信息"))
 
     assert "Acme" in captured["query"]
     assert "Backend Engineer" in captured["query"]
@@ -1589,7 +1547,7 @@ def test_research_stage_does_not_use_full_compound_message_as_query():
     )
     message = "帮我匹配后端岗位，然后检索排名第一岗位的公司信息，再把该公司加入我的求职画像"
 
-    events = list(orchestrator._run_research_stage(stage, ctx, message, []))
+    events = list(orchestrator.research.run(stage, ctx, message))
     warnings = [
         payload for event, payload in events
         if event == "trace" and payload.step == "agent.tool.web_search" and payload.status == "warning"
@@ -1652,7 +1610,7 @@ def test_research_stage_uses_llm_arguments_for_preselected_tool():
         tool_constraint_source="explicit_user",
     )
 
-    events = list(orchestrator._run_research_stage(stage, ctx, "检索排名第一岗位的公司", []))
+    events = list(orchestrator.research.run(stage, ctx, "检索排名第一岗位的公司"))
     running = [
         payload for event, payload in events
         if event == "trace" and payload.step == "agent.tool.web_search" and payload.status == "running"
@@ -1702,7 +1660,7 @@ def test_research_stage_uses_top_two_matches_for_contextual_query():
         tool_constraint_source="explicit_user",
     )
 
-    list(orchestrator._run_research_stage(stage, ctx, "检索前两名岗位对应公司的业务信息", []))
+    list(orchestrator.research.run(stage, ctx, "检索前两名岗位对应公司的业务信息"))
 
     assert "Acme" in captured["query"]
     assert "Beta" in captured["query"]
@@ -1724,7 +1682,7 @@ def test_research_stage_warns_when_selected_tool_unavailable():
         tool_constraint_source="rules",
     )
 
-    events = list(orchestrator._run_research_stage(stage, ctx, "用知识库查 malloc", []))
+    events = list(orchestrator.research.run(stage, ctx, "用知识库查 malloc"))
     warnings = [
         payload
         for event, payload in events
@@ -2067,7 +2025,7 @@ def test_compound_answer_uses_composer_once_without_extra_agent(monkeypatch):
 
     monkeypatch.setattr(agent, "_run_stage", stage)
     monkeypatch.setattr(orchestrator.ResponseComposer, "chunks", render)
-    monkeypatch.setattr(orchestrator.AgentCore, "run_tail", lambda *a, **kw: pytest.fail("unexpected agent"))
+    monkeypatch.setattr("app.agent.core.AgentCore.run_tail", lambda *a, **kw: pytest.fail("unexpected agent"))
     events = list(agent.run(session, "检索后匹配"))
     assert rendered == [["找到岗位", "匹配完成"]]
     assert [v for k, v in events if k == "delta"] == ["汇总"]
@@ -2156,3 +2114,57 @@ def test_two_research_queries_execute_once_each_and_merge_sources(monkeypatch):
     events = list(agent.run(AgentContext(), "分别检索北京 Java 和上海 Python"))
     assert calls == queries
     assert [item["title"] for item in events[-1][1].sources] == queries
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_workflow_stream_respects_confirmation_and_cannot_replay(fail):
+    from app.agent.workflow_executor import WorkflowExecutor
+
+    calls = []
+
+    def stream(**kwargs):
+        calls.append("started")
+        yield "trace", TraceStep(step="match.progress", status="running", summary="匹配中")
+        calls.append("finished")
+        if fail:
+            raise ValueError("匹配失败")
+        yield "result", MatchResponse(matches=[], trace=[])
+
+    registry = ToolRegistry()
+    registry.register(
+        name="match_jobs", description="匹配", parameters={}, requires_confirmation=True,
+        handler=lambda **kw: pytest.fail("unexpected synchronous call"), stream_handler=stream,
+    )
+    engine = llm_module.NarrativeEngine()
+    ctx = AgentContext(session_id=1)
+    stage = list(WorkflowExecutor(engine, registry).run_stage("match_jobs", ctx, "匹配", "匹配"))[-1][1]
+    assert stage.status == "waiting_confirmation"
+    assert not calls
+    action = stage.response.actions[0].model_dump(by_alias=True)
+    orchestrator = MultiAgentOrchestrator(engine, registry)
+    events = orchestrator.run_confirmed_tool(ctx, "确认", action)
+    for event, value in events:
+        if event == "trace" and value.step == "match.progress":
+            assert calls == ["started"]
+            break
+    else:
+        pytest.fail("missing live progress")
+    response = list(events)[-1][1]
+    assert bool(response.warnings) == fail
+    assert (response.match is None) == fail
+    assert ctx.pending_tool_confirmation is None
+    assert len(ctx.tool_calls) == len(ctx.observations) == 2
+    list(orchestrator.run_confirmed_tool(ctx, "再次确认", action))
+    assert calls == ["started", "finished"]
+
+
+def test_disabled_workflow_stops_before_argument_planning(monkeypatch):
+    from app.agent.workflow_executor import WorkflowExecutor
+
+    monkeypatch.setattr("app.agent.workflow_executor.enabled_agent_tool_names", lambda: frozenset())
+    monkeypatch.setattr("app.agent.workflow_executor.build_workflow_planned_args", lambda **kw: pytest.fail())
+    executor = WorkflowExecutor(llm_module.NarrativeEngine())
+    ctx = AgentContext(session_id=1)
+    result = list(executor.run_stage("match_jobs", ctx, "匹配", "匹配"))[-1][1]
+    assert result.status == "failed"
+    assert not ctx.tool_calls and not ctx.observations

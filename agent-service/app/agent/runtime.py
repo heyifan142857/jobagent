@@ -39,20 +39,21 @@ class BaseAgentRuntime:
         return ToolExecutor.sanitize_result(value, max_str_len)
 
     def execute_tool(self, name: str, arguments: dict, context: Any | None = None, *, confirmed: bool = False) -> Any:
-        session_id = getattr(context, "session_id", None) if context is not None else None
         return ToolExecutor().execute_registry_tool(
-            self.registry,
-            ToolExecutionConfig(
-                tool_name=name,
-                arguments=arguments,
-                session_id=session_id,
-                user_id=self.user_id,
-                sanitize_result=True,
-                sanitize_error=True,
-                enforce_confirmation=True,
-                confirmed=confirmed,
-                failure_mode="return_error",
-            ),
+            self.registry, self._execution_config(name, arguments, context, confirmed),
+        )
+
+    def _execution_config(self, name: str, arguments: dict, context: Any, confirmed: bool) -> ToolExecutionConfig:
+        return ToolExecutionConfig(
+            tool_name=name,
+            arguments=arguments,
+            session_id=getattr(context, "session_id", None),
+            user_id=self.user_id,
+            sanitize_result=True,
+            sanitize_error=True,
+            enforce_confirmation=True,
+            confirmed=confirmed,
+            failure_mode="return_error",
         )
 
     def execute_workflow_tool(

@@ -82,6 +82,19 @@ from . import (
     _response_search_knowledge,
 )
 
+def _stream_match(**arguments):
+    from .match_events import iter_match_tool_events
+
+    return iter_match_tool_events(arguments)
+
+
+def _stream_resume(**arguments):
+    from ..tools import _build_resume_request
+    from ...workflows.resume import iter_resume_events
+
+    return iter_resume_events(_build_resume_request(**arguments))
+
+
 def _agent_tool_specs() -> list[ToolSpec]:
     return [
         ToolSpec(
@@ -94,6 +107,7 @@ def _agent_tool_specs() -> list[ToolSpec]:
             ),
             parameters=MATCH_TOOL_SCHEMA,
             handler=_run_match_jobs,
+            stream_handler=_stream_match,
             category="workflow",
             display_name="岗位匹配",
             summary_handler=_summary_match_jobs,
@@ -106,6 +120,7 @@ def _agent_tool_specs() -> list[ToolSpec]:
             description="基于会话上下文与目标岗位生成并优化简历。",
             parameters=RESUME_TOOL_SCHEMA,
             handler=_run_generate_resume,
+            stream_handler=_stream_resume,
             category="workflow",
             display_name="简历优化",
             summary_handler=_summary_generate_resume,

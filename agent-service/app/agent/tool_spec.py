@@ -33,6 +33,7 @@ class ToolSpec:
     llm_exposed: bool = True
     requires_confirmation: bool = False
     metadata: dict[str, Any] = field(default_factory=dict)
+    stream_handler: Callable[..., Any] | None = None
 
     def openai_schema(self) -> dict[str, Any]:
         return {

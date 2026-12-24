@@ -129,11 +129,41 @@ class ToolExecutor:
     ) -> Any:
         return self._execute(lambda: func(**config.arguments), config)
 
-    def _execute(
+    def execute_registry_events(self, registry: ToolRegistry, config: ToolExecutionConfig):
+        """Stream progress under the same confirmation and audit rules as synchronous calls."""
+        tool = registry.get(config.tool_name)
+        if tool.stream_handler is None:
+            return self.execute_registry_tool(registry, config)
+
+        def stream():
+            result = None
+            for event, payload in tool.stream_handler(**config.arguments):
+                if event == "trace":
+                    yield event, payload
+                elif event == "result":
+                    result = payload.model_dump(by_alias=True) if hasattr(payload, "model_dump") else payload
+            if result is None:
+                raise ValueError("工作流未返回结果")
+            return result
+
+        return (yield from self._execute_events(
+            stream, config, streaming=True, requires_confirmation=tool.requires_confirmation, risk=tool.risk,
+        ))
+
+    def _execute(self, invoke: Callable[[], Any], config: ToolExecutionConfig, **options) -> Any:
+        events = self._execute_events(invoke, config, **options)
+        try:
+            next(events)
+        except StopIteration as done:
+            return done.value
+        raise RuntimeError("Unexpected progress from a synchronous tool")
+
+    def _execute_events(
         self,
         invoke: Callable[[], Any],
         config: ToolExecutionConfig,
         *,
+        streaming: bool = False,
         requires_confirmation: bool = False,
         risk: str = "low",
     ) -> Any:
@@ -158,7 +188,7 @@ class ToolExecutor:
             return execution_result if config.return_execution_result else execution_result.to_legacy()
 
         try:
-            result = invoke()
+            result = (yield from invoke()) if streaming else invoke()
             if config.sanitize_result:
                 result = self.sanitize_result(result)
             duration_ms = self._duration_ms(t0)
