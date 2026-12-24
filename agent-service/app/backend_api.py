@@ -6,7 +6,7 @@ from typing import Any
 from urllib.parse import quote
 
 from docx import Document
-from fastapi import APIRouter, BackgroundTasks, Body, File, Form, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, Body, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 from PIL import Image, ImageDraw, ImageFont
 from pypdf import PdfReader
@@ -61,7 +61,6 @@ from .models import (
 from .streaming import delta_event, error_event, result_event, trace_event
 from .tools import parse_resume_text, search_external_jobs as search_external_job_tool
 from .workflows.chat import abandon_conversation_interviews, iter_chat_events, run_chat
-from .api.router import router as _api_router
 
 
 logger = logging.getLogger(__name__)
@@ -111,13 +110,14 @@ from .workflows.workflow import iter_workflow_events, run_workflow
 # in its signature for slowapi to extract the client IP.
 _api_limiter = create_limiter()
 
-router = _api_router
-# Keep the public router object shared with app.api.router for compatibility,
-# but register the battle-tested backend_api routes in this merged build.
-router.routes.clear()
+def __getattr__(name: str):
+    # Compatibility for existing imports. Route modules import the handlers here.
+    if name == "router":
+        from .api.router import router
+        return router
+    raise AttributeError(name)
 
 
-@router.get("/runtime")
 def runtime_status() -> dict[str, bool | str]:
     from .config import get_settings
 
@@ -136,14 +136,12 @@ def runtime_status() -> dict[str, bool | str]:
     }
 
 
-@router.get("/tools/agent")
 def list_agent_tools() -> dict[str, Any]:
     from .agent.tool_management import list_managed_agent_tools
 
     return {"tools": list_managed_agent_tools()}
 
 
-@router.patch("/tools/agent/{tool_name}")
 def update_agent_tool(tool_name: str, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     from .agent.tool_management import set_agent_tool_enabled
 
@@ -156,14 +154,12 @@ def update_agent_tool(tool_name: str, payload: dict[str, Any] = Body(...)) -> di
     return {"tool": tool}
 
 
-@router.get("/memory/config")
 def get_memory_config() -> dict[str, Any]:
     store = get_backend_store()
     config = store.get_memory_config()
     return {"config": {"shared_memory": config.get("shared_memory", True), "profile_write": config.get("profile_write", True)}}
 
 
-@router.patch("/memory/config")
 def update_memory_config(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     allowed_keys = {"shared_memory", "profile_write"}
     if not any(key in payload for key in allowed_keys):
@@ -181,14 +177,12 @@ def update_memory_config(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     return {"config": next_config}
 
 
-@router.get("/rag/collections")
 def list_rag_collections() -> dict[str, Any]:
     from .rag.management import list_managed_rag_collections
 
     return {"collections": list_managed_rag_collections()}
 
 
-@router.patch("/rag/collections/{collection_name}")
 def update_rag_collection(collection_name: str, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     from .rag.management import set_rag_collection_enabled, update_rag_collection_metadata
 
@@ -211,7 +205,6 @@ def update_rag_collection(collection_name: str, payload: dict[str, Any] = Body(.
     return {"collection": collection}
 
 
-@router.delete("/rag/collections/{collection_name}")
 def delete_rag_collection_route(collection_name: str) -> dict[str, Any]:
     from .rag.management import delete_rag_collection
 
@@ -222,12 +215,10 @@ def delete_rag_collection_route(collection_name: str) -> dict[str, Any]:
     return {"collection": result}
 
 
-@router.get("/rag/imports")
 def list_rag_imports(limit: int = 10) -> dict[str, Any]:
     return {"tasks": get_backend_store().list_rag_import_tasks(limit=limit)}
 
 
-@router.get("/rag/imports/{task_id}")
 def get_rag_import(task_id: str) -> dict[str, Any]:
     task = get_backend_store().get_rag_import_task(task_id)
     if task is None:
@@ -235,7 +226,6 @@ def get_rag_import(task_id: str) -> dict[str, Any]:
     return {"task": task}
 
 
-@router.post("/rag/imports", status_code=202)
 async def create_rag_import(request: Request, background_tasks: BackgroundTasks) -> dict[str, Any]:
     from .rag.imports import (
         MAX_IMPORT_FILE_BYTES,
@@ -965,7 +955,6 @@ def _stream(iterator, mapper):
     return StreamingResponse(generate(), media_type="application/x-ndjson")
 
 
-@router.get("/jobs/search")
 def search_jobs(q: str | None = None) -> list[dict[str, Any]]:
     # ── When Zizai is configured, use external data exclusively ──
     from .config import get_settings
@@ -999,7 +988,6 @@ def search_jobs(q: str | None = None) -> list[dict[str, Any]]:
     ]
 
 
-@router.get("/jobs/external-search")
 def search_external_jobs(q: str, limit: int = 12) -> dict[str, Any]:
     query = (q or "").strip()
     if not query:
@@ -1017,7 +1005,6 @@ def search_external_jobs(q: str, limit: int = 12) -> dict[str, Any]:
     }
 
 
-@router.get("/jobs/{job_id}")
 def get_job(job_id: str) -> dict[str, Any]:
     job = _job_map().get(job_id)
     if job is None:
@@ -1025,7 +1012,6 @@ def get_job(job_id: str) -> dict[str, Any]:
     return _job_summary(job)
 
 
-@router.post("/jobs/match")
 @_api_limiter.limit("20/minute")
 def match_jobs(request: Request, payload: MatchApiPayload = Body(...)) -> dict[str, Any]:
     candidate_dict = payload.candidate.model_dump(by_alias=True)
@@ -1041,7 +1027,6 @@ def match_jobs(request: Request, payload: MatchApiPayload = Body(...)) -> dict[s
     return _match_response(candidate_id, response)
 
 
-@router.post("/jobs/match/stream")
 @_api_limiter.limit("20/minute")
 def match_jobs_stream(request: Request, payload: MatchApiPayload = Body(...)) -> StreamingResponse:
     candidate_dict = payload.candidate.model_dump(by_alias=True)
@@ -1160,13 +1145,11 @@ def _save_agent_context(
     store.update_conversation(context.session_id, context.to_dict(), candidate_id=candidate_id)
 
 
-@router.get("/memory/pending")
 def list_pending_memory_updates(evidence: str | None = None, sourceType: str | None = None) -> dict[str, Any]:
     store = get_backend_store()
     return {"items": store.list_pending_profile_updates(evidence=evidence, source_type=sourceType)}
 
 
-@router.post("/memory/pending/{update_id}/accept")
 def accept_pending_memory_update(update_id: int) -> dict[str, Any]:
     store = get_backend_store()
     item = store.accept_pending_profile_update(update_id)
@@ -1175,7 +1158,6 @@ def accept_pending_memory_update(update_id: int) -> dict[str, Any]:
     return {"item": item}
 
 
-@router.post("/memory/pending/{update_id}/reject")
 def reject_pending_memory_update(update_id: int) -> dict[str, Any]:
     store = get_backend_store()
     item = store.reject_pending_profile_update(update_id)
@@ -1184,7 +1166,6 @@ def reject_pending_memory_update(update_id: int) -> dict[str, Any]:
     return {"item": item}
 
 
-@router.get("/memory/pending/{update_id}")
 def get_pending_memory_update(update_id: int) -> dict[str, Any]:
     store = get_backend_store()
     item = store.get_pending_profile_update(update_id)
@@ -1193,7 +1174,6 @@ def get_pending_memory_update(update_id: int) -> dict[str, Any]:
     return {"item": item}
 
 
-@router.get("/memory/profile")
 def get_memory_profile() -> dict[str, Any]:
     store = get_backend_store()
     config = store.get_memory_config()
@@ -1215,7 +1195,6 @@ def _profile_path_value(profile: dict[str, Any], path: str) -> Any:
     return current
 
 
-@router.patch("/memory/profile")
 def update_memory_profile(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     operation = str(payload.get("operation") or "update").strip()
     path = str(payload.get("path") or "").strip()
@@ -1239,7 +1218,6 @@ def update_memory_profile(payload: dict[str, Any] = Body(...)) -> dict[str, Any]
     return result
 
 
-@router.get("/memory/events")
 def list_memory_events(limit: int = 50) -> dict[str, Any]:
     return {"items": get_backend_store().list_user_profile_events(limit=limit)}
 
@@ -1256,7 +1234,6 @@ def _sync_portrait_for_session(store, candidate_id: int, session_id: int | None,
     )
 
 
-@router.post("/resumes/parse-upload")
 async def parse_upload(
     file: UploadFile = File(...),
     targetRole: str | None = Form(default=None),
@@ -1413,7 +1390,6 @@ async def parse_upload(
     }
 
 
-@router.post("/resumes/extract-upload-preview")
 async def extract_upload_preview(file: UploadFile = File(...), targetRole: str | None = None) -> dict[str, Any]:
     extracted_text = await _extract_upload_text(file)
     return {
@@ -1424,7 +1400,6 @@ async def extract_upload_preview(file: UploadFile = File(...), targetRole: str |
     }
 
 
-@router.post("/resumes/generate")
 @_api_limiter.limit("20/minute")
 def generate_resume(request: Request, payload: ResumeApiPayload = Body(...)) -> dict[str, Any]:
     candidate_dict = payload.candidate.model_dump(by_alias=True)
@@ -1438,7 +1413,6 @@ def generate_resume(request: Request, payload: ResumeApiPayload = Body(...)) -> 
     )
 
 
-@router.post("/resumes/generate/stream")
 @_api_limiter.limit("20/minute")
 def generate_resume_stream(request: Request, payload: ResumeApiPayload = Body(...)) -> StreamingResponse:
     candidate_dict = payload.candidate.model_dump(by_alias=True)
@@ -1691,7 +1665,6 @@ def _render_pdf_image(title: str, markdown: str) -> bytes:
     return output.getvalue()
 
 
-@router.post("/resumes/review-item/rewrite")
 def rewrite_review_item(payload: RewriteReviewItemRequest) -> dict[str, Any]:
     """Instant rewrite of a single review item based on user supplement text.
 
@@ -1809,7 +1782,6 @@ def rewrite_review_item(payload: RewriteReviewItemRequest) -> dict[str, Any]:
     ).model_dump(by_alias=True)
 
 
-@router.post("/resumes/export")
 def export_resume(payload: ExportResumeApiPayload) -> Response:
     title = payload.title or "resume"
     markdown = payload.markdown or ""
@@ -1830,12 +1802,10 @@ def export_resume(payload: ExportResumeApiPayload) -> Response:
     )
 
 
-@router.get("/resumes")
 def list_resumes(candidateId: int | None = None, limit: int = 20, includeArchived: bool = False) -> list[dict[str, Any]]:
     return get_backend_store().list_resume_assets(candidate_id=candidateId, limit=limit, include_archived=includeArchived)
 
 
-@router.get("/resumes/{asset_id}")
 def get_resume(asset_id: int) -> dict[str, Any]:
     asset = get_backend_store().get_resume_asset(asset_id)
     if asset is None:
@@ -1843,7 +1813,6 @@ def get_resume(asset_id: int) -> dict[str, Any]:
     return asset
 
 
-@router.patch("/resumes/{asset_id}")
 def update_resume(asset_id: int, payload: UpdateResumeApiPayload = Body(...)) -> dict[str, Any]:
     updated = get_backend_store().update_resume_asset_metadata(
         asset_id,
@@ -1858,7 +1827,6 @@ def update_resume(asset_id: int, payload: UpdateResumeApiPayload = Body(...)) ->
     return asset
 
 
-@router.post("/resumes/{asset_id}/default")
 def set_default_resume(asset_id: int) -> dict[str, Any]:
     updated = get_backend_store().set_default_resume_asset(asset_id)
     if not updated:
@@ -1869,7 +1837,6 @@ def set_default_resume(asset_id: int) -> dict[str, Any]:
     return asset
 
 
-@router.post("/resumes/{asset_id}/archive")
 def archive_resume(asset_id: int) -> dict[str, Any]:
     updated = get_backend_store().archive_resume_asset(asset_id, archived=True)
     if not updated:
@@ -1880,7 +1847,6 @@ def archive_resume(asset_id: int) -> dict[str, Any]:
     return asset
 
 
-@router.post("/resumes/{asset_id}/restore")
 def restore_resume(asset_id: int) -> dict[str, Any]:
     updated = get_backend_store().archive_resume_asset(asset_id, archived=False)
     if not updated:
@@ -1891,7 +1857,6 @@ def restore_resume(asset_id: int) -> dict[str, Any]:
     return asset
 
 
-@router.get("/interviews")
 def list_interviews(
     candidateId: int | None = None,
     status: str | None = None,
@@ -1906,7 +1871,6 @@ def list_interviews(
     )
 
 
-@router.patch("/interviews/{session_id}")
 def update_interview(session_id: int, payload: UpdateInterviewApiPayload = Body(...)) -> dict[str, Any]:
     updated = get_backend_store().update_interview_metadata(
         session_id,
@@ -1918,7 +1882,6 @@ def update_interview(session_id: int, payload: UpdateInterviewApiPayload = Body(
     return get_interview(session_id)
 
 
-@router.post("/interviews/{session_id}/archive")
 def archive_interview(session_id: int) -> dict[str, Any]:
     updated = get_backend_store().archive_interview_session(session_id, archived=True)
     if not updated:
@@ -1926,7 +1889,6 @@ def archive_interview(session_id: int) -> dict[str, Any]:
     return get_interview(session_id)
 
 
-@router.post("/interviews/{session_id}/restore")
 def restore_interview(session_id: int) -> dict[str, Any]:
     updated = get_backend_store().archive_interview_session(session_id, archived=False)
     if not updated:
@@ -1934,7 +1896,6 @@ def restore_interview(session_id: int) -> dict[str, Any]:
     return get_interview(session_id)
 
 
-@router.post("/interviews/start")
 @_api_limiter.limit("20/minute")
 def start_interview(request: Request, payload: InterviewStartApiPayload = Body(...)) -> dict[str, Any]:
     existing_id = _existing_interview_for_launch(payload.model_dump(by_alias=True))
@@ -1978,7 +1939,6 @@ def start_interview(request: Request, payload: InterviewStartApiPayload = Body(.
     )
 
 
-@router.post("/interviews/start/stream")
 @_api_limiter.limit("20/minute")
 def start_interview_stream(request: Request, payload: InterviewStartApiPayload = Body(...)) -> StreamingResponse:
     existing_id = _existing_interview_for_launch(payload.model_dump(by_alias=True))
@@ -2025,7 +1985,6 @@ def start_interview_stream(request: Request, payload: InterviewStartApiPayload =
     )
 
 
-@router.post("/interviews/{session_id}/reply")
 @_api_limiter.limit("20/minute")
 def reply_interview(request: Request, session_id: int, payload: InterviewReplyApiPayload) -> dict[str, Any]:
     session = get_backend_store().get_interview_session(session_id)
@@ -2094,7 +2053,6 @@ def reply_interview(request: Request, session_id: int, payload: InterviewReplyAp
     }
 
 
-@router.post("/interviews/{session_id}/early-exit")
 def interview_early_exit(
     session_id: int,
     payload: InterviewEarlyExitApiPayload = Body(default_factory=InterviewEarlyExitApiPayload),
@@ -2174,7 +2132,6 @@ def interview_early_exit(
     }
 
 
-@router.post("/interviews/{session_id}/reply/stream")
 @_api_limiter.limit("20/minute")
 def reply_interview_stream(request: Request, session_id: int, payload: InterviewReplyApiPayload) -> StreamingResponse:
     def mapper(response: Any) -> dict[str, Any]:
@@ -2254,7 +2211,6 @@ def _reply_stream_result(session_id: int, payload: InterviewReplyApiPayload, res
     }
 
 
-@router.get("/interviews/{session_id}")
 def get_interview(session_id: int) -> dict[str, Any]:
     session = get_backend_store().get_interview_session(session_id)
     if session is None:
@@ -2287,7 +2243,6 @@ def get_interview(session_id: int) -> dict[str, Any]:
     }
 
 
-@router.get("/workflows/overview")
 def overview() -> dict[str, Any]:
     return {
         "totalJobs": len(get_data_store().load_jobs()),
@@ -2329,7 +2284,6 @@ def _recent_match_payloads() -> list[dict[str, Any]]:
     return payloads
 
 
-@router.post("/workflows/full-cycle")
 @_api_limiter.limit("10/minute")
 def full_cycle(request: Request, payload: FullCycleApiPayload = Body(...)) -> dict[str, Any]:
     candidate_dict = payload.candidate.model_dump(by_alias=True)
@@ -2345,7 +2299,6 @@ def full_cycle(request: Request, payload: FullCycleApiPayload = Body(...)) -> di
     return _workflow_response(candidate_id, response)
 
 
-@router.post("/workflows/full-cycle/stream")
 @_api_limiter.limit("10/minute")
 def full_cycle_stream(request: Request, payload: FullCycleApiPayload = Body(...)) -> StreamingResponse:
     candidate_dict = payload.candidate.model_dump(by_alias=True)
@@ -2531,7 +2484,6 @@ def _agent_preferences_from_context(context: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-@router.get("/chat/sessions")
 def list_chat_sessions(limit: int = 20, includeArchived: bool = False) -> list[dict[str, Any]]:
     sessions = get_backend_store().list_conversations(limit=limit, include_archived=includeArchived)
     store = get_backend_store()
@@ -2564,7 +2516,6 @@ def list_chat_sessions(limit: int = 20, includeArchived: bool = False) -> list[d
     return enriched
 
 
-@router.post("/chat/sessions")
 def create_chat_session() -> dict[str, Any]:
     from .agent.context import AgentContext
 
@@ -2610,7 +2561,6 @@ def create_chat_session() -> dict[str, Any]:
     }
 
 
-@router.get("/chat/sessions/{session_id}")
 def get_chat_session(session_id: int) -> dict[str, Any]:
     saved = get_backend_store().get_conversation(session_id)
     if saved is None:
@@ -2684,7 +2634,6 @@ def get_chat_session(session_id: int) -> dict[str, Any]:
     }
 
 
-@router.patch("/chat/sessions/{session_id}")
 def update_chat_session(session_id: int, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     tags = payload.get("tags")
     if tags is not None:
@@ -2748,7 +2697,6 @@ def update_chat_session(session_id: int, payload: dict[str, Any] = Body(...)) ->
     }
 
 
-@router.post("/chat/sessions/{session_id}/archive")
 def archive_chat_session(session_id: int) -> dict[str, Any]:
     updated = get_backend_store().archive_conversation(session_id, archived=True)
     if not updated:
@@ -2756,7 +2704,6 @@ def archive_chat_session(session_id: int) -> dict[str, Any]:
     return {"archived": True, "sessionId": session_id}
 
 
-@router.post("/chat/sessions/{session_id}/restore")
 def restore_chat_session(session_id: int) -> dict[str, Any]:
     updated = get_backend_store().archive_conversation(session_id, archived=False)
     if not updated:
@@ -2764,7 +2711,10 @@ def restore_chat_session(session_id: int) -> dict[str, Any]:
     return {"archived": False, "sessionId": session_id}
 
 
-@router.delete("/chat/sessions/{session_id}")
+def delete_all_chat_sessions() -> dict[str, int]:
+    return {"deletedCount": get_backend_store().delete_all_conversations()}
+
+
 def delete_chat_session(session_id: int) -> dict[str, Any]:
     deleted = get_backend_store().delete_conversation(session_id)
     if not deleted:
@@ -2772,7 +2722,6 @@ def delete_chat_session(session_id: int) -> dict[str, Any]:
     return {"deleted": True, "sessionId": session_id}
 
 
-@router.post("/chat/sessions/{session_id}/abandon-interview")
 def abandon_chat_interview_session(session_id: int) -> dict[str, Any]:
     """结束指定聊天会话上助手侧的进行中模拟面试（例如面试页已独立结束一场面试）。"""
     if not get_backend_store().get_conversation(session_id):
@@ -2781,7 +2730,6 @@ def abandon_chat_interview_session(session_id: int) -> dict[str, Any]:
     return {"ok": True, "sessionId": session_id}
 
 
-@router.post("/chat")
 @_api_limiter.limit("30/minute")
 def chat(request: Request, payload: ChatRequest = Body(...)) -> dict[str, Any]:
     candidate_payload = payload.candidate.model_dump(by_alias=True) if payload.candidate else None
@@ -2796,7 +2744,6 @@ def chat(request: Request, payload: ChatRequest = Body(...)) -> dict[str, Any]:
     )
 
 
-@router.post("/chat/stream")
 @_api_limiter.limit("30/minute")
 def chat_stream(request: Request, payload: ChatRequest = Body(...)) -> StreamingResponse:
     candidate_payload = payload.candidate.model_dump(by_alias=True) if payload.candidate else None

@@ -1972,3 +1972,29 @@ def test_active_session_lock_survives_many_other_sessions():
         assert not chat._session_locks[1].acquire(blocking=False)
     finally:
         chat._release_session_lock(active)
+
+
+@pytest.mark.parametrize("failure", ["tool_error", "missing_input"])
+def test_failed_match_stops_resume_and_does_not_publish_old_job(monkeypatch, failure):
+    from app.agent.intent_planner import IntentPlan, PlannedTask
+    from app.agent.multi_agent import orchestrator
+
+    plan = IntentPlan("匹配后优化", [PlannedTask("job_match", "匹配"), PlannedTask("resume_optimize", "优化")])
+    monkeypatch.setattr(orchestrator, "plan_intent", lambda **kwargs: plan)
+    agent = MultiAgentOrchestrator(llm_module.NarrativeEngine())
+    ctx = AgentContext(session_id=1, working_memory={"topMatchedJob": {"title": "旧岗位"}})
+    seen = []
+
+    def workflow(stage, context, message, warnings):
+        seen.append(stage.task_kind)
+        if failure == "tool_error":
+            context.add_tool_call("match_jobs", {}, {"error": "失败"}, success=False)
+        yield "result", ChatResponse(message="匹配失败" if failure == "tool_error" else "请补充目标岗位")
+
+    monkeypatch.setattr(agent, "_run_workflow_stage", workflow)
+    events = list(agent.run(ctx, "匹配后优化"))
+    assert seen == ["job_match"]
+    last = ctx.working_memory["lastStageResult"]
+    assert last["status"] == "failed" and "topMatchedJob" not in last
+    assert any(e == "trace" and v.metadata.get("stageStatus") == "failed" for e, v in events)
+    assert ctx.history[-1]["content"] == ("匹配失败" if failure == "tool_error" else "请补充目标岗位")

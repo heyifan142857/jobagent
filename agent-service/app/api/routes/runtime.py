@@ -1,44 +1,24 @@
-from typing import Any
+from fastapi import APIRouter
 
-from fastapi import APIRouter, Body, HTTPException
+from ... import backend_api as handlers
 
 router = APIRouter()
 
-
-@router.get("/runtime")
-def runtime_status() -> dict[str, bool | str]:
-    from ...config import get_settings
-
-    settings = get_settings()
-    zizai_jobs_enabled = bool(getattr(settings, "zizai_jobs_enabled", True))
-    zizai_configured = bool(getattr(settings, "zizai_configured", False))
-    zizai_missing = bool(getattr(settings, "zizai_missing", zizai_jobs_enabled and not zizai_configured))
-    return {
-        "llmConfigured": settings.llm_configured,
-        "llmModel": settings.llm_model or "",
-        "zizaiJobsEnabled": zizai_jobs_enabled,
-        "zizaiConfigured": zizai_configured,
-        "zizaiMissing": zizai_missing,
-        "zizaiProvider": getattr(settings, "zizai_provider_slug", "zizaiwork") or "zizaiwork",
-        "zizaiApiBaseUrl": getattr(settings, "zizai_api_base_url", "") or "",
-    }
-
-
-@router.get("/tools/agent")
-def list_agent_tools() -> dict[str, Any]:
-    from ...agent.tool_management import list_managed_agent_tools
-
-    return {"tools": list_managed_agent_tools()}
-
-
-@router.patch("/tools/agent/{tool_name}")
-def update_agent_tool(tool_name: str, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
-    from ...agent.tool_management import set_agent_tool_enabled
-
-    if "enabled" not in payload:
-        raise HTTPException(status_code=400, detail="enabled is required")
-    try:
-        tool = set_agent_tool_enabled(tool_name, bool(payload["enabled"]))
-    except KeyError:
-        raise HTTPException(status_code=404, detail=f"Unknown agent tool: {tool_name}") from None
-    return {"tool": tool}
+router.get("/runtime")(handlers.runtime_status)
+router.get("/tools/agent")(handlers.list_agent_tools)
+router.patch("/tools/agent/{tool_name}")(handlers.update_agent_tool)
+router.get("/memory/config")(handlers.get_memory_config)
+router.patch("/memory/config")(handlers.update_memory_config)
+router.get("/rag/collections")(handlers.list_rag_collections)
+router.patch("/rag/collections/{collection_name}")(handlers.update_rag_collection)
+router.delete("/rag/collections/{collection_name}")(handlers.delete_rag_collection_route)
+router.get("/rag/imports")(handlers.list_rag_imports)
+router.get("/rag/imports/{task_id}")(handlers.get_rag_import)
+router.post("/rag/imports", status_code=202)(handlers.create_rag_import)
+router.get("/memory/pending")(handlers.list_pending_memory_updates)
+router.post("/memory/pending/{update_id}/accept")(handlers.accept_pending_memory_update)
+router.post("/memory/pending/{update_id}/reject")(handlers.reject_pending_memory_update)
+router.get("/memory/pending/{update_id}")(handlers.get_pending_memory_update)
+router.get("/memory/profile")(handlers.get_memory_profile)
+router.patch("/memory/profile")(handlers.update_memory_profile)
+router.get("/memory/events")(handlers.list_memory_events)

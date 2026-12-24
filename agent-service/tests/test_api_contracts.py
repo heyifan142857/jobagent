@@ -85,3 +85,55 @@ def test_get_chat_session_returns_agent_preferences(client: TestClient):
 
     detail = client.get(f"/api/chat/sessions/{session_id}").json()
     assert detail["agentPreferences"]["crossSessionRetrievalEnabled"] is False
+
+
+def test_unique_route_registrations():
+    registered = [(method, route.path) for route in api_router.routes for method in route.methods]
+    assert len(registered) == len(set(registered))
+    assert ("DELETE", "/api/chat/sessions") in registered
+    assert ("GET", "/api/resumes/upload-status/{upload_task_id}") in registered
+
+
+def test_delete_all_conversations(client, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from app import backend_store
+
+    monkeypatch.setattr(backend_store, "get_settings", lambda: SimpleNamespace(log_dir=tmp_path / "logs"))
+    store = backend_store.BackendStore()
+    monkeypatch.setattr(backend_store, "_store", store)
+    ids = [store.create_conversation({}) for _ in range(35)]
+    store.archive_conversation(ids[0])
+    with store._connect() as db:
+        db.execute("update conversation_session set pinned_at = current_timestamp where id = ?", (ids[1],))
+        db.execute("insert into user_portrait(session_id) values (?)", (ids[0],))
+        db.execute("insert into resume_asset(session_id) values (?)", (ids[0],))
+        for status in ("in_progress", "completed"):
+            db.execute("insert into interview_session(conversation_session_id,status) values (?,?)", (ids[1], status))
+    assert client.delete("/api/chat/sessions").json() == {"deletedCount": 35}
+    assert store.list_conversations(include_archived=True) == []
+    assert client.delete("/api/chat/sessions").json() == {"deletedCount": 0}
+    with store._connect() as db:
+        assert db.execute("select count(*) from user_portrait").fetchone()[0] == 0
+        assert db.execute("select session_id from resume_asset").fetchone()[0] is None
+        assert [tuple(r) for r in db.execute("select conversation_session_id,status from interview_session order by id")] == [
+            (None, "abandoned"), (None, "completed"),
+        ]
+
+
+def test_delete_all_rolls_back_related_updates(tmp_path, monkeypatch):
+    import sqlite3
+    from types import SimpleNamespace
+    from app import backend_store
+
+    monkeypatch.setattr(backend_store, "get_settings", lambda: SimpleNamespace(log_dir=tmp_path / "logs"))
+    store = backend_store.BackendStore()
+    session_id = store.create_conversation({})
+    with store._connect() as db:
+        db.execute("insert into resume_asset(session_id) values (?)", (session_id,))
+        db.execute("""create trigger fail_delete before delete on conversation_session
+                      begin select raise(abort, 'failed delete'); end""")
+    with pytest.raises(sqlite3.IntegrityError, match="failed delete"):
+        store.delete_all_conversations()
+    assert store.get_conversation(session_id)
+    with store._connect() as db:
+        assert db.execute("select session_id from resume_asset").fetchone()[0] == session_id

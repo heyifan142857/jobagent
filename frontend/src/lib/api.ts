@@ -663,6 +663,10 @@ export async function archiveChatSession(sessionId: number): Promise<void> {
   }));
 }
 
+export async function deleteAllChatSessions(): Promise<{ deletedCount: number }> {
+  return handleResponse(await fetch(`${API_BASE}/api/chat/sessions`, { method: 'DELETE' }));
+}
+
 export async function deleteChatSession(sessionId: number): Promise<void> {
   await handleResponse(await fetch(`${API_BASE}/api/chat/sessions/${sessionId}`, {
     method: 'DELETE',

@@ -183,7 +183,7 @@ def iter_chat_events(request: ChatRequest) -> Iterator[tuple[str, TraceStep | Ch
             logger.info("workflow.chat.interview_reply session=%s interviewBackend=%s", context.session_id, early.interview_session_backend_id)
             return
 
-        for event, payload in orchestrator.run_with_plan(context=context, message=request.message):
+        for event, payload in orchestrator.run(context=context, message=request.message):
             if event == "result" and isinstance(payload, ChatResponse):
                 # save_after_chat may create the first session id.
                 _save_context(context)

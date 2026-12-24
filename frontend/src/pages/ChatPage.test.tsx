@@ -86,6 +86,37 @@ describe('ChatPage', () => {
     }));
   });
 
+  it('clears all sessions only after confirmation and keeps chat visible on failure', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+    const deletes: string[] = [];
+    fetchMock.mockImplementation((input, init) => {
+      const url = String(input);
+      if (init?.method === 'DELETE') {
+        deletes.push(new URL(url, window.location.href).pathname);
+        return deletes.length === 1 ? jsonResponse({}, 500) : jsonResponse({ deletedCount: 34 });
+      }
+      if (url.includes('/api/chat/stream')) {
+        return ndjsonResponse([{ event: 'result', result: {
+          message: '要清空的聊天记录', actions: [], trace: [], warnings: [],
+        } }]);
+      }
+      return jsonResponse([]);
+    });
+    renderWithRouter(<ChatPage />);
+    await userEvent.type(await screen.findByPlaceholderText(/告诉我你想做什么/), '你好{Enter}');
+    await screen.findByText('要清空的聊天记录');
+    const button = screen.getByRole('button', { name: '删除所有会话' });
+    await userEvent.click(button);
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('归档'));
+    expect(deletes).toHaveLength(0);
+    await userEvent.click(button);
+    await screen.findByText('删除所有会话失败，请重试。');
+    expect(screen.getByText('要清空的聊天记录')).toBeInTheDocument();
+    await userEvent.click(button);
+    await waitFor(() => expect(screen.queryByText('要清空的聊天记录')).not.toBeInTheDocument());
+    expect(deletes).toEqual(['/api/chat/sessions', '/api/chat/sessions']);
+  });
+
   it('renders assistant Markdown instead of plain text', async () => {
     fetchMock.mockImplementation((input) => {
       const url = String(input);

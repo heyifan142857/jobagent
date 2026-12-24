@@ -5,7 +5,7 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Archive, ArrowRight, Bot, BriefcaseBusiness, Check, ChevronDown, ChevronUp, Download, ExternalLink, FileText, Loader2, MessageSquare, Pencil, Pin, RefreshCw, Send, Sparkles, Target, ThumbsDown, Trash2, Upload, User, X } from 'lucide-react';
 
-import { archiveChatSession, deleteChatSession, exportResume, fetchChatSession, fetchChatSessions, generateResumeStream, parseResumeUpload, rewriteReviewItem, sendChatStream, updateChatSession, fetchMemoryConfig, fetchPendingMemoryUpdates, updateMemoryConfig } from '../lib/api';
+import { archiveChatSession, deleteAllChatSessions, deleteChatSession, exportResume, fetchChatSession, fetchChatSessions, generateResumeStream, parseResumeUpload, rewriteReviewItem, sendChatStream, updateChatSession, fetchMemoryConfig, fetchPendingMemoryUpdates, updateMemoryConfig } from '../lib/api';
 import { normalizeTargetRole } from '../lib/targetRole';
 import { fetchJobs } from '../lib/api';
 import { useChatContext, type MessageMeta } from '../lib/chatContext';
@@ -721,7 +721,7 @@ export function ChatPage() {
 
   async function handleSend(message?: string, options?: { bypassInterviewChoice?: boolean; confirmedAction?: ConfirmedChatAction }) {
     const text = message ?? input.trim();
-    if (!text || loading) {
+    if (!text || loading || loadingSession) {
       return;
     }
     setInput('');
@@ -853,6 +853,26 @@ export function ChatPage() {
     } finally {
       setLoadingSession(false);
       inputRef.current?.focus();
+    }
+  }
+
+  const cannotDeleteAll = loading || loadingSession || sessionsLoading || uploadingResume || savingSessionId !== null || !profileReady;
+
+  async function handleDeleteAllSessions() {
+    if (cannotDeleteAll) return;
+    if (!window.confirm('永久删除此工作区的所有会话（含置顶和归档）？进行中的关联面试将结束，简历、面试记录和长期记忆将保留。此操作无法撤销。')) return;
+    setLoadingSession(true);
+    try {
+      await deleteAllChatSessions();
+      setSessions([]);
+      setSessionsError('');
+      setEditingSessionId(null);
+      setInterviewEntryChoice(null);
+      await handleNewSession();
+    } catch {
+      setSessionsError('删除所有会话失败，请重试。');
+    } finally {
+      setLoadingSession(false);
     }
   }
 
@@ -1490,6 +1510,7 @@ export function ChatPage() {
             ) : (
               <p className="text-xs text-slate-500">新会话将在发送消息或上传文件后保存。</p>
             )}
+            {sessionsError && visibleSessions.length > 0 && <p role="alert" className="text-xs text-red-600">{sessionsError}</p>}
             <div className="max-h-48 space-y-2 overflow-y-auto">
               {sessionsLoading && visibleSessions.length === 0 ? (
                 <p className="text-xs text-slate-400">正在加载历史会话…</p>
@@ -1609,14 +1630,16 @@ export function ChatPage() {
                 );
               })}
             </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="mt-2 w-full text-xs text-slate-500"
-              onClick={() => setShowSessionDrawer(true)}
-            >
-              查看全部 →
-            </Button>
+            <div className="mt-2 flex items-center justify-between">
+              <Button variant="ghost" size="sm" className="text-xs text-slate-500" onClick={() => setShowSessionDrawer(true)}>
+                查看全部 →
+              </Button>
+              <Button variant="ghost" size="sm" className="text-xs text-red-600 hover:bg-red-50 hover:text-red-700"
+                disabled={cannotDeleteAll}
+                onClick={handleDeleteAllSessions}>
+                删除所有会话
+              </Button>
+            </div>
           </CardContent>
         </Card>
 

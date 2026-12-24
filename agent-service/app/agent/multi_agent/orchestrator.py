@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
@@ -15,13 +15,12 @@ from ...models import ChatResponse, MatchResponse, TraceStep
 from ..context import AgentContext
 from ..core import AgentCore
 from ..execution_logger import AgentExecutionLogger
-from ..intent_gate import IntentGateResult, classify_intent, classify_intent_by_rules
+from ..intent_gate import IntentGateResult
 from ..intent_planner import IntentPlan, plan_intent
 from ..match_recall import (
     format_match_recall_reply,
     has_stored_match_report,
     maybe_apply_active_job_from_recall,
-    user_message_requests_match_recall,
 )
 from ..registry import ToolRegistry, get_global_registry
 from ..session_target_role import extract_target_role_from_message
@@ -39,14 +38,8 @@ from ..research_agent import apply_research_to_context, extract_research_result_
 from ..source_links import ensure_source_links
 from ..tracing import completed_step, running_step
 from ..workflow_executor import WorkflowExecutor
-from .handoff import handoff_trace_summary, record_active_specialist
-from .router import SPECIALIST_LABELS, RouteDecision, SpecialistId, route_intent
-
-_PIPELINE_STAGES: list[tuple[SpecialistId, list[str]]] = [
-    ("match", ["match_jobs"]),
-    ("resume", ["generate_resume"]),
-    ("chat", ["start_interview"]),
-]
+from .handoff import record_active_specialist
+from .router import SPECIALIST_LABELS, SpecialistId
 
 logger = logging.getLogger(__name__)
 
@@ -92,6 +85,18 @@ class ExecutionStage:
     research_tools: list[str] = field(default_factory=list)
     tool_constraint_source: str = ""
     inputs: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class StageResult:
+    status: Literal["success", "failed", "waiting_confirmation", "skipped"]
+    response: ChatResponse | None
+    calls: list[dict[str, Any]]
+    sources: list[dict] = field(default_factory=list)
+
+    @property
+    def stops_plan(self) -> bool:
+        return self.status in {"failed", "waiting_confirmation"}
 
 
 _TASK_TO_STAGE: dict[str, ExecutionStage] = {
@@ -148,18 +153,6 @@ _TASK_TO_STAGE: dict[str, ExecutionStage] = {
         task_kind="direct_reply",
     ),
 }
-
-_STAGE_SORT_ORDER: dict[str, int] = {
-    "match_recall": 0,
-    "memory_context": 1,
-    "research": 2,
-    "job_match": 3,
-    "resume_optimize": 4,
-    "interview_start": 5,
-    "profile_update": 6,
-    "direct_reply": 7,
-}
-
 
 _TASK_KIND_TO_ALLOWED_ACTIONS: dict[str, set[str]] = {
     "job_match": {"match_jobs"},
@@ -623,18 +616,20 @@ def _active_job_from_context(context: AgentContext) -> dict[str, Any]:
     return jobs[0] if jobs else {}
 
 
-def _compact_stage_result(stage: ExecutionStage, context: AgentContext, payload: ChatResponse | None = None) -> dict[str, Any]:
+def _compact_stage_result(stage: ExecutionStage, outcome: StageResult) -> dict[str, Any]:
+    payload = outcome.response
+    tools = {c["tool"]: c.get("result") for c in outcome.calls if c.get("success")}
     result: dict[str, Any] = {
         "taskKind": stage.task_kind,
         "owner": stage.owner,
         "goal": stage.goal,
+        "status": outcome.status,
     }
     if stage.workflow_tool:
         result["tool"] = stage.workflow_tool
-        tool_result = (context.tool_results or {}).get(stage.workflow_tool)
-        top = _extract_top_match_from_data(payload.match if payload and payload.match else tool_result)
-        if not top:
-            top = _active_job_from_context(context)
+        if outcome.status != "success":
+            return result
+        top = _extract_top_match_from_data(payload.match if payload and payload.match else tools.get(stage.workflow_tool))
         if top:
             result["topMatchedJob"] = top
             if top.get("company"):
@@ -642,16 +637,10 @@ def _compact_stage_result(stage: ExecutionStage, context: AgentContext, payload:
             if top.get("title"):
                 result["title"] = top["title"]
     elif stage.owner == "research":
-        current_sources = context.working_memory.get("currentResearchSources")
-        result["toolResults"] = {
-            name: _as_plain_data(value)
-            for name, value in (context.tool_results or {}).items()
-            if name in set(stage.research_tools or [])
-        }
-        if current_sources:
-            result["sourceCount"] = len(current_sources) if isinstance(current_sources, list) else 0
+        result["toolResults"] = _as_plain_data(tools)
+        result["sourceCount"] = len(outcome.sources)
     elif stage.task_kind == "profile_update":
-        update_result = (context.tool_results or {}).get("propose_profile_update")
+        update_result = tools.get("propose_profile_update")
         if update_result:
             result["profileUpdate"] = _as_plain_data(update_result)
     return result
@@ -737,8 +726,8 @@ def _profile_update_argument_context(context: AgentContext) -> str:
         return str(payload)[:6000]
 
 
-def _record_stage_result(stage: ExecutionStage, context: AgentContext, payload: ChatResponse | None = None) -> None:
-    result = _compact_stage_result(stage, context, payload)
+def _record_stage_result(stage: ExecutionStage, context: AgentContext, outcome: StageResult) -> None:
+    result = _compact_stage_result(stage, outcome)
     context.working_memory["lastStageResult"] = result
     stage_results = context.working_memory.setdefault("stageResults", [])
     if isinstance(stage_results, list):
@@ -837,110 +826,11 @@ class MultiAgentOrchestrator:
         set_session_target_role(context, role)
         return role
 
-    def run(self, context: AgentContext, message: str) -> Iterator[tuple[str, TraceStep | ChatResponse | str]]:
-        context.add_user_message(message)
-        warnings = list(self.engine.warnings())
+    def run_with_plan(self, context: AgentContext, message: str):
+        """Compatibility entry point for callers using the original plan API."""
+        yield from self.run(context, message)
 
-        settings = get_settings()
-        context.logger = AgentExecutionLogger(
-            task_id=request_id_var.get(),
-            log_dir=settings.log_dir if settings.agent_execution_log_enabled else None,
-            enabled=settings.agent_execution_log_enabled,
-        )
-        context.logger.log_task_start(
-            message,
-            context.context_summary(),
-            working_memory_summary=context.working_memory_summary(),
-            working_memory=context.working_memory,
-        )
-
-        yield "trace", TraceStep(
-            step="agent.working_memory",
-            status="completed",
-            summary=context.working_memory_summary(),
-            metadata={
-                "workingMemory": context.working_memory or {},
-                "sessionSummaryPreview": (context.session_summary or "")[:400],
-            },
-        )
-
-        if context.retrieved_history_chunks:
-            chunk_titles = [str(item.get("title") or item.get("sourceId")) for item in context.retrieved_history_chunks]
-            yield "trace", TraceStep(
-                step="agent.history_retrieval",
-                status="completed",
-                summary="检索到相关历史会话：" + "、".join(chunk_titles[:5]),
-                metadata={"chunks": context.retrieved_history_chunks},
-            )
-
-        recall_request = user_message_requests_match_recall(message)
-        if recall_request:
-            yield "trace", running_step("agent.bootstrap", "正在回顾已有匹配结果…")
-            intent_gate = classify_intent_by_rules(message)
-        else:
-            yield "trace", running_step("agent.bootstrap", "正在理解你的需求…")
-            yield "trace", running_step("agent.plan", "正在制定执行计划…")
-            intent_gate = self._classify_intent(context, message)
-
-        intent_step = TraceStep(
-            step="agent.intent_gate",
-            status="completed",
-            summary=self._intent_summary(intent_gate),
-            toolCalls=list(intent_gate.plan),
-            warnings=[],
-            metadata={
-                "intent": intent_gate.intent,
-                "confidence": round(intent_gate.confidence, 4),
-                "source": intent_gate.source,
-            },
-        )
-        yield "trace", intent_step
-        bootstrap_done = "已回顾匹配结果。" if recall_request else "已理解你的需求。"
-        yield "trace", completed_step("agent.bootstrap", bootstrap_done)
-
-        if intent_gate.intent == "match_recall" or (recall_request and has_stored_match_report(context)):
-            yield from self._handle_match_recall(context, message, intent_step, warnings)
-            return
-
-        route = route_intent(intent_gate)
-        router_step = completed_step(
-            "agent.router",
-            f"路由决策：{route.reasoning} → {route.label}",
-            metadata={"specialist": route.specialist_id, "intent": intent_gate.intent},
-        )
-        yield "trace", router_step
-
-        specialist_step = running_step(
-            f"agent.specialist.{route.specialist_id}",
-            f"已交由{route.label}处理…",
-            metadata={"specialist": route.specialist_id},
-        )
-        yield "trace", specialist_step
-
-        if route.specialist_id == "orchestrator" and intent_gate.intent == "full_workflow":
-            yield from self._run_chained_pipeline(
-                context,
-                message,
-                intent_gate=intent_gate,
-                intent_step=intent_step,
-                router_step=router_step,
-                warnings=warnings,
-            )
-            return
-
-        specialist = self._make_specialist(route.specialist_id)
-        yield from specialist.run_tail(
-            context,
-            message,
-            intent_gate=intent_gate,
-            intent_step=intent_step,
-            forced_plan=route.forced_plan,
-            preamble_traces=[router_step, specialist_step],
-            warnings=warnings,
-            specialist_id=route.specialist_id,
-        )
-
-    def run_with_plan(
+    def run(
         self, context: AgentContext, message: str
     ) -> Iterator[tuple[str, TraceStep | ChatResponse | str]]:
         """Commit only the public answer, before the caller persists the turn."""
@@ -1037,43 +927,30 @@ class MultiAgentOrchestrator:
         current_research_sources: list[dict] = []
 
         workflow_reply = None
-        for stage in stages:
-            _is_visible = stage.owner == "answer"
-            stage_result_payload: ChatResponse | None = None
-            for event, payload in self._run_stage(stage, context, message, warnings):
-                if event == "trace" and isinstance(payload, TraceStep):
-                    all_traces.append(payload)
-                    yield event, payload
-                elif event == "result" and isinstance(payload, ChatResponse):
-                    stage_result_payload = payload
-                    accumulated_actions = _merge_actions(accumulated_actions, payload.actions)
-                    if payload.match:
-                        accumulated_match = payload.match
-                    if payload.resume:
-                        accumulated_resume = payload.resume
-                    if payload.interview:
-                        accumulated_interview = payload.interview
-                elif event == "research_sources" and isinstance(payload, list):
-                    current_research_sources = _merge_sources(current_research_sources, payload) or []
-                elif event == "delta" and _is_visible:
-                    yield event, payload
-            if stage.owner != "answer":
-                _record_stage_result(stage, context, stage_result_payload)
-            if stage_result_payload is not None:
-                if stage.owner in {"workflow", "orchestrator"}:
-                    workflow_reply = stage_result_payload
-                if any(a.action_type.startswith("confirm_tool:") for a in stage_result_payload.actions):
-                    # Suspend dependent work until the user confirms this exact request.
-                    workflow_reply = stage_result_payload
-                    break
-
-        # A standalone workflow already has an answer. Do not replace it with
-        # a second, generic chat response or bury a pending confirmation.
         substantive = [s for s in stages if s.task_kind not in {"memory_context", "direct_reply"}]
-        if workflow_reply is not None and (
-            len(substantive) == 1
-            or any(a.action_type.startswith("confirm_tool:") for a in workflow_reply.actions)
-        ):
+        for stage in stages:
+            if stage.owner == "answer":
+                continue
+            outcome = yield from self._collect_stage(stage, context, message, warnings, all_traces)
+            _record_stage_result(stage, context, outcome)
+            current_research_sources = _merge_sources(current_research_sources, outcome.sources) or []
+            response = outcome.response
+            if response:
+                accumulated_actions = _merge_actions(accumulated_actions, response.actions)
+                accumulated_match = response.match or accumulated_match
+                accumulated_resume = response.resume or accumulated_resume
+                accumulated_interview = response.interview or accumulated_interview
+                if len(substantive) == 1 and stage.owner in {"workflow", "orchestrator"}:
+                    workflow_reply = response
+            if outcome.stops_plan:
+                workflow_reply = response or ChatResponse(
+                    sessionId=context.session_id, message=f"未能完成「{stage.goal}」，已停止后续步骤。"
+                )
+                if outcome.status == "failed":
+                    workflow_reply.warnings.append(f"「{stage.goal}」执行失败。")
+                break
+
+        if workflow_reply is not None:
             sources = _merge_sources(workflow_reply.sources, current_research_sources)
             workflow_reply.message = ensure_source_links(workflow_reply.message, sources)
             workflow_reply.sources = sources
@@ -1082,8 +959,8 @@ class MultiAgentOrchestrator:
             workflow_reply.resume = accumulated_resume
             workflow_reply.interview = accumulated_interview
             workflow_reply.trace = all_traces
-            workflow_reply.active_specialist = "orchestrator"
-            record_active_specialist(context, "orchestrator")
+            workflow_reply.active_specialist = workflow_reply.active_specialist or "orchestrator"
+            record_active_specialist(context, workflow_reply.active_specialist)
             yield "delta", workflow_reply.message
             yield "result", workflow_reply
             return
@@ -1121,59 +998,72 @@ class MultiAgentOrchestrator:
             else:
                 yield event, payload
 
-    def _run_stage(
-        self,
-        stage: ExecutionStage,
-        context: AgentContext,
-        message: str,
-        warnings: list[str],
-    ) -> Iterator[tuple[str, TraceStep | ChatResponse | str]]:
-        step_name = f"agent.stage.{stage.owner}"
-        stage_step = running_step(
-            step_name,
-            f"[{stage.owner}] {stage.goal}",
-            metadata={
-                "owner": stage.owner,
-                "taskKind": stage.task_kind,
-                "workflowTool": stage.workflow_tool,
-            },
+    def _collect_stage(
+        self, stage: ExecutionStage, context: AgentContext, message: str,
+        warnings: list[str], traces: list[TraceStep],
+    ) -> Generator[tuple[str, TraceStep], None, StageResult]:
+        """Stream progress while keeping each stage's result local to this turn."""
+        start = len(context.tool_calls)
+        response = None
+        sources = []
+        for event, value in self._run_stage(stage, context, message, warnings):
+            if event == "trace":
+                traces.append(value)
+                yield event, value
+            elif event == "result":
+                response = value
+            elif event == "research_sources":
+                sources = _merge_sources(sources, value) or []
+
+        calls = context.tool_calls[start:]
+        status = "success"
+        if response and any(
+            a.action_type.startswith("confirm_tool:")
+            or (stage.task_kind == "interview_start" and a.action_type == "start_interview")
+            for a in response.actions
+        ):
+            status = "waiting_confirmation"
+        elif stage.owner == "workflow":
+            # A clarification or an unrelated successful tool is not the requested artifact.
+            artifact = {
+                "job_match": "match", "resume_optimize": "resume", "interview_start": "interview",
+            }.get(stage.task_kind)
+            if response is None or (artifact and getattr(response, artifact) is None):
+                status = "failed"
+        elif calls and not any(c.get("success") for c in calls):
+            status = "failed"
+        elif not calls and not response and not sources and stage.task_kind != "memory_context":
+            status = "skipped"
+
+        outcome = StageResult(status, response, calls, sources)
+        label = {"success": "已完成", "skipped": "已跳过", "failed": "执行失败",
+                 "waiting_confirmation": "等待确认"}[status]
+        terminal = TraceStep(
+            step=f"agent.stage.{stage.owner}", status="completed" if status == "success" else "warning",
+            summary=f"{stage.goal}：{label}", metadata={"taskKind": stage.task_kind, "stageStatus": status},
         )
-        yield "trace", stage_step
+        traces.append(terminal)
+        yield "trace", terminal
+        return outcome
 
-        if stage.owner == "answer":
-            yield "trace", completed_step(step_name, f"[{stage.owner}] {stage.goal} complete")
-            return
-
-        if stage.owner == "orchestrator":
-            if stage.task_kind == "match_recall" and has_stored_match_report(context):
-                recall_intent = IntentGateResult(
-                    "match_recall", 0.93, False,
-                    reasoning="Match recall.",
-                    reply_hint="match_recall",
-                )
-                dummy_intent = TraceStep(step="agent.stage.orchestrator", status="completed", summary=stage.goal)
-                yield from self._handle_match_recall(context, message, dummy_intent, warnings)
-            yield "trace", completed_step(step_name, f"[{stage.owner}] {stage.goal} complete")
-            return
-
-        if stage.owner == "workflow" and stage.workflow_tool:
+    def _run_stage(self, stage: ExecutionStage, context: AgentContext, message: str, warnings: list[str]):
+        yield "trace", running_step(
+            f"agent.stage.{stage.owner}", stage.goal,
+            metadata={"owner": stage.owner, "taskKind": stage.task_kind, "workflowTool": stage.workflow_tool},
+        )
+        if stage.owner == "orchestrator" and stage.task_kind == "match_recall":
+            intent = completed_step("agent.stage.orchestrator", stage.goal)
+            yield from self._handle_match_recall(context, message, intent, warnings)
+        elif stage.owner == "workflow" and stage.workflow_tool:
+            specialist = specialist_id_for_tool(stage.workflow_tool)
+            metadata = {"specialist": specialist, "taskKind": stage.task_kind}
+            yield "trace", completed_step("agent.router", stage.goal, metadata=metadata)
+            yield "trace", running_step(f"agent.specialist.{specialist}", stage.goal, metadata=metadata)
             yield from self._run_workflow_stage(stage, context, message, warnings)
-            yield "trace", completed_step(step_name, f"[{stage.owner}] {stage.goal} complete")
-            return
-
-        # ── Memory stage ─────────────────────────────────────────────
-        if stage.owner == "memory":
+        elif stage.owner == "memory":
             yield from self._run_memory_stage(stage, context, message, warnings)
-            yield "trace", completed_step(step_name, f"[{stage.owner}] {stage.goal} complete")
-            return
-
-        # ── Research stage ───────────────────────────────────────────
-        if stage.owner == "research":
+        elif stage.owner == "research":
             yield from self._run_research_stage(stage, context, message, warnings)
-            yield "trace", completed_step(step_name, f"[{stage.owner}] {stage.goal} complete")
-            return
-
-        yield "trace", completed_step(step_name, f"[{stage.owner}] {stage.goal} complete")
 
     def _run_memory_stage(
         self,
@@ -1770,93 +1660,6 @@ class MultiAgentOrchestrator:
         except Exception:
             return context.context_summary()
 
-    def _run_chained_pipeline(
-        self,
-        context: AgentContext,
-        message: str,
-        *,
-        intent_gate: IntentGateResult,
-        intent_step: TraceStep,
-        router_step: TraceStep,
-        warnings: list[str],
-    ) -> Iterator[tuple[str, TraceStep | ChatResponse | str]]:
-        """Full workflow: match → resume → interview via explicit specialist handoffs."""
-        from ...models import InterviewResponse, MatchResponse, ResumeResponse
-
-        final_response: ChatResponse | None = None
-        accumulated_match: MatchResponse | None = None
-        accumulated_resume: ResumeResponse | None = None
-        accumulated_interview: InterviewResponse | None = None
-        all_traces: list[TraceStep] = [intent_step, router_step]
-
-        for index, (spec_id, forced_plan) in enumerate(_PIPELINE_STAGES):
-            if index > 0:
-                prev_id = _PIPELINE_STAGES[index - 1][0]
-                handoff_step = completed_step(
-                    "agent.handoff",
-                    handoff_trace_summary(prev_id, spec_id),
-                    metadata={"from": prev_id, "to": spec_id},
-                )
-                all_traces.append(handoff_step)
-                yield "trace", handoff_step
-
-            stage_labels = {
-                "match": "全流程第 1 步：岗位匹配专员处理中…",
-                "resume": "全流程第 2 步：简历优化专员处理中…",
-                "chat": "全流程第 3 步：对话助理准备模拟面试…",
-            }
-            specialist_step = running_step(
-                f"agent.specialist.{spec_id}",
-                stage_labels.get(spec_id, f"全流程第 {index + 1} 步处理中…"),
-                metadata={"specialist": spec_id, "pipelineStage": index + 1},
-            )
-            all_traces.append(specialist_step)
-            yield "trace", specialist_step
-
-            specialist = self._make_specialist(spec_id)
-            stage_preamble = [handoff_step] if index > 0 else [router_step, specialist_step]
-            for event, payload in specialist.run_tail(
-                context,
-                message,
-                intent_gate=intent_gate,
-                intent_step=intent_step,
-                forced_plan=forced_plan,
-                preamble_traces=stage_preamble,
-                warnings=warnings if index == 0 else [],
-                specialist_id=spec_id,
-            ):
-                if event == "trace" and isinstance(payload, TraceStep):
-                    all_traces.append(payload)
-                    yield event, payload
-                elif event == "delta":
-                    yield event, payload
-                elif event == "result" and isinstance(payload, ChatResponse):
-                    final_response = payload
-                    if payload.match:
-                        accumulated_match = payload.match
-                    if payload.resume:
-                        accumulated_resume = payload.resume
-                    if payload.interview:
-                        accumulated_interview = payload.interview
-
-        if final_response is None:
-            return
-
-        record_active_specialist(context, "orchestrator")
-        merged = ChatResponse(
-            sessionId=context.session_id,
-            message=final_response.message,
-            actions=final_response.actions,
-            match=accumulated_match or final_response.match,
-            resume=accumulated_resume or final_response.resume,
-            interview=accumulated_interview or final_response.interview,
-            activeSpecialist="orchestrator",
-            trace=all_traces + list(final_response.trace),
-            warnings=final_response.warnings,
-            sources=final_response.sources,
-        )
-        yield "result", merged
-
     def run_confirmed_tool(
         self,
         context: AgentContext,
@@ -1891,41 +1694,6 @@ class MultiAgentOrchestrator:
             preamble_traces=[router_step, specialist_step],
         ):
             yield event, payload
-
-    def _classify_intent(self, context: AgentContext, message: str) -> IntentGateResult:
-        from ..context_composer import ContextComposer
-
-        context_text = ContextComposer().compose_for_plan(context, message)
-        return classify_intent(
-            message=message,
-            context_summary=context_text,
-            engine=self.engine,
-            max_plan_steps=get_settings().agent_max_plan_steps,
-        )
-
-    @staticmethod
-    def _intent_summary(gate: IntentGateResult) -> str:
-        labels = {
-            "chat": "普通对话",
-            "resume_status_query": "简历状态确认",
-            "resume_optimize": "简历优化/诊断",
-            "job_match": "岗位匹配",
-            "interview_start": "模拟面试",
-            "job_search": "岗位检索",
-            "career_planning": "职业规划",
-            "full_workflow": "完整求职流程",
-            "web_search": "联网搜索",
-            "web_fetch": "网页抓取",
-            "current_date": "日期查询",
-            "ambiguous": "需求不明确",
-            "match_recall": "回顾匹配结果",
-        }
-        label = labels.get(gate.intent, gate.intent)
-        source = "模型" if gate.source == "llm" else "规则"
-        confidence = int(round(gate.confidence * 100))
-        if gate.should_call_tool and gate.plan:
-            return f"{source}判断意图为「{label}」（置信度 {confidence}%），允许执行：{' → '.join(gate.plan)}。"
-        return f"{source}判断意图为「{label}」（置信度 {confidence}%），本轮不调用工具。"
 
     def _handle_match_recall(
         self,

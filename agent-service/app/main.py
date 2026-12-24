@@ -29,7 +29,7 @@ from .models import (
     WorkflowResponse,
 )
 from .streaming import delta_event, error_event, result_event, trace_event
-from .backend_api import router as backend_router
+from .api.router import router as backend_router
 from .workflows.chat import iter_chat_events, run_chat
 from .workflows.interview import (
     _count_substantive_candidate_answers,

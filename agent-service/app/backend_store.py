@@ -1125,28 +1125,38 @@ class BackendStore:
             return cursor.rowcount > 0
 
     def delete_conversation(self, session_id: int) -> bool:
+        if session_id is None:
+            raise ValueError("A session ID is required for single deletion")
+        return self._delete_conversations(session_id) > 0
+
+    def delete_all_conversations(self) -> int:
+        """Clear the single-user workspace, including archived conversations."""
+        return self._delete_conversations(None)
+
+    def _delete_conversations(self, session_id: int | None) -> int:
+        if session_id is None:
+            predicate = "in (select id from conversation_session)"
+            params = ()
+        else:
+            predicate = "= ?"
+            params = (session_id,)
         with self._write_lock, self._connect() as connection:
-            cursor = connection.execute("delete from conversation_session where id = ?", (session_id,))
-            connection.execute("delete from user_portrait where session_id = ?", (session_id,))
+            connection.execute(f"delete from user_portrait where session_id {predicate}", params)
             connection.execute(
-                """
-                update resume_asset
-                set session_id = null, updated_at = current_timestamp
-                where session_id = ?
-                """,
-                (session_id,),
+                f"update resume_asset set session_id = null, updated_at = current_timestamp where session_id {predicate}",
+                params,
             )
             connection.execute(
-                """
+                f"""
                 update interview_session
                 set conversation_session_id = null,
                     status = case when status = 'in_progress' then 'abandoned' else status end,
                     updated_at = current_timestamp
-                where conversation_session_id = ?
+                where conversation_session_id {predicate}
                 """,
-                (session_id,),
+                params,
             )
-            return cursor.rowcount > 0
+            return connection.execute(f"delete from conversation_session where id {predicate}", params).rowcount
 
     def list_conversations(self, limit: int = 20, *, include_archived: bool = False) -> list[dict[str, Any]]:
         where = "" if include_archived else "where archived_at is null"

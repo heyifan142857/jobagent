@@ -307,7 +307,7 @@ def test_session_saved_before_result(monkeypatch: pytest.MonkeyPatch):
         yield "result", ChatResponse(sessionId=1, message="ok", actions=[], trace=[])
 
     monkeypatch.setattr(chat_module, "_save_context", _fake_save)
-    monkeypatch.setattr(MultiAgentOrchestrator, "run_with_plan", _fake_run)
+    monkeypatch.setattr(MultiAgentOrchestrator, "run", _fake_run)
 
     req = ChatRequest(message="你好")
     for event, payload in chat_module.iter_chat_events(req):

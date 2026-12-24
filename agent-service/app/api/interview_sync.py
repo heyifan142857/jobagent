@@ -61,7 +61,7 @@ def persist_interview(
     if launch_id:
         existing_id = get_backend_store().find_interview_by_launch_id(launch_id)
         if existing_id is not None:
-            from .routes.interviews import get_interview
+            from ..backend_api import get_interview
 
             return get_interview(existing_id)
     interview_metadata = {
