@@ -1,0 +1,257 @@
+[
+  {
+    "company": "云帆科技",
+    "role": "Java 后端",
+    "topic": "Spring 事务",
+    "question": "请结合你做过的一个业务场景，说说 Spring 事务你是怎么用的；如果遇到嵌套调用，你会如何考虑传播行为？",
+    "difficulty": "medium",
+    "answerHint": "可先交代默认 REQUIRED，再举例 REQUIRES_NEW（异步审计、独立提交）。",
+    "followUps": [
+      "同一事务里若外层捕获了内层异常但没有抛出，会出现什么问题？你在项目里怎么避免的？",
+      "如果一笔调用既要写业务库又要写消息表，你会拆事务吗？为什么？",
+      "请口述一条你在日志里确认事务是否生效的手段（如切面、日志级别）。"
+    ],
+    "probeIfBrief": "若候选人只背定义或没说项目案例，追问「举一个你参与过的接口或模块名称」并让对方具体到异常回滚路径。",
+    "source": "mock-interview-bank",
+    "tags": ["Java", "Spring", "事务"],
+    "fetchedAt": "2026-05-07T00:00:00Z"
+  },
+  {
+    "company": "星河智联",
+    "role": "前端开发",
+    "topic": "网络与跨域",
+    "question": "你在前后端分离项目里遇到过跨域吗？当时接口是怎样配置的，你在前端做了哪些配合？",
+    "difficulty": "easy",
+    "answerHint": "可先交代同源策略，再谈预检、Credentials、代理兜底之一即可。",
+    "followUps": [
+      "什么时候浏览器会发 OPTIONS 预检？简单请求与非简单请求你怎么区分？",
+      "如果后端允许任意 Origin（*），带 Cookie 的请求通常会遇到什么问题？",
+      "开发环境用 devServer 代理时，跨域是在浏览器层消失还是在服务端解决？"
+    ],
+    "probeIfBrief": "若只说「配过 CORS」而无场景，追问「具体是哪个域名访问哪个 API、报错信息是什么」。",
+    "source": "mock-interview-bank",
+    "tags": ["HTTP", "CORS", "浏览器"],
+    "fetchedAt": "2026-05-07T00:00:00Z"
+  },
+  {
+    "company": "启航智能",
+    "role": "大模型应用",
+    "topic": "RAG",
+    "question": "假设检索命中两条文档结论冲突，你在 Agent 流水线里会怎么处理用户下一次提问？请按步骤说。",
+    "difficulty": "hard",
+    "answerHint": "冲突检测、重排、引用标注、让用户澄清，择一深入即可。",
+    "followUps": [
+      "你会把冲突信息暴露给用户吗？若暴露，提示文案怎么避免误导？",
+      "如果要用二次检索，你会换关键词还是换向量库切片策略？",
+      "评测时你会用什么样本验证「冲突场景」不会胡说？举一个简单的评测维度。"
+    ],
+    "probeIfBrief": "若回答停留在「调 prompt」，追问「检索层具体改哪一步、用什么指标验证变好」。",
+    "source": "mock-interview-bank",
+    "tags": ["RAG", "LLM", "Agent"],
+    "fetchedAt": "2026-05-07T00:00:00Z"
+  },
+  {
+    "company": "示例星云科技",
+    "role": "后端工程师",
+    "topic": "Go 与并发",
+    "question": "结合你做过的服务或作业项目：在什么场景下你会起 goroutine？如何避免泄露或竞态？",
+    "difficulty": "medium",
+    "answerHint": "可对比线程开销；channel 传信号、mutex 护共享结构；泄漏场景如忘记退出。",
+    "followUps": [
+      "多个 goroutine 写 map 需要怎么做？sync.Map 适合什么访问模式？",
+      "你如何为一组 goroutine 设置整体超时？用过 context 吗？",
+      "若其中一个 goroutine panic，进程会怎样？你在边界如何 recover？"
+    ],
+    "probeIfBrief": "若只说「用过协程」而无代码结构，追问「WaitGroup / errgroup 在你项目里出现在哪一层」。",
+    "source": "mock-interview-bank",
+    "tags": ["Go", "并发", "channel"],
+    "fetchedAt": "2026-05-08T02:00:00Z"
+  },
+  {
+    "company": "跃迁教育",
+    "role": "Python 后端",
+    "topic": "FastAPI 与异步",
+    "question": "你写过 FastAPI 或类似的异步接口吗？在什么请求类型里你会用 async def，遇到过哪些「看起来像异步其实在阻塞」的坑？",
+    "difficulty": "medium",
+    "answerHint": "事件循环、阻塞 IO 放线程池、CPU 密集勿塞异步。",
+    "followUps": [
+      "如果在 async 路由里直接 requests.get 会怎样？你会怎么改？",
+      "数据库客户端如果是同步驱动，你怎么接入异步路由才合理？",
+      "如何用少量接口观测延迟（timeout、中间件日志）证明瓶颈在哪？"
+    ],
+    "probeIfBrief": "若分不清同步异步，追问「举一个你测过的接口延迟或并发上的现象」。",
+    "source": "mock-interview-bank",
+    "tags": ["Python", "FastAPI", "异步"],
+    "fetchedAt": "2026-05-08T02:05:00Z"
+  },
+  {
+    "company": "蓝桥人才",
+    "role": "后端工程师",
+    "topic": "Redis",
+    "question": "你在项目里用 Redis 做过什么？读多写少与写多读少的场景，缓存策略会有什么不同？",
+    "difficulty": "medium",
+    "answerHint": "缓存穿透/击穿/雪崩三选一深入；TTL、互斥重建、预热。",
+    "followUps": [
+      "缓存与数据库一致性你会采用哪种策略？能接受短暂不一致吗？为什么？",
+      "热点 key 被打爆时你有什么降级或限流思路？",
+      "若用 Redis 分布式锁，如何避免误释放或锁过期导致的并发问题？"
+    ],
+    "probeIfBrief": "若只说「做了缓存」而无业务，追问「缓存的是什么实体、过期时间大概多少、失效策略」。",
+    "source": "mock-interview-bank",
+    "tags": ["Redis", "缓存", "存储"],
+    "fetchedAt": "2026-05-08T02:10:00Z"
+  },
+  {
+    "company": "职达未来",
+    "role": "后端工程师",
+    "topic": "MySQL",
+    "question": "讲一条你排查过的慢 SQL 或索引相关经历：现象是什么，你怎么确认瓶颈，最后怎么改的？",
+    "difficulty": "medium",
+    "answerHint": "EXPLAIN、索引字段顺序、覆盖索引、回表，择一深入。",
+    "followUps": [
+      "联合索引最左前缀在你这条 SQL 里是怎么体现的？",
+      "遇到排序 filesort 你会先看什么字段？",
+      "如果业务必须模糊查询前缀以外的 pattern，你会和产品怎么妥协或换方案？"
+    ],
+    "probeIfBrief": "若只说「加了索引」而无前后对比，追问「优化前后耗时或扫描行数大概是多少」。",
+    "source": "mock-interview-bank",
+    "tags": ["MySQL", "索引", "数据库"],
+    "fetchedAt": "2026-05-08T02:15:00Z"
+  },
+  {
+    "company": "云鲸运维",
+    "role": "后端工程师",
+    "topic": "Kubernetes",
+    "question": "你有把服务部署到 K8s 的经验吗？滚动发布时你如何理解就绪探针与存活探针分工？",
+    "difficulty": "hard",
+    "answerHint": "就绪挡流量、存活重启；maxUnavailable/maxSurge。",
+    "followUps": [
+      "若 Pod 启动慢但健康检查太激进，会出现什么问题？你怎么调 initialDelaySeconds？",
+      "ConfigMap / Secret 变更后 Pod 如何生效？你们实践里怎么做无损滚动？",
+      "若集群节点 NotReady，你会先排查哪几类原因？"
+    ],
+    "probeIfBrief": "若没有实操，追问「是否在课程或实验环境用过 kubectl describe / logs 排查过什么」。",
+    "source": "mock-interview-bank",
+    "tags": ["Kubernetes", "云原生", "运维"],
+    "fetchedAt": "2026-05-08T02:20:00Z"
+  },
+  {
+    "company": "示例智源实验室",
+    "role": "大模型应用工程师",
+    "topic": "Prompt 与评测",
+    "question": "如果你要给团队上线一套最小的 Prompt 迭代流程，你会收集哪些反馈数据？怎样判断新版本真的变好？",
+    "difficulty": "hard",
+    "answerHint": "golden case、回归集、人工抽检比例、线上 AB。",
+    "followUps": [
+      "如何避免评测集泄露到 prompt 里导致「背答案」？",
+      "你会把哪些指标自动化（长度、拒答率、引用命中率）？",
+      "若模型升级导致风格漂移，你怎么做回归门禁？"
+    ],
+    "probeIfBrief": "若全是主观感受，追问「举一个你对比过的前后版本案例或指标」。",
+    "source": "mock-interview-bank",
+    "tags": ["LLM", "评测", "Prompt"],
+    "fetchedAt": "2026-05-08T02:25:00Z"
+  },
+  {
+    "company": "匿名互联网公司",
+    "role": "后端工程师",
+    "topic": "系统设计",
+    "question": "如果要你做短链接服务，你会怎么生成短码、怎么避免冲突、读写路径大概怎样？",
+    "difficulty": "hard",
+    "answerHint": "发号器/哈希+冲突处理、302、缓存、热点分片。",
+    "followUps": [
+      "若同一长链多次提交，是否需要幂等？你怎么设计唯一约束？",
+      "统计点击量若非常高，存储与采样你会怎么做？",
+      "若短链被恶意扫描枚举，你有什么防护思路？"
+    ],
+    "probeIfBrief": "若只说「用 Redis」，追问「KV 分别存什么、过期策略、雪崩时怎么办」。",
+    "source": "mock-interview-bank",
+    "tags": ["系统设计", "高并发", "分布式"],
+    "fetchedAt": "2026-05-08T02:30:00Z"
+  },
+  {
+    "company": "校招通用",
+    "role": "软件工程师",
+    "topic": "操作系统",
+    "question": "进程和线程你最熟悉的区别是什么？在什么场景你会刻意用多线程而不是多进程？",
+    "difficulty": "easy",
+    "answerHint": "地址空间、调度、开销；IO 密集 vs CPU 密集可追问。",
+    "followUps": [
+      "死锁四个必要条件能否举一个你代码或实验中差点踩坑的例子？",
+      "协程/线程池/Future 这些概念你在课程项目里怎么用的？",
+      "上下文切换开销主要来自哪里？"
+    ],
+    "probeIfBrief": "若只背书定义，追问「操作系统课设或实验里你写过哪段并发代码」。",
+    "source": "mock-interview-bank",
+    "tags": ["OS", "校招", "基础"],
+    "fetchedAt": "2026-05-08T02:35:00Z"
+  },
+  {
+    "company": "校招通用",
+    "role": "软件工程师",
+    "topic": "计算机网络",
+    "question": "TCP 可靠传输大致靠什么机制实现？你在调试接口超时或连接失败时通常怎么分层排查？",
+    "difficulty": "medium",
+    "answerHint": "序号确认、重传、窗口；DNS/TCP/TLS/HTTP 分层。",
+    "followUps": [
+      "TIME_WAIT 过多可能导致什么问题？你在 Linux 上怎么看连接状态？",
+      "HTTPS 相比 HTTP 多了哪些握手开销？",
+      "若浏览器显示连接被重置，你会怀疑哪几层的问题？"
+    ],
+    "probeIfBrief": "若只说理论，追问「一次你用过 ping/curl/wireshark 中的哪一种排查过什么」。",
+    "source": "mock-interview-bank",
+    "tags": ["TCP", "网络", "校招"],
+    "fetchedAt": "2026-05-08T02:40:00Z"
+  },
+  {
+    "company": "某金融科技",
+    "role": "后端工程师",
+    "topic": "消息队列",
+    "question": "你在项目或课程设计里用过消息队列吗？用它是为了解耦、削峰还是最终一致性？举一个流程。",
+    "difficulty": "hard",
+    "answerHint": "分区顺序、消费者组、重复消费幂等。",
+    "followUps": [
+      "如何保证「至少一次」投递下业务仍然幂等？",
+      "消息积压时你先判断生产者暴增还是消费者变慢？分别怎么处理？",
+      "分区键你怎么选，才能保证同一用户订单有序？"
+    ],
+    "probeIfBrief": "若没用 MQ，追问「若流量突增写库扛不住，你会引入队列拆哪一步」。",
+    "source": "mock-interview-bank",
+    "tags": ["Kafka", "消息队列", "顺序"],
+    "fetchedAt": "2026-05-08T02:45:00Z"
+  },
+  {
+    "company": "某电商",
+    "role": "后端工程师",
+    "topic": "分布式",
+    "question": "你怎么理解 CAP？在你做过的系统里，更偏向一致性还是可用性？举一个取舍例子。",
+    "difficulty": "medium",
+    "answerHint": "分区发生时 CP/AP；BASE、最终一致性场景。",
+    "followUps": [
+      "若库存扣减在分布式环境下并发争抢，你会用什么手段避免超卖？",
+      "强一致一般成本高，你会和业务怎么对齐「可接受的延迟」？",
+      "分布式事务（2PC/TCC/本地消息表）你更熟悉哪一种思路？"
+    ],
+    "probeIfBrief": "若只说「听过 CAP」，追问「分区在网络里对应什么现象，你们系统遇到过吗」。",
+    "source": "mock-interview-bank",
+    "tags": ["CAP", "分布式", "一致性"],
+    "fetchedAt": "2026-05-08T02:50:00Z"
+  },
+  {
+    "company": "综合",
+    "role": "实习生",
+    "topic": "行为面试",
+    "question": "描述一次你和同学或同事在技术方案上意见不一致的经历：分歧点是什么，你怎么推动达成共识？",
+    "difficulty": "easy",
+    "answerHint": "STAR；强调事实、风险、用户价值。",
+    "followUps": [
+      "如果对方坚持己见，你用了哪些数据或实验来说服？",
+      "若最后采用了对方的方案，你从中学到什么？",
+      "这件事若重来一次，你会更早做哪一步沟通？"
+    ],
+    "probeIfBrief": "若故事空洞，追问「参与项目的名称、你的职责一句话、结果量化」。",
+    "source": "mock-interview-bank",
+    "tags": ["行为面试", "沟通", "协作"],
+    "fetchedAt": "2026-05-08T02:55:00Z"
+  }
+]

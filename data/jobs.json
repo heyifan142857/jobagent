@@ -1,0 +1,4541 @@
+[
+  {
+    "id": "job-001",
+    "title": "前端开发工程师",
+    "company": "星河智联",
+    "city": "南京",
+    "jobType": "前端",
+    "skills": [
+      "React",
+      "TypeScript",
+      "Vite",
+      "CSS",
+      "REST API"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责校招求职平台的 Web 端开发，参与组件封装、性能优化与业务迭代。",
+    "tags": [
+      "校招",
+      "Web",
+      "React"
+    ]
+  },
+  {
+    "id": "job-002",
+    "title": "Java后端开发工程师",
+    "company": "云帆科技",
+    "city": "苏州",
+    "jobType": "后端",
+    "skills": [
+      "Java",
+      "Spring Boot",
+      "MySQL",
+      "Redis",
+      "REST API"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责招聘业务服务开发，建设高可用的岗位管理、简历服务与用户中心。",
+    "tags": [
+      "校招",
+      "Java",
+      "Spring"
+    ]
+  },
+  {
+    "id": "job-003",
+    "title": "Python Agent工程师",
+    "company": "启航智能",
+    "city": "杭州",
+    "jobType": "AI",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "LangChain",
+      "Prompt Engineering",
+      "LLM"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责智能体应用服务开发，设计工具调用链路与推理评测机制。",
+    "tags": [
+      "AI",
+      "Agent",
+      "大模型"
+    ]
+  },
+  {
+    "id": "job-004",
+    "title": "产品运营实习生",
+    "company": "跃迁教育",
+    "city": "上海",
+    "jobType": "运营",
+    "skills": [
+      "数据分析",
+      "文案策划",
+      "Excel",
+      "沟通协作",
+      "活动运营"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "参与大学生求职产品运营，协助搭建活动、内容与反馈闭环。",
+    "tags": [
+      "运营",
+      "实习",
+      "教育"
+    ]
+  },
+  {
+    "id": "job-005",
+    "title": "测试开发工程师",
+    "company": "青木软件",
+    "city": "无锡",
+    "jobType": "测试",
+    "skills": [
+      "Python",
+      "自动化测试",
+      "Pytest",
+      "接口测试",
+      "CI/CD"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "为求职平台建立自动化测试体系，保障关键业务链路质量。",
+    "tags": [
+      "测试",
+      "自动化",
+      "质量保障"
+    ]
+  },
+  {
+    "id": "job-006",
+    "title": "数据分析师",
+    "company": "知数科技",
+    "city": "上海",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "数据可视化",
+      "A/B测试",
+      "统计分析"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "分析学生求职行为数据，输出岗位推荐和转化优化策略。",
+    "tags": [
+      "数据",
+      "分析",
+      "策略"
+    ]
+  },
+  {
+    "id": "job-007",
+    "title": "全栈开发工程师",
+    "company": "蓝桥人才",
+    "city": "南京",
+    "jobType": "全栈",
+    "skills": [
+      "React",
+      "Java",
+      "Spring Boot",
+      "TypeScript",
+      "SQLite"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "独立负责招聘工具平台的前后端功能建设与上线支持。",
+    "tags": [
+      "全栈",
+      "校招",
+      "平台"
+    ]
+  },
+  {
+    "id": "job-008",
+    "title": "算法工程师-推荐方向",
+    "company": "海右智能",
+    "city": "北京",
+    "jobType": "算法",
+    "skills": [
+      "Python",
+      "推荐系统",
+      "机器学习",
+      "特征工程",
+      "TensorFlow"
+    ],
+    "educationRequirement": "硕士优先",
+    "description": "参与岗位推荐与简历排序模型研发，优化推荐命中率。",
+    "tags": [
+      "算法",
+      "推荐",
+      "机器学习"
+    ]
+  },
+  {
+    "id": "job-009",
+    "title": "UI设计师",
+    "company": "光年互联",
+    "city": "深圳",
+    "jobType": "设计",
+    "skills": [
+      "Figma",
+      "交互设计",
+      "视觉设计",
+      "设计系统",
+      "用户研究"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责大学生求职工具的视觉体验和核心交互方案设计。",
+    "tags": [
+      "设计",
+      "UI",
+      "交互"
+    ]
+  },
+  {
+    "id": "job-010",
+    "title": "产品经理",
+    "company": "职达未来",
+    "city": "上海",
+    "jobType": "产品",
+    "skills": [
+      "需求分析",
+      "Axure",
+      "原型设计",
+      "数据分析",
+      "跨团队协作"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责求职场景产品方案设计，推进岗位匹配与面试模块优化。",
+    "tags": [
+      "产品",
+      "B端",
+      "C端"
+    ]
+  },
+  {
+    "id": "job-011",
+    "title": "运维开发工程师",
+    "company": "云鲸运维",
+    "city": "杭州",
+    "jobType": "运维",
+    "skills": [
+      "Linux",
+      "Shell",
+      "Docker",
+      "CI/CD",
+      "Prometheus"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "建设招聘平台的发布流水线与监控告警能力。",
+    "tags": [
+      "运维",
+      "DevOps",
+      "发布"
+    ]
+  },
+  {
+    "id": "job-012",
+    "title": "NLP算法实习生",
+    "company": "语见科技",
+    "city": "北京",
+    "jobType": "AI",
+    "skills": [
+      "Python",
+      "NLP",
+      "Transformers",
+      "LangChain",
+      "数据标注"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "参与面试问答质量评估与文本生成优化。",
+    "tags": [
+      "NLP",
+      "实习",
+      "大模型"
+    ]
+  },
+  {
+    "id": "job-013",
+    "title": "嵌入式软件工程师",
+    "company": "芯动未来",
+    "city": "苏州",
+    "jobType": "嵌入式",
+    "skills": [
+      "C",
+      "C++",
+      "RTOS",
+      "调试",
+      "串口通信"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责智能硬件产品固件开发与系统联调。",
+    "tags": [
+      "嵌入式",
+      "硬件",
+      "底层"
+    ]
+  },
+  {
+    "id": "job-014",
+    "title": "数据产品经理",
+    "company": "知策数据",
+    "city": "杭州",
+    "jobType": "产品",
+    "skills": [
+      "SQL",
+      "需求分析",
+      "BI",
+      "原型设计",
+      "项目推进"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "建设求职数据分析平台和评测指标体系。",
+    "tags": [
+      "产品",
+      "数据",
+      "平台"
+    ]
+  },
+  {
+    "id": "job-015",
+    "title": "前端开发实习生",
+    "company": "像素求职",
+    "city": "广州",
+    "jobType": "前端",
+    "skills": [
+      "JavaScript",
+      "React",
+      "CSS",
+      "接口联调",
+      "组件开发"
+    ],
+    "educationRequirement": "本科在读",
+    "description": "参与求职小程序和管理后台开发，配合完成页面交互优化。",
+    "tags": [
+      "前端",
+      "实习",
+      "React"
+    ]
+  },
+  {
+    "id": "job-016",
+    "title": "后端开发实习生",
+    "company": "极客跃迁",
+    "city": "南京",
+    "jobType": "后端",
+    "skills": [
+      "Java",
+      "Spring Boot",
+      "MyBatis",
+      "SQL",
+      "接口设计"
+    ],
+    "educationRequirement": "本科在读",
+    "description": "协助搭建校园招聘服务端能力，支持职位管理和简历服务。",
+    "tags": [
+      "后端",
+      "实习",
+      "Java"
+    ]
+  },
+  {
+    "id": "job-017",
+    "title": "AI产品实习生",
+    "company": "智问科技",
+    "city": "上海",
+    "jobType": "产品",
+    "skills": [
+      "Prompt设计",
+      "用户研究",
+      "竞品分析",
+      "PRD",
+      "数据复盘"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "参与 AI 面试助手产品迭代，跟进用户访谈和功能优化。",
+    "tags": [
+      "AI产品",
+      "实习",
+      "大模型"
+    ]
+  },
+  {
+    "id": "job-018",
+    "title": "机器学习平台工程师",
+    "company": "算谷科技",
+    "city": "北京",
+    "jobType": "AI",
+    "skills": [
+      "Python",
+      "Docker",
+      "Kubernetes",
+      "MLOps",
+      "模型部署"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责模型训练与部署平台建设，支持推荐与问答服务上线。",
+    "tags": [
+      "平台",
+      "机器学习",
+      "MLOps"
+    ]
+  },
+  {
+    "id": "job-019",
+    "title": "商业分析师",
+    "company": "远望咨询",
+    "city": "上海",
+    "jobType": "商业",
+    "skills": [
+      "Excel",
+      "PPT",
+      "行业研究",
+      "数据分析",
+      "沟通表达"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "支持教育与招聘行业项目分析，输出洞察与策略建议。",
+    "tags": [
+      "咨询",
+      "分析",
+      "商业"
+    ]
+  },
+  {
+    "id": "job-020",
+    "title": "销售运营专员",
+    "company": "腾跃人力",
+    "city": "成都",
+    "jobType": "运营",
+    "skills": [
+      "数据整理",
+      "沟通协调",
+      "CRM",
+      "流程优化",
+      "文档能力"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "支持招聘业务销售团队开展流程运营和数据追踪。",
+    "tags": [
+      "运营",
+      "销售",
+      "流程"
+    ]
+  },
+  {
+    "id": "job-021",
+    "title": "游戏客户端开发工程师",
+    "company": "逐风互动",
+    "city": "成都",
+    "jobType": "客户端",
+    "skills": [
+      "C++",
+      "Unity",
+      "性能优化",
+      "图形渲染",
+      "调试"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "参与游戏客户端功能开发与交互性能优化。",
+    "tags": [
+      "游戏",
+      "客户端",
+      "C++"
+    ]
+  },
+  {
+    "id": "job-022",
+    "title": "风控策略工程师",
+    "company": "安数科技",
+    "city": "深圳",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "规则引擎",
+      "风险控制",
+      "报表分析"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "建设数据风控策略并提升业务风险识别能力。",
+    "tags": [
+      "风控",
+      "策略",
+      "数据"
+    ]
+  },
+  {
+    "id": "job-023",
+    "title": "B端实施顾问",
+    "company": "新职云",
+    "city": "武汉",
+    "jobType": "实施",
+    "skills": [
+      "需求沟通",
+      "培训交付",
+      "SQL",
+      "文档编写",
+      "项目管理"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责招聘 SaaS 产品交付与客户成功支持。",
+    "tags": [
+      "实施",
+      "客户成功",
+      "SaaS"
+    ]
+  },
+  {
+    "id": "job-024",
+    "title": "内容策划编辑",
+    "company": "求职星球",
+    "city": "广州",
+    "jobType": "内容",
+    "skills": [
+      "内容策划",
+      "新媒体",
+      "采访写作",
+      "活动执行",
+      "用户洞察"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "输出求职内容专题和职业发展栏目，服务大学生用户群体。",
+    "tags": [
+      "内容",
+      "编辑",
+      "新媒体"
+    ]
+  },
+  {
+    "id": "job-025",
+    "title": "移动端开发工程师",
+    "company": "掌上未来",
+    "city": "杭州",
+    "jobType": "移动端",
+    "skills": [
+      "Flutter",
+      "Dart",
+      "移动端调试",
+      "REST API",
+      "状态管理"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责求职 App 的跨端研发，优化投递与面试体验。",
+    "tags": [
+      "移动端",
+      "Flutter",
+      "App"
+    ]
+  },
+  {
+    "id": "job-026",
+    "title": "算法平台实习生",
+    "company": "智策引擎",
+    "city": "南京",
+    "jobType": "AI",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "数据处理",
+      "模型评测",
+      "Git"
+    ],
+    "educationRequirement": "本科在读",
+    "description": "参与算法平台工具建设与离线评测任务。",
+    "tags": [
+      "AI",
+      "实习",
+      "平台"
+    ]
+  },
+  {
+    "id": "job-027",
+    "title": "校园招聘项目助理",
+    "company": "启程人力",
+    "city": "西安",
+    "jobType": "项目",
+    "skills": [
+      "项目协调",
+      "文档整理",
+      "沟通表达",
+      "执行力",
+      "数据录入"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "支持校招项目执行、场地协调和候选人沟通工作。",
+    "tags": [
+      "项目",
+      "校招",
+      "助理"
+    ]
+  },
+  {
+    "id": "job-028",
+    "title": "信息安全工程师",
+    "company": "盾云网络",
+    "city": "北京",
+    "jobType": "安全",
+    "skills": [
+      "网络安全",
+      "渗透测试",
+      "Linux",
+      "漏洞分析",
+      "Python"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责业务平台安全治理和攻防演练。",
+    "tags": [
+      "安全",
+      "渗透",
+      "治理"
+    ]
+  },
+  {
+    "id": "job-029",
+    "title": "解决方案工程师",
+    "company": "云途科技",
+    "city": "上海",
+    "jobType": "解决方案",
+    "skills": [
+      "演示讲解",
+      "技术方案",
+      "需求分析",
+      "PPT",
+      "跨团队协同"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "为高校和企业客户提供招聘产品解决方案支持。",
+    "tags": [
+      "售前",
+      "方案",
+      "沟通"
+    ]
+  },
+  {
+    "id": "job-030",
+    "title": "求职辅导顾问",
+    "company": "向阳生涯",
+    "city": "南京",
+    "jobType": "咨询",
+    "skills": [
+      "职业规划",
+      "简历辅导",
+      "模拟面试",
+      "沟通表达",
+      "用户服务"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "面向大学生提供求职规划、简历优化和面试辅导服务。",
+    "tags": [
+      "咨询",
+      "辅导",
+      "求职"
+    ]
+  },
+  {
+    "id": "job-031",
+    "title": "前端开发实习生",
+    "company": "星河智联",
+    "city": "南京",
+    "jobType": "前端",
+    "skills": [
+      "JavaScript",
+      "React",
+      "CSS",
+      "接口联调",
+      "组件开发"
+    ],
+    "educationRequirement": "本科在读",
+    "description": "参与校招求职平台页面开发与交互优化，配合完成需求拆解和接口联调。",
+    "tags": [
+      "前端",
+      "实习",
+      "组件",
+      "南京",
+      "校招求职平台"
+    ]
+  },
+  {
+    "id": "job-032",
+    "title": "Java后端开发工程师",
+    "company": "星河智联",
+    "city": "南京",
+    "jobType": "后端",
+    "skills": [
+      "Java",
+      "Spring Boot",
+      "MySQL",
+      "Redis",
+      "接口设计"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "建设校招求职平台后端服务，负责核心接口、数据模型和业务稳定性优化。",
+    "tags": [
+      "后端",
+      "Java",
+      "Spring",
+      "南京",
+      "校招求职平台"
+    ]
+  },
+  {
+    "id": "job-033",
+    "title": "Go后端开发工程师",
+    "company": "星河智联",
+    "city": "南京",
+    "jobType": "后端",
+    "skills": [
+      "Go",
+      "MySQL",
+      "Redis",
+      "微服务",
+      "消息队列"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "参与校招求职平台高并发服务研发，完善服务治理、缓存和异步任务链路。",
+    "tags": [
+      "后端",
+      "Go",
+      "微服务",
+      "南京",
+      "校招求职平台"
+    ]
+  },
+  {
+    "id": "job-034",
+    "title": "Python后端开发工程师",
+    "company": "星河智联",
+    "city": "南京",
+    "jobType": "后端",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "PostgreSQL",
+      "Redis",
+      "异步任务"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责校招求职平台的数据接口和后台能力建设，提升服务可维护性和交付效率。",
+    "tags": [
+      "后端",
+      "Python",
+      "FastAPI",
+      "南京",
+      "校招求职平台"
+    ]
+  },
+  {
+    "id": "job-035",
+    "title": "AI产品经理",
+    "company": "云帆科技",
+    "city": "苏州",
+    "jobType": "产品",
+    "skills": [
+      "Prompt设计",
+      "用户研究",
+      "竞品分析",
+      "PRD",
+      "数据复盘"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "规划招聘业务中台智能化功能，推动需求验证、效果评估和产品落地。",
+    "tags": [
+      "产品",
+      "AI",
+      "大模型",
+      "苏州",
+      "招聘业务中台"
+    ]
+  },
+  {
+    "id": "job-036",
+    "title": "数据产品经理",
+    "company": "云帆科技",
+    "city": "苏州",
+    "jobType": "产品",
+    "skills": [
+      "SQL",
+      "需求分析",
+      "BI",
+      "原型设计",
+      "指标体系"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责招聘业务中台数据产品规划，建设指标、权限、报表和分析体验。",
+    "tags": [
+      "产品",
+      "数据",
+      "平台",
+      "苏州",
+      "招聘业务中台"
+    ]
+  },
+  {
+    "id": "job-037",
+    "title": "UI设计师",
+    "company": "云帆科技",
+    "city": "苏州",
+    "jobType": "设计",
+    "skills": [
+      "Figma",
+      "视觉设计",
+      "交互设计",
+      "设计系统",
+      "用户研究"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责招聘业务中台核心界面和交互设计，沉淀组件规范和视觉资产。",
+    "tags": [
+      "设计",
+      "UI",
+      "交互",
+      "苏州",
+      "招聘业务中台"
+    ]
+  },
+  {
+    "id": "job-038",
+    "title": "用户体验研究员",
+    "company": "云帆科技",
+    "city": "苏州",
+    "jobType": "设计",
+    "skills": [
+      "用户访谈",
+      "问卷分析",
+      "可用性测试",
+      "数据分析",
+      "报告撰写"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "围绕招聘业务中台用户体验开展研究，输出洞察并推动产品体验优化。",
+    "tags": [
+      "设计",
+      "用户研究",
+      "体验",
+      "苏州",
+      "招聘业务中台"
+    ]
+  },
+  {
+    "id": "job-039",
+    "title": "解决方案工程师",
+    "company": "启航智能",
+    "city": "杭州",
+    "jobType": "解决方案",
+    "skills": [
+      "演示讲解",
+      "技术方案",
+      "需求分析",
+      "PPT",
+      "跨团队协同"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "面向智能体应用客户提供售前方案、产品演示和技术落地支持。",
+    "tags": [
+      "售前",
+      "方案",
+      "沟通",
+      "杭州",
+      "智能体应用"
+    ]
+  },
+  {
+    "id": "job-040",
+    "title": "B端实施顾问",
+    "company": "启航智能",
+    "city": "杭州",
+    "jobType": "实施",
+    "skills": [
+      "需求沟通",
+      "培训交付",
+      "SQL",
+      "文档编写",
+      "项目管理"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责智能体应用项目交付，完成客户调研、配置实施和培训支持。",
+    "tags": [
+      "实施",
+      "客户成功",
+      "SaaS",
+      "杭州",
+      "智能体应用"
+    ]
+  },
+  {
+    "id": "job-041",
+    "title": "客户成功经理",
+    "company": "启航智能",
+    "city": "杭州",
+    "jobType": "客户成功",
+    "skills": [
+      "客户沟通",
+      "需求跟进",
+      "数据复盘",
+      "项目协调",
+      "续约运营"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "维护智能体应用重点客户，推动使用增长、问题闭环和续约转化。",
+    "tags": [
+      "客户成功",
+      "服务",
+      "运营",
+      "杭州",
+      "智能体应用"
+    ]
+  },
+  {
+    "id": "job-042",
+    "title": "产品运营专员",
+    "company": "启航智能",
+    "city": "杭州",
+    "jobType": "运营",
+    "skills": [
+      "数据分析",
+      "活动运营",
+      "文案策划",
+      "Excel",
+      "沟通协作"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责智能体应用用户运营、活动策划和数据复盘，提升活跃与转化。",
+    "tags": [
+      "运营",
+      "活动",
+      "增长",
+      "杭州",
+      "智能体应用"
+    ]
+  },
+  {
+    "id": "job-043",
+    "title": "AI应用开发工程师",
+    "company": "跃迁教育",
+    "city": "上海",
+    "jobType": "AI",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "LangChain",
+      "Prompt Engineering",
+      "LLM"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "围绕在线教育产品构建智能助手能力，设计工具调用、提示词和评测流程。",
+    "tags": [
+      "AI",
+      "Agent",
+      "大模型",
+      "上海",
+      "在线教育产品"
+    ]
+  },
+  {
+    "id": "job-044",
+    "title": "数据分析师",
+    "company": "跃迁教育",
+    "city": "上海",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "数据可视化",
+      "A/B测试",
+      "统计分析"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "分析在线教育产品业务数据，输出指标看板、实验结论和增长建议。",
+    "tags": [
+      "数据",
+      "分析",
+      "策略",
+      "上海",
+      "在线教育产品"
+    ]
+  },
+  {
+    "id": "job-045",
+    "title": "数据开发工程师",
+    "company": "跃迁教育",
+    "city": "上海",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "Spark",
+      "数据仓库",
+      "ETL"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责在线教育产品数据链路建设，维护离线数仓、数据质量和指标口径。",
+    "tags": [
+      "数据",
+      "开发",
+      "数仓",
+      "上海",
+      "在线教育产品"
+    ]
+  },
+  {
+    "id": "job-046",
+    "title": "产品经理",
+    "company": "跃迁教育",
+    "city": "上海",
+    "jobType": "产品",
+    "skills": [
+      "需求分析",
+      "原型设计",
+      "数据分析",
+      "项目推进",
+      "跨团队协作"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责在线教育产品需求调研、方案设计和迭代推进，持续优化用户体验。",
+    "tags": [
+      "产品",
+      "需求",
+      "增长",
+      "上海",
+      "在线教育产品"
+    ]
+  },
+  {
+    "id": "job-047",
+    "title": "数据分析师",
+    "company": "青木软件",
+    "city": "无锡",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "数据可视化",
+      "A/B测试",
+      "统计分析"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "分析企业协同工具业务数据，输出指标看板、实验结论和增长建议。",
+    "tags": [
+      "数据",
+      "分析",
+      "策略",
+      "无锡",
+      "企业协同工具"
+    ]
+  },
+  {
+    "id": "job-048",
+    "title": "数据开发工程师",
+    "company": "青木软件",
+    "city": "无锡",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "Spark",
+      "数据仓库",
+      "ETL"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责企业协同工具数据链路建设，维护离线数仓、数据质量和指标口径。",
+    "tags": [
+      "数据",
+      "开发",
+      "数仓",
+      "无锡",
+      "企业协同工具"
+    ]
+  },
+  {
+    "id": "job-049",
+    "title": "产品经理",
+    "company": "青木软件",
+    "city": "无锡",
+    "jobType": "产品",
+    "skills": [
+      "需求分析",
+      "原型设计",
+      "数据分析",
+      "项目推进",
+      "跨团队协作"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责企业协同工具需求调研、方案设计和迭代推进，持续优化用户体验。",
+    "tags": [
+      "产品",
+      "需求",
+      "增长",
+      "无锡",
+      "企业协同工具"
+    ]
+  },
+  {
+    "id": "job-050",
+    "title": "UI设计师",
+    "company": "青木软件",
+    "city": "无锡",
+    "jobType": "设计",
+    "skills": [
+      "Figma",
+      "视觉设计",
+      "交互设计",
+      "设计系统",
+      "用户研究"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责企业协同工具核心界面和交互设计，沉淀组件规范和视觉资产。",
+    "tags": [
+      "设计",
+      "UI",
+      "交互",
+      "无锡",
+      "企业协同工具"
+    ]
+  },
+  {
+    "id": "job-051",
+    "title": "产品经理",
+    "company": "知数科技",
+    "city": "上海",
+    "jobType": "产品",
+    "skills": [
+      "需求分析",
+      "原型设计",
+      "数据分析",
+      "项目推进",
+      "跨团队协作"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责数据智能平台需求调研、方案设计和迭代推进，持续优化用户体验。",
+    "tags": [
+      "产品",
+      "需求",
+      "增长",
+      "上海",
+      "数据智能平台"
+    ]
+  },
+  {
+    "id": "job-052",
+    "title": "测试开发工程师",
+    "company": "知数科技",
+    "city": "上海",
+    "jobType": "测试",
+    "skills": [
+      "Python",
+      "自动化测试",
+      "Pytest",
+      "接口测试",
+      "CI/CD"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "建立数据智能平台自动化测试体系，保障核心链路质量和发布稳定性。",
+    "tags": [
+      "测试",
+      "自动化",
+      "质量",
+      "上海",
+      "数据智能平台"
+    ]
+  },
+  {
+    "id": "job-053",
+    "title": "前端开发工程师",
+    "company": "知数科技",
+    "city": "上海",
+    "jobType": "前端",
+    "skills": [
+      "React",
+      "TypeScript",
+      "Vite",
+      "Tailwind CSS",
+      "REST API"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责数据智能平台的 Web 端功能开发，参与组件封装、性能优化与业务迭代。",
+    "tags": [
+      "前端",
+      "Web",
+      "React",
+      "上海",
+      "数据智能平台"
+    ]
+  },
+  {
+    "id": "job-054",
+    "title": "Java后端开发工程师",
+    "company": "知数科技",
+    "city": "上海",
+    "jobType": "后端",
+    "skills": [
+      "Java",
+      "Spring Boot",
+      "MySQL",
+      "Redis",
+      "接口设计"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "建设数据智能平台后端服务，负责核心接口、数据模型和业务稳定性优化。",
+    "tags": [
+      "后端",
+      "Java",
+      "Spring",
+      "上海",
+      "数据智能平台"
+    ]
+  },
+  {
+    "id": "job-055",
+    "title": "AI应用开发工程师",
+    "company": "蓝桥人才",
+    "city": "南京",
+    "jobType": "AI",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "LangChain",
+      "Prompt Engineering",
+      "LLM"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "围绕人才服务 SaaS构建智能助手能力，设计工具调用、提示词和评测流程。",
+    "tags": [
+      "AI",
+      "Agent",
+      "大模型",
+      "南京",
+      "人才服务"
+    ]
+  },
+  {
+    "id": "job-056",
+    "title": "前端开发工程师",
+    "company": "蓝桥人才",
+    "city": "南京",
+    "jobType": "前端",
+    "skills": [
+      "React",
+      "TypeScript",
+      "Vite",
+      "Tailwind CSS",
+      "REST API"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责人才服务 SaaS的 Web 端功能开发，参与组件封装、性能优化与业务迭代。",
+    "tags": [
+      "前端",
+      "Web",
+      "React",
+      "南京",
+      "人才服务"
+    ]
+  },
+  {
+    "id": "job-057",
+    "title": "前端开发实习生",
+    "company": "蓝桥人才",
+    "city": "南京",
+    "jobType": "前端",
+    "skills": [
+      "JavaScript",
+      "React",
+      "CSS",
+      "接口联调",
+      "组件开发"
+    ],
+    "educationRequirement": "本科在读",
+    "description": "参与人才服务 SaaS页面开发与交互优化，配合完成需求拆解和接口联调。",
+    "tags": [
+      "前端",
+      "实习",
+      "组件",
+      "南京",
+      "人才服务"
+    ]
+  },
+  {
+    "id": "job-058",
+    "title": "Java后端开发工程师",
+    "company": "蓝桥人才",
+    "city": "南京",
+    "jobType": "后端",
+    "skills": [
+      "Java",
+      "Spring Boot",
+      "MySQL",
+      "Redis",
+      "接口设计"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "建设人才服务 SaaS后端服务，负责核心接口、数据模型和业务稳定性优化。",
+    "tags": [
+      "后端",
+      "Java",
+      "Spring",
+      "南京",
+      "人才服务"
+    ]
+  },
+  {
+    "id": "job-059",
+    "title": "产品经理",
+    "company": "海右智能",
+    "city": "北京",
+    "jobType": "产品",
+    "skills": [
+      "需求分析",
+      "原型设计",
+      "数据分析",
+      "项目推进",
+      "跨团队协作"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责推荐与搜索系统需求调研、方案设计和迭代推进，持续优化用户体验。",
+    "tags": [
+      "产品",
+      "需求",
+      "增长",
+      "北京",
+      "推荐与搜索系统"
+    ]
+  },
+  {
+    "id": "job-060",
+    "title": "AI产品经理",
+    "company": "海右智能",
+    "city": "北京",
+    "jobType": "产品",
+    "skills": [
+      "Prompt设计",
+      "用户研究",
+      "竞品分析",
+      "PRD",
+      "数据复盘"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "规划推荐与搜索系统智能化功能，推动需求验证、效果评估和产品落地。",
+    "tags": [
+      "产品",
+      "AI",
+      "大模型",
+      "北京",
+      "推荐与搜索系统"
+    ]
+  },
+  {
+    "id": "job-061",
+    "title": "数据产品经理",
+    "company": "海右智能",
+    "city": "北京",
+    "jobType": "产品",
+    "skills": [
+      "SQL",
+      "需求分析",
+      "BI",
+      "原型设计",
+      "指标体系"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责推荐与搜索系统数据产品规划，建设指标、权限、报表和分析体验。",
+    "tags": [
+      "产品",
+      "数据",
+      "平台",
+      "北京",
+      "推荐与搜索系统"
+    ]
+  },
+  {
+    "id": "job-062",
+    "title": "UI设计师",
+    "company": "海右智能",
+    "city": "北京",
+    "jobType": "设计",
+    "skills": [
+      "Figma",
+      "视觉设计",
+      "交互设计",
+      "设计系统",
+      "用户研究"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责推荐与搜索系统核心界面和交互设计，沉淀组件规范和视觉资产。",
+    "tags": [
+      "设计",
+      "UI",
+      "交互",
+      "北京",
+      "推荐与搜索系统"
+    ]
+  },
+  {
+    "id": "job-063",
+    "title": "嵌入式软件工程师",
+    "company": "光年互联",
+    "city": "深圳",
+    "jobType": "嵌入式",
+    "skills": [
+      "C",
+      "C++",
+      "RTOS",
+      "串口通信",
+      "系统调试"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责用户增长平台设备端软件开发，完成驱动适配、通信协议和联调测试。",
+    "tags": [
+      "嵌入式",
+      "硬件",
+      "底层",
+      "深圳",
+      "用户增长平台"
+    ]
+  },
+  {
+    "id": "job-064",
+    "title": "解决方案工程师",
+    "company": "光年互联",
+    "city": "深圳",
+    "jobType": "解决方案",
+    "skills": [
+      "演示讲解",
+      "技术方案",
+      "需求分析",
+      "PPT",
+      "跨团队协同"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "面向用户增长平台客户提供售前方案、产品演示和技术落地支持。",
+    "tags": [
+      "售前",
+      "方案",
+      "沟通",
+      "深圳",
+      "用户增长平台"
+    ]
+  },
+  {
+    "id": "job-065",
+    "title": "B端实施顾问",
+    "company": "光年互联",
+    "city": "深圳",
+    "jobType": "实施",
+    "skills": [
+      "需求沟通",
+      "培训交付",
+      "SQL",
+      "文档编写",
+      "项目管理"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责用户增长平台项目交付，完成客户调研、配置实施和培训支持。",
+    "tags": [
+      "实施",
+      "客户成功",
+      "SaaS",
+      "深圳",
+      "用户增长平台"
+    ]
+  },
+  {
+    "id": "job-066",
+    "title": "客户成功经理",
+    "company": "光年互联",
+    "city": "深圳",
+    "jobType": "客户成功",
+    "skills": [
+      "客户沟通",
+      "需求跟进",
+      "数据复盘",
+      "项目协调",
+      "续约运营"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "维护用户增长平台重点客户，推动使用增长、问题闭环和续约转化。",
+    "tags": [
+      "客户成功",
+      "服务",
+      "运营",
+      "深圳",
+      "用户增长平台"
+    ]
+  },
+  {
+    "id": "job-067",
+    "title": "全栈开发工程师",
+    "company": "职达未来",
+    "city": "上海",
+    "jobType": "全栈",
+    "skills": [
+      "React",
+      "TypeScript",
+      "Java",
+      "Spring Boot",
+      "SQL"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "端到端负责职业发展服务功能建设，覆盖前端体验、后端接口和上线支持。",
+    "tags": [
+      "全栈",
+      "平台",
+      "交付",
+      "上海",
+      "职业发展服务"
+    ]
+  },
+  {
+    "id": "job-068",
+    "title": "AI应用开发工程师",
+    "company": "职达未来",
+    "city": "上海",
+    "jobType": "AI",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "LangChain",
+      "Prompt Engineering",
+      "LLM"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "围绕职业发展服务构建智能助手能力，设计工具调用、提示词和评测流程。",
+    "tags": [
+      "AI",
+      "Agent",
+      "大模型",
+      "上海",
+      "职业发展服务"
+    ]
+  },
+  {
+    "id": "job-069",
+    "title": "数据分析师",
+    "company": "职达未来",
+    "city": "上海",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "数据可视化",
+      "A/B测试",
+      "统计分析"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "分析职业发展服务业务数据，输出指标看板、实验结论和增长建议。",
+    "tags": [
+      "数据",
+      "分析",
+      "策略",
+      "上海",
+      "职业发展服务"
+    ]
+  },
+  {
+    "id": "job-070",
+    "title": "数据开发工程师",
+    "company": "职达未来",
+    "city": "上海",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "Spark",
+      "数据仓库",
+      "ETL"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责职业发展服务数据链路建设，维护离线数仓、数据质量和指标口径。",
+    "tags": [
+      "数据",
+      "开发",
+      "数仓",
+      "上海",
+      "职业发展服务"
+    ]
+  },
+  {
+    "id": "job-071",
+    "title": "AI应用开发工程师",
+    "company": "云鲸运维",
+    "city": "杭州",
+    "jobType": "AI",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "LangChain",
+      "Prompt Engineering",
+      "LLM"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "围绕云原生基础设施构建智能助手能力，设计工具调用、提示词和评测流程。",
+    "tags": [
+      "AI",
+      "Agent",
+      "大模型",
+      "杭州",
+      "云原生基础设施"
+    ]
+  },
+  {
+    "id": "job-072",
+    "title": "数据分析师",
+    "company": "云鲸运维",
+    "city": "杭州",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "数据可视化",
+      "A/B测试",
+      "统计分析"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "分析云原生基础设施业务数据，输出指标看板、实验结论和增长建议。",
+    "tags": [
+      "数据",
+      "分析",
+      "策略",
+      "杭州",
+      "云原生基础设施"
+    ]
+  },
+  {
+    "id": "job-073",
+    "title": "数据开发工程师",
+    "company": "云鲸运维",
+    "city": "杭州",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "Spark",
+      "数据仓库",
+      "ETL"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责云原生基础设施数据链路建设，维护离线数仓、数据质量和指标口径。",
+    "tags": [
+      "数据",
+      "开发",
+      "数仓",
+      "杭州",
+      "云原生基础设施"
+    ]
+  },
+  {
+    "id": "job-074",
+    "title": "产品经理",
+    "company": "云鲸运维",
+    "city": "杭州",
+    "jobType": "产品",
+    "skills": [
+      "需求分析",
+      "原型设计",
+      "数据分析",
+      "项目推进",
+      "跨团队协作"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责云原生基础设施需求调研、方案设计和迭代推进，持续优化用户体验。",
+    "tags": [
+      "产品",
+      "需求",
+      "增长",
+      "杭州",
+      "云原生基础设施"
+    ]
+  },
+  {
+    "id": "job-075",
+    "title": "数据开发工程师",
+    "company": "语见科技",
+    "city": "北京",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "Spark",
+      "数据仓库",
+      "ETL"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责NLP 评测产品数据链路建设，维护离线数仓、数据质量和指标口径。",
+    "tags": [
+      "数据",
+      "开发",
+      "数仓",
+      "北京",
+      "NLP"
+    ]
+  },
+  {
+    "id": "job-076",
+    "title": "产品经理",
+    "company": "语见科技",
+    "city": "北京",
+    "jobType": "产品",
+    "skills": [
+      "需求分析",
+      "原型设计",
+      "数据分析",
+      "项目推进",
+      "跨团队协作"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责NLP 评测产品需求调研、方案设计和迭代推进，持续优化用户体验。",
+    "tags": [
+      "产品",
+      "需求",
+      "增长",
+      "北京",
+      "NLP"
+    ]
+  },
+  {
+    "id": "job-077",
+    "title": "测试开发工程师",
+    "company": "语见科技",
+    "city": "北京",
+    "jobType": "测试",
+    "skills": [
+      "Python",
+      "自动化测试",
+      "Pytest",
+      "接口测试",
+      "CI/CD"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "建立NLP 评测产品自动化测试体系，保障核心链路质量和发布稳定性。",
+    "tags": [
+      "测试",
+      "自动化",
+      "质量",
+      "北京",
+      "NLP"
+    ]
+  },
+  {
+    "id": "job-078",
+    "title": "前端开发工程师",
+    "company": "语见科技",
+    "city": "北京",
+    "jobType": "前端",
+    "skills": [
+      "React",
+      "TypeScript",
+      "Vite",
+      "Tailwind CSS",
+      "REST API"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责NLP 评测产品的 Web 端功能开发，参与组件封装、性能优化与业务迭代。",
+    "tags": [
+      "前端",
+      "Web",
+      "React",
+      "北京",
+      "NLP"
+    ]
+  },
+  {
+    "id": "job-079",
+    "title": "Java后端开发工程师",
+    "company": "芯动未来",
+    "city": "苏州",
+    "jobType": "后端",
+    "skills": [
+      "Java",
+      "Spring Boot",
+      "MySQL",
+      "Redis",
+      "接口设计"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "建设智能硬件平台后端服务，负责核心接口、数据模型和业务稳定性优化。",
+    "tags": [
+      "后端",
+      "Java",
+      "Spring",
+      "苏州",
+      "智能硬件平台"
+    ]
+  },
+  {
+    "id": "job-080",
+    "title": "AI应用开发工程师",
+    "company": "芯动未来",
+    "city": "苏州",
+    "jobType": "AI",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "LangChain",
+      "Prompt Engineering",
+      "LLM"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "围绕智能硬件平台构建智能助手能力，设计工具调用、提示词和评测流程。",
+    "tags": [
+      "AI",
+      "Agent",
+      "大模型",
+      "苏州",
+      "智能硬件平台"
+    ]
+  },
+  {
+    "id": "job-081",
+    "title": "前端开发工程师",
+    "company": "芯动未来",
+    "city": "苏州",
+    "jobType": "前端",
+    "skills": [
+      "React",
+      "TypeScript",
+      "Vite",
+      "Tailwind CSS",
+      "REST API"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责智能硬件平台的 Web 端功能开发，参与组件封装、性能优化与业务迭代。",
+    "tags": [
+      "前端",
+      "Web",
+      "React",
+      "苏州",
+      "智能硬件平台"
+    ]
+  },
+  {
+    "id": "job-082",
+    "title": "前端开发实习生",
+    "company": "芯动未来",
+    "city": "苏州",
+    "jobType": "前端",
+    "skills": [
+      "JavaScript",
+      "React",
+      "CSS",
+      "接口联调",
+      "组件开发"
+    ],
+    "educationRequirement": "本科在读",
+    "description": "参与智能硬件平台页面开发与交互优化，配合完成需求拆解和接口联调。",
+    "tags": [
+      "前端",
+      "实习",
+      "组件",
+      "苏州",
+      "智能硬件平台"
+    ]
+  },
+  {
+    "id": "job-083",
+    "title": "BI工程师",
+    "company": "知策数据",
+    "city": "杭州",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "BI",
+      "数据建模",
+      "报表分析",
+      "指标体系"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "搭建经营分析平台经营分析体系，沉淀数据模型、报表和自助分析能力。",
+    "tags": [
+      "BI",
+      "数据",
+      "看板",
+      "杭州",
+      "经营分析平台"
+    ]
+  },
+  {
+    "id": "job-084",
+    "title": "产品经理",
+    "company": "知策数据",
+    "city": "杭州",
+    "jobType": "产品",
+    "skills": [
+      "需求分析",
+      "原型设计",
+      "数据分析",
+      "项目推进",
+      "跨团队协作"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责经营分析平台需求调研、方案设计和迭代推进，持续优化用户体验。",
+    "tags": [
+      "产品",
+      "需求",
+      "增长",
+      "杭州",
+      "经营分析平台"
+    ]
+  },
+  {
+    "id": "job-085",
+    "title": "AI产品经理",
+    "company": "知策数据",
+    "city": "杭州",
+    "jobType": "产品",
+    "skills": [
+      "Prompt设计",
+      "用户研究",
+      "竞品分析",
+      "PRD",
+      "数据复盘"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "规划经营分析平台智能化功能，推动需求验证、效果评估和产品落地。",
+    "tags": [
+      "产品",
+      "AI",
+      "大模型",
+      "杭州",
+      "经营分析平台"
+    ]
+  },
+  {
+    "id": "job-086",
+    "title": "UI设计师",
+    "company": "知策数据",
+    "city": "杭州",
+    "jobType": "设计",
+    "skills": [
+      "Figma",
+      "视觉设计",
+      "交互设计",
+      "设计系统",
+      "用户研究"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责经营分析平台核心界面和交互设计，沉淀组件规范和视觉资产。",
+    "tags": [
+      "设计",
+      "UI",
+      "交互",
+      "杭州",
+      "经营分析平台"
+    ]
+  },
+  {
+    "id": "job-087",
+    "title": "游戏客户端开发工程师",
+    "company": "像素求职",
+    "city": "广州",
+    "jobType": "客户端",
+    "skills": [
+      "C++",
+      "Unity",
+      "性能优化",
+      "图形渲染",
+      "调试"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "参与求职内容社区客户端功能开发，优化渲染性能、交互反馈和稳定性。",
+    "tags": [
+      "客户端",
+      "游戏",
+      "C++",
+      "广州",
+      "求职内容社区"
+    ]
+  },
+  {
+    "id": "job-088",
+    "title": "嵌入式软件工程师",
+    "company": "像素求职",
+    "city": "广州",
+    "jobType": "嵌入式",
+    "skills": [
+      "C",
+      "C++",
+      "RTOS",
+      "串口通信",
+      "系统调试"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责求职内容社区设备端软件开发，完成驱动适配、通信协议和联调测试。",
+    "tags": [
+      "嵌入式",
+      "硬件",
+      "底层",
+      "广州",
+      "求职内容社区"
+    ]
+  },
+  {
+    "id": "job-089",
+    "title": "解决方案工程师",
+    "company": "像素求职",
+    "city": "广州",
+    "jobType": "解决方案",
+    "skills": [
+      "演示讲解",
+      "技术方案",
+      "需求分析",
+      "PPT",
+      "跨团队协同"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "面向求职内容社区客户提供售前方案、产品演示和技术落地支持。",
+    "tags": [
+      "售前",
+      "方案",
+      "沟通",
+      "广州",
+      "求职内容社区"
+    ]
+  },
+  {
+    "id": "job-090",
+    "title": "B端实施顾问",
+    "company": "像素求职",
+    "city": "广州",
+    "jobType": "实施",
+    "skills": [
+      "需求沟通",
+      "培训交付",
+      "SQL",
+      "文档编写",
+      "项目管理"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责求职内容社区项目交付，完成客户调研、配置实施和培训支持。",
+    "tags": [
+      "实施",
+      "客户成功",
+      "SaaS",
+      "广州",
+      "求职内容社区"
+    ]
+  },
+  {
+    "id": "job-091",
+    "title": "Python后端开发工程师",
+    "company": "极客跃迁",
+    "city": "南京",
+    "jobType": "后端",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "PostgreSQL",
+      "Redis",
+      "异步任务"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责研发效能平台的数据接口和后台能力建设，提升服务可维护性和交付效率。",
+    "tags": [
+      "后端",
+      "Python",
+      "FastAPI",
+      "南京",
+      "研发效能平台"
+    ]
+  },
+  {
+    "id": "job-092",
+    "title": "全栈开发工程师",
+    "company": "极客跃迁",
+    "city": "南京",
+    "jobType": "全栈",
+    "skills": [
+      "React",
+      "TypeScript",
+      "Java",
+      "Spring Boot",
+      "SQL"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "端到端负责研发效能平台功能建设，覆盖前端体验、后端接口和上线支持。",
+    "tags": [
+      "全栈",
+      "平台",
+      "交付",
+      "南京",
+      "研发效能平台"
+    ]
+  },
+  {
+    "id": "job-093",
+    "title": "AI应用开发工程师",
+    "company": "极客跃迁",
+    "city": "南京",
+    "jobType": "AI",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "LangChain",
+      "Prompt Engineering",
+      "LLM"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "围绕研发效能平台构建智能助手能力，设计工具调用、提示词和评测流程。",
+    "tags": [
+      "AI",
+      "Agent",
+      "大模型",
+      "南京",
+      "研发效能平台"
+    ]
+  },
+  {
+    "id": "job-094",
+    "title": "数据分析师",
+    "company": "极客跃迁",
+    "city": "南京",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "数据可视化",
+      "A/B测试",
+      "统计分析"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "分析研发效能平台业务数据，输出指标看板、实验结论和增长建议。",
+    "tags": [
+      "数据",
+      "分析",
+      "策略",
+      "南京",
+      "研发效能平台"
+    ]
+  },
+  {
+    "id": "job-095",
+    "title": "全栈开发工程师",
+    "company": "智问科技",
+    "city": "上海",
+    "jobType": "全栈",
+    "skills": [
+      "React",
+      "TypeScript",
+      "Java",
+      "Spring Boot",
+      "SQL"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "端到端负责AI 面试助手功能建设，覆盖前端体验、后端接口和上线支持。",
+    "tags": [
+      "全栈",
+      "平台",
+      "交付",
+      "上海",
+      "AI"
+    ]
+  },
+  {
+    "id": "job-096",
+    "title": "AI应用开发工程师",
+    "company": "智问科技",
+    "city": "上海",
+    "jobType": "AI",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "LangChain",
+      "Prompt Engineering",
+      "LLM"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "围绕AI 面试助手构建智能助手能力，设计工具调用、提示词和评测流程。",
+    "tags": [
+      "AI",
+      "Agent",
+      "大模型",
+      "上海"
+    ]
+  },
+  {
+    "id": "job-097",
+    "title": "数据分析师",
+    "company": "智问科技",
+    "city": "上海",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "数据可视化",
+      "A/B测试",
+      "统计分析"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "分析AI 面试助手业务数据，输出指标看板、实验结论和增长建议。",
+    "tags": [
+      "数据",
+      "分析",
+      "策略",
+      "上海",
+      "AI"
+    ]
+  },
+  {
+    "id": "job-098",
+    "title": "数据开发工程师",
+    "company": "智问科技",
+    "city": "上海",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "Spark",
+      "数据仓库",
+      "ETL"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责AI 面试助手数据链路建设，维护离线数仓、数据质量和指标口径。",
+    "tags": [
+      "数据",
+      "开发",
+      "数仓",
+      "上海",
+      "AI"
+    ]
+  },
+  {
+    "id": "job-099",
+    "title": "数据分析师",
+    "company": "算谷科技",
+    "city": "北京",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "数据可视化",
+      "A/B测试",
+      "统计分析"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "分析机器学习平台业务数据，输出指标看板、实验结论和增长建议。",
+    "tags": [
+      "数据",
+      "分析",
+      "策略",
+      "北京",
+      "机器学习平台"
+    ]
+  },
+  {
+    "id": "job-100",
+    "title": "数据开发工程师",
+    "company": "算谷科技",
+    "city": "北京",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "Spark",
+      "数据仓库",
+      "ETL"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责机器学习平台数据链路建设，维护离线数仓、数据质量和指标口径。",
+    "tags": [
+      "数据",
+      "开发",
+      "数仓",
+      "北京",
+      "机器学习平台"
+    ]
+  },
+  {
+    "id": "job-101",
+    "title": "产品经理",
+    "company": "算谷科技",
+    "city": "北京",
+    "jobType": "产品",
+    "skills": [
+      "需求分析",
+      "原型设计",
+      "数据分析",
+      "项目推进",
+      "跨团队协作"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责机器学习平台需求调研、方案设计和迭代推进，持续优化用户体验。",
+    "tags": [
+      "产品",
+      "需求",
+      "增长",
+      "北京",
+      "机器学习平台"
+    ]
+  },
+  {
+    "id": "job-102",
+    "title": "测试开发工程师",
+    "company": "算谷科技",
+    "city": "北京",
+    "jobType": "测试",
+    "skills": [
+      "Python",
+      "自动化测试",
+      "Pytest",
+      "接口测试",
+      "CI/CD"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "建立机器学习平台自动化测试体系，保障核心链路质量和发布稳定性。",
+    "tags": [
+      "测试",
+      "自动化",
+      "质量",
+      "北京",
+      "机器学习平台"
+    ]
+  },
+  {
+    "id": "job-103",
+    "title": "前端开发工程师",
+    "company": "远望咨询",
+    "city": "上海",
+    "jobType": "前端",
+    "skills": [
+      "React",
+      "TypeScript",
+      "Vite",
+      "Tailwind CSS",
+      "REST API"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责行业研究服务的 Web 端功能开发，参与组件封装、性能优化与业务迭代。",
+    "tags": [
+      "前端",
+      "Web",
+      "React",
+      "上海",
+      "行业研究服务"
+    ]
+  },
+  {
+    "id": "job-104",
+    "title": "Java后端开发工程师",
+    "company": "远望咨询",
+    "city": "上海",
+    "jobType": "后端",
+    "skills": [
+      "Java",
+      "Spring Boot",
+      "MySQL",
+      "Redis",
+      "接口设计"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "建设行业研究服务后端服务，负责核心接口、数据模型和业务稳定性优化。",
+    "tags": [
+      "后端",
+      "Java",
+      "Spring",
+      "上海",
+      "行业研究服务"
+    ]
+  },
+  {
+    "id": "job-105",
+    "title": "AI应用开发工程师",
+    "company": "远望咨询",
+    "city": "上海",
+    "jobType": "AI",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "LangChain",
+      "Prompt Engineering",
+      "LLM"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "围绕行业研究服务构建智能助手能力，设计工具调用、提示词和评测流程。",
+    "tags": [
+      "AI",
+      "Agent",
+      "大模型",
+      "上海",
+      "行业研究服务"
+    ]
+  },
+  {
+    "id": "job-106",
+    "title": "前端开发实习生",
+    "company": "远望咨询",
+    "city": "上海",
+    "jobType": "前端",
+    "skills": [
+      "JavaScript",
+      "React",
+      "CSS",
+      "接口联调",
+      "组件开发"
+    ],
+    "educationRequirement": "本科在读",
+    "description": "参与行业研究服务页面开发与交互优化，配合完成需求拆解和接口联调。",
+    "tags": [
+      "前端",
+      "实习",
+      "组件",
+      "上海",
+      "行业研究服务"
+    ]
+  },
+  {
+    "id": "job-107",
+    "title": "数据开发工程师",
+    "company": "腾跃人力",
+    "city": "成都",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "Spark",
+      "数据仓库",
+      "ETL"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责招聘流程外包数据链路建设，维护离线数仓、数据质量和指标口径。",
+    "tags": [
+      "数据",
+      "开发",
+      "数仓",
+      "成都",
+      "招聘流程外包"
+    ]
+  },
+  {
+    "id": "job-108",
+    "title": "BI工程师",
+    "company": "腾跃人力",
+    "city": "成都",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "BI",
+      "数据建模",
+      "报表分析",
+      "指标体系"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "搭建招聘流程外包经营分析体系，沉淀数据模型、报表和自助分析能力。",
+    "tags": [
+      "BI",
+      "数据",
+      "看板",
+      "成都",
+      "招聘流程外包"
+    ]
+  },
+  {
+    "id": "job-109",
+    "title": "产品经理",
+    "company": "腾跃人力",
+    "city": "成都",
+    "jobType": "产品",
+    "skills": [
+      "需求分析",
+      "原型设计",
+      "数据分析",
+      "项目推进",
+      "跨团队协作"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责招聘流程外包需求调研、方案设计和迭代推进，持续优化用户体验。",
+    "tags": [
+      "产品",
+      "需求",
+      "增长",
+      "成都",
+      "招聘流程外包"
+    ]
+  },
+  {
+    "id": "job-110",
+    "title": "AI产品经理",
+    "company": "腾跃人力",
+    "city": "成都",
+    "jobType": "产品",
+    "skills": [
+      "Prompt设计",
+      "用户研究",
+      "竞品分析",
+      "PRD",
+      "数据复盘"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "规划招聘流程外包智能化功能，推动需求验证、效果评估和产品落地。",
+    "tags": [
+      "产品",
+      "AI",
+      "大模型",
+      "成都",
+      "招聘流程外包"
+    ]
+  },
+  {
+    "id": "job-111",
+    "title": "Flutter开发工程师",
+    "company": "逐风互动",
+    "city": "成都",
+    "jobType": "移动端",
+    "skills": [
+      "Flutter",
+      "Dart",
+      "状态管理",
+      "移动端调试",
+      "REST API"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "参与互动娱乐产品跨端应用建设，提升页面复用、调试效率和交互一致性。",
+    "tags": [
+      "移动端",
+      "Flutter",
+      "跨端",
+      "成都",
+      "互动娱乐产品"
+    ]
+  },
+  {
+    "id": "job-112",
+    "title": "嵌入式软件工程师",
+    "company": "逐风互动",
+    "city": "成都",
+    "jobType": "嵌入式",
+    "skills": [
+      "C",
+      "C++",
+      "RTOS",
+      "串口通信",
+      "系统调试"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责互动娱乐产品设备端软件开发，完成驱动适配、通信协议和联调测试。",
+    "tags": [
+      "嵌入式",
+      "硬件",
+      "底层",
+      "成都",
+      "互动娱乐产品"
+    ]
+  },
+  {
+    "id": "job-113",
+    "title": "解决方案工程师",
+    "company": "逐风互动",
+    "city": "成都",
+    "jobType": "解决方案",
+    "skills": [
+      "演示讲解",
+      "技术方案",
+      "需求分析",
+      "PPT",
+      "跨团队协同"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "面向互动娱乐产品客户提供售前方案、产品演示和技术落地支持。",
+    "tags": [
+      "售前",
+      "方案",
+      "沟通",
+      "成都",
+      "互动娱乐产品"
+    ]
+  },
+  {
+    "id": "job-114",
+    "title": "B端实施顾问",
+    "company": "逐风互动",
+    "city": "成都",
+    "jobType": "实施",
+    "skills": [
+      "需求沟通",
+      "培训交付",
+      "SQL",
+      "文档编写",
+      "项目管理"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责互动娱乐产品项目交付，完成客户调研、配置实施和培训支持。",
+    "tags": [
+      "实施",
+      "客户成功",
+      "SaaS",
+      "成都",
+      "互动娱乐产品"
+    ]
+  },
+  {
+    "id": "job-115",
+    "title": "Go后端开发工程师",
+    "company": "安数科技",
+    "city": "深圳",
+    "jobType": "后端",
+    "skills": [
+      "Go",
+      "MySQL",
+      "Redis",
+      "微服务",
+      "消息队列"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "参与风控数据服务高并发服务研发，完善服务治理、缓存和异步任务链路。",
+    "tags": [
+      "后端",
+      "Go",
+      "微服务",
+      "深圳",
+      "风控数据服务"
+    ]
+  },
+  {
+    "id": "job-116",
+    "title": "Python后端开发工程师",
+    "company": "安数科技",
+    "city": "深圳",
+    "jobType": "后端",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "PostgreSQL",
+      "Redis",
+      "异步任务"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责风控数据服务的数据接口和后台能力建设，提升服务可维护性和交付效率。",
+    "tags": [
+      "后端",
+      "Python",
+      "FastAPI",
+      "深圳",
+      "风控数据服务"
+    ]
+  },
+  {
+    "id": "job-117",
+    "title": "全栈开发工程师",
+    "company": "安数科技",
+    "city": "深圳",
+    "jobType": "全栈",
+    "skills": [
+      "React",
+      "TypeScript",
+      "Java",
+      "Spring Boot",
+      "SQL"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "端到端负责风控数据服务功能建设，覆盖前端体验、后端接口和上线支持。",
+    "tags": [
+      "全栈",
+      "平台",
+      "交付",
+      "深圳",
+      "风控数据服务"
+    ]
+  },
+  {
+    "id": "job-118",
+    "title": "AI应用开发工程师",
+    "company": "安数科技",
+    "city": "深圳",
+    "jobType": "AI",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "LangChain",
+      "Prompt Engineering",
+      "LLM"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "围绕风控数据服务构建智能助手能力，设计工具调用、提示词和评测流程。",
+    "tags": [
+      "AI",
+      "Agent",
+      "大模型",
+      "深圳",
+      "风控数据服务"
+    ]
+  },
+  {
+    "id": "job-119",
+    "title": "Python后端开发工程师",
+    "company": "新职云",
+    "city": "武汉",
+    "jobType": "后端",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "PostgreSQL",
+      "Redis",
+      "异步任务"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责招聘 SaaS 交付的数据接口和后台能力建设，提升服务可维护性和交付效率。",
+    "tags": [
+      "后端",
+      "Python",
+      "FastAPI",
+      "武汉",
+      "招聘"
+    ]
+  },
+  {
+    "id": "job-120",
+    "title": "全栈开发工程师",
+    "company": "新职云",
+    "city": "武汉",
+    "jobType": "全栈",
+    "skills": [
+      "React",
+      "TypeScript",
+      "Java",
+      "Spring Boot",
+      "SQL"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "端到端负责招聘 SaaS 交付功能建设，覆盖前端体验、后端接口和上线支持。",
+    "tags": [
+      "全栈",
+      "平台",
+      "交付",
+      "武汉",
+      "招聘"
+    ]
+  },
+  {
+    "id": "job-121",
+    "title": "AI应用开发工程师",
+    "company": "新职云",
+    "city": "武汉",
+    "jobType": "AI",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "LangChain",
+      "Prompt Engineering",
+      "LLM"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "围绕招聘 SaaS 交付构建智能助手能力，设计工具调用、提示词和评测流程。",
+    "tags": [
+      "AI",
+      "Agent",
+      "大模型",
+      "武汉",
+      "招聘"
+    ]
+  },
+  {
+    "id": "job-122",
+    "title": "数据分析师",
+    "company": "新职云",
+    "city": "武汉",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "数据可视化",
+      "A/B测试",
+      "统计分析"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "分析招聘 SaaS 交付业务数据，输出指标看板、实验结论和增长建议。",
+    "tags": [
+      "数据",
+      "分析",
+      "策略",
+      "武汉",
+      "招聘"
+    ]
+  },
+  {
+    "id": "job-123",
+    "title": "AI应用开发工程师",
+    "company": "求职星球",
+    "city": "广州",
+    "jobType": "AI",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "LangChain",
+      "Prompt Engineering",
+      "LLM"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "围绕职业内容平台构建智能助手能力，设计工具调用、提示词和评测流程。",
+    "tags": [
+      "AI",
+      "Agent",
+      "大模型",
+      "广州",
+      "职业内容平台"
+    ]
+  },
+  {
+    "id": "job-124",
+    "title": "数据分析师",
+    "company": "求职星球",
+    "city": "广州",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "数据可视化",
+      "A/B测试",
+      "统计分析"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "分析职业内容平台业务数据，输出指标看板、实验结论和增长建议。",
+    "tags": [
+      "数据",
+      "分析",
+      "策略",
+      "广州",
+      "职业内容平台"
+    ]
+  },
+  {
+    "id": "job-125",
+    "title": "数据开发工程师",
+    "company": "求职星球",
+    "city": "广州",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "Spark",
+      "数据仓库",
+      "ETL"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责职业内容平台数据链路建设，维护离线数仓、数据质量和指标口径。",
+    "tags": [
+      "数据",
+      "开发",
+      "数仓",
+      "广州",
+      "职业内容平台"
+    ]
+  },
+  {
+    "id": "job-126",
+    "title": "产品经理",
+    "company": "求职星球",
+    "city": "广州",
+    "jobType": "产品",
+    "skills": [
+      "需求分析",
+      "原型设计",
+      "数据分析",
+      "项目推进",
+      "跨团队协作"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责职业内容平台需求调研、方案设计和迭代推进，持续优化用户体验。",
+    "tags": [
+      "产品",
+      "需求",
+      "增长",
+      "广州",
+      "职业内容平台"
+    ]
+  },
+  {
+    "id": "job-127",
+    "title": "产品经理",
+    "company": "掌上未来",
+    "city": "杭州",
+    "jobType": "产品",
+    "skills": [
+      "需求分析",
+      "原型设计",
+      "数据分析",
+      "项目推进",
+      "跨团队协作"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责移动求职 App需求调研、方案设计和迭代推进，持续优化用户体验。",
+    "tags": [
+      "产品",
+      "需求",
+      "增长",
+      "杭州",
+      "移动求职"
+    ]
+  },
+  {
+    "id": "job-128",
+    "title": "前端开发工程师",
+    "company": "掌上未来",
+    "city": "杭州",
+    "jobType": "前端",
+    "skills": [
+      "React",
+      "TypeScript",
+      "Vite",
+      "Tailwind CSS",
+      "REST API"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责移动求职 App的 Web 端功能开发，参与组件封装、性能优化与业务迭代。",
+    "tags": [
+      "前端",
+      "Web",
+      "React",
+      "杭州",
+      "移动求职"
+    ]
+  },
+  {
+    "id": "job-129",
+    "title": "Java后端开发工程师",
+    "company": "掌上未来",
+    "city": "杭州",
+    "jobType": "后端",
+    "skills": [
+      "Java",
+      "Spring Boot",
+      "MySQL",
+      "Redis",
+      "接口设计"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "建设移动求职 App后端服务，负责核心接口、数据模型和业务稳定性优化。",
+    "tags": [
+      "后端",
+      "Java",
+      "Spring",
+      "杭州",
+      "移动求职"
+    ]
+  },
+  {
+    "id": "job-130",
+    "title": "AI应用开发工程师",
+    "company": "掌上未来",
+    "city": "杭州",
+    "jobType": "AI",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "LangChain",
+      "Prompt Engineering",
+      "LLM"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "围绕移动求职 App构建智能助手能力，设计工具调用、提示词和评测流程。",
+    "tags": [
+      "AI",
+      "Agent",
+      "大模型",
+      "杭州",
+      "移动求职"
+    ]
+  },
+  {
+    "id": "job-131",
+    "title": "数据分析师",
+    "company": "智策引擎",
+    "city": "南京",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "数据可视化",
+      "A/B测试",
+      "统计分析"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "分析算法平台工具业务数据，输出指标看板、实验结论和增长建议。",
+    "tags": [
+      "数据",
+      "分析",
+      "策略",
+      "南京",
+      "算法平台工具"
+    ]
+  },
+  {
+    "id": "job-132",
+    "title": "数据开发工程师",
+    "company": "智策引擎",
+    "city": "南京",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "Spark",
+      "数据仓库",
+      "ETL"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责算法平台工具数据链路建设，维护离线数仓、数据质量和指标口径。",
+    "tags": [
+      "数据",
+      "开发",
+      "数仓",
+      "南京",
+      "算法平台工具"
+    ]
+  },
+  {
+    "id": "job-133",
+    "title": "BI工程师",
+    "company": "智策引擎",
+    "city": "南京",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "BI",
+      "数据建模",
+      "报表分析",
+      "指标体系"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "搭建算法平台工具经营分析体系，沉淀数据模型、报表和自助分析能力。",
+    "tags": [
+      "BI",
+      "数据",
+      "看板",
+      "南京",
+      "算法平台工具"
+    ]
+  },
+  {
+    "id": "job-134",
+    "title": "产品经理",
+    "company": "智策引擎",
+    "city": "南京",
+    "jobType": "产品",
+    "skills": [
+      "需求分析",
+      "原型设计",
+      "数据分析",
+      "项目推进",
+      "跨团队协作"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责算法平台工具需求调研、方案设计和迭代推进，持续优化用户体验。",
+    "tags": [
+      "产品",
+      "需求",
+      "增长",
+      "南京",
+      "算法平台工具"
+    ]
+  },
+  {
+    "id": "job-135",
+    "title": "iOS开发工程师",
+    "company": "启程人力",
+    "city": "西安",
+    "jobType": "移动端",
+    "skills": [
+      "Swift",
+      "iOS",
+      "UIKit",
+      "性能优化",
+      "REST API"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责校园招聘项目 iOS 端研发，参与架构优化、接口联调和体验打磨。",
+    "tags": [
+      "移动端",
+      "iOS",
+      "Swift",
+      "西安",
+      "校园招聘项目"
+    ]
+  },
+  {
+    "id": "job-136",
+    "title": "Flutter开发工程师",
+    "company": "启程人力",
+    "city": "西安",
+    "jobType": "移动端",
+    "skills": [
+      "Flutter",
+      "Dart",
+      "状态管理",
+      "移动端调试",
+      "REST API"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "参与校园招聘项目跨端应用建设，提升页面复用、调试效率和交互一致性。",
+    "tags": [
+      "移动端",
+      "Flutter",
+      "跨端",
+      "西安",
+      "校园招聘项目"
+    ]
+  },
+  {
+    "id": "job-137",
+    "title": "游戏客户端开发工程师",
+    "company": "启程人力",
+    "city": "西安",
+    "jobType": "客户端",
+    "skills": [
+      "C++",
+      "Unity",
+      "性能优化",
+      "图形渲染",
+      "调试"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "参与校园招聘项目客户端功能开发，优化渲染性能、交互反馈和稳定性。",
+    "tags": [
+      "客户端",
+      "游戏",
+      "C++",
+      "西安",
+      "校园招聘项目"
+    ]
+  },
+  {
+    "id": "job-138",
+    "title": "嵌入式软件工程师",
+    "company": "启程人力",
+    "city": "西安",
+    "jobType": "嵌入式",
+    "skills": [
+      "C",
+      "C++",
+      "RTOS",
+      "串口通信",
+      "系统调试"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责校园招聘项目设备端软件开发，完成驱动适配、通信协议和联调测试。",
+    "tags": [
+      "嵌入式",
+      "硬件",
+      "底层",
+      "西安",
+      "校园招聘项目"
+    ]
+  },
+  {
+    "id": "job-139",
+    "title": "Java后端开发工程师",
+    "company": "盾云网络",
+    "city": "北京",
+    "jobType": "后端",
+    "skills": [
+      "Java",
+      "Spring Boot",
+      "MySQL",
+      "Redis",
+      "接口设计"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "建设安全治理平台后端服务，负责核心接口、数据模型和业务稳定性优化。",
+    "tags": [
+      "后端",
+      "Java",
+      "Spring",
+      "北京",
+      "安全治理平台"
+    ]
+  },
+  {
+    "id": "job-140",
+    "title": "Go后端开发工程师",
+    "company": "盾云网络",
+    "city": "北京",
+    "jobType": "后端",
+    "skills": [
+      "Go",
+      "MySQL",
+      "Redis",
+      "微服务",
+      "消息队列"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "参与安全治理平台高并发服务研发，完善服务治理、缓存和异步任务链路。",
+    "tags": [
+      "后端",
+      "Go",
+      "微服务",
+      "北京",
+      "安全治理平台"
+    ]
+  },
+  {
+    "id": "job-141",
+    "title": "Python后端开发工程师",
+    "company": "盾云网络",
+    "city": "北京",
+    "jobType": "后端",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "PostgreSQL",
+      "Redis",
+      "异步任务"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责安全治理平台的数据接口和后台能力建设，提升服务可维护性和交付效率。",
+    "tags": [
+      "后端",
+      "Python",
+      "FastAPI",
+      "北京",
+      "安全治理平台"
+    ]
+  },
+  {
+    "id": "job-142",
+    "title": "全栈开发工程师",
+    "company": "盾云网络",
+    "city": "北京",
+    "jobType": "全栈",
+    "skills": [
+      "React",
+      "TypeScript",
+      "Java",
+      "Spring Boot",
+      "SQL"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "端到端负责安全治理平台功能建设，覆盖前端体验、后端接口和上线支持。",
+    "tags": [
+      "全栈",
+      "平台",
+      "交付",
+      "北京",
+      "安全治理平台"
+    ]
+  },
+  {
+    "id": "job-143",
+    "title": "Go后端开发工程师",
+    "company": "云途科技",
+    "city": "上海",
+    "jobType": "后端",
+    "skills": [
+      "Go",
+      "MySQL",
+      "Redis",
+      "微服务",
+      "消息队列"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "参与企业解决方案高并发服务研发，完善服务治理、缓存和异步任务链路。",
+    "tags": [
+      "后端",
+      "Go",
+      "微服务",
+      "上海",
+      "企业解决方案"
+    ]
+  },
+  {
+    "id": "job-144",
+    "title": "Python后端开发工程师",
+    "company": "云途科技",
+    "city": "上海",
+    "jobType": "后端",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "PostgreSQL",
+      "Redis",
+      "异步任务"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责企业解决方案的数据接口和后台能力建设，提升服务可维护性和交付效率。",
+    "tags": [
+      "后端",
+      "Python",
+      "FastAPI",
+      "上海",
+      "企业解决方案"
+    ]
+  },
+  {
+    "id": "job-145",
+    "title": "全栈开发工程师",
+    "company": "云途科技",
+    "city": "上海",
+    "jobType": "全栈",
+    "skills": [
+      "React",
+      "TypeScript",
+      "Java",
+      "Spring Boot",
+      "SQL"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "端到端负责企业解决方案功能建设，覆盖前端体验、后端接口和上线支持。",
+    "tags": [
+      "全栈",
+      "平台",
+      "交付",
+      "上海",
+      "企业解决方案"
+    ]
+  },
+  {
+    "id": "job-146",
+    "title": "AI应用开发工程师",
+    "company": "云途科技",
+    "city": "上海",
+    "jobType": "AI",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "LangChain",
+      "Prompt Engineering",
+      "LLM"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "围绕企业解决方案构建智能助手能力，设计工具调用、提示词和评测流程。",
+    "tags": [
+      "AI",
+      "Agent",
+      "大模型",
+      "上海",
+      "企业解决方案"
+    ]
+  },
+  {
+    "id": "job-147",
+    "title": "全栈开发工程师",
+    "company": "向阳生涯",
+    "city": "南京",
+    "jobType": "全栈",
+    "skills": [
+      "React",
+      "TypeScript",
+      "Java",
+      "Spring Boot",
+      "SQL"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "端到端负责生涯咨询服务功能建设，覆盖前端体验、后端接口和上线支持。",
+    "tags": [
+      "全栈",
+      "平台",
+      "交付",
+      "南京",
+      "生涯咨询服务"
+    ]
+  },
+  {
+    "id": "job-148",
+    "title": "AI应用开发工程师",
+    "company": "向阳生涯",
+    "city": "南京",
+    "jobType": "AI",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "LangChain",
+      "Prompt Engineering",
+      "LLM"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "围绕生涯咨询服务构建智能助手能力，设计工具调用、提示词和评测流程。",
+    "tags": [
+      "AI",
+      "Agent",
+      "大模型",
+      "南京",
+      "生涯咨询服务"
+    ]
+  },
+  {
+    "id": "job-149",
+    "title": "数据分析师",
+    "company": "向阳生涯",
+    "city": "南京",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "数据可视化",
+      "A/B测试",
+      "统计分析"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "分析生涯咨询服务业务数据，输出指标看板、实验结论和增长建议。",
+    "tags": [
+      "数据",
+      "分析",
+      "策略",
+      "南京",
+      "生涯咨询服务"
+    ]
+  },
+  {
+    "id": "job-150",
+    "title": "数据开发工程师",
+    "company": "向阳生涯",
+    "city": "南京",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "Spark",
+      "数据仓库",
+      "ETL"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责生涯咨询服务数据链路建设，维护离线数仓、数据质量和指标口径。",
+    "tags": [
+      "数据",
+      "开发",
+      "数仓",
+      "南京",
+      "生涯咨询服务"
+    ]
+  },
+  {
+    "id": "job-151",
+    "title": "数据分析师",
+    "company": "北辰云",
+    "city": "北京",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "数据可视化",
+      "A/B测试",
+      "统计分析"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "分析云服务控制台业务数据，输出指标看板、实验结论和增长建议。",
+    "tags": [
+      "数据",
+      "分析",
+      "策略",
+      "北京",
+      "云服务控制台"
+    ]
+  },
+  {
+    "id": "job-152",
+    "title": "产品经理",
+    "company": "北辰云",
+    "city": "北京",
+    "jobType": "产品",
+    "skills": [
+      "需求分析",
+      "原型设计",
+      "数据分析",
+      "项目推进",
+      "跨团队协作"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责云服务控制台需求调研、方案设计和迭代推进，持续优化用户体验。",
+    "tags": [
+      "产品",
+      "需求",
+      "增长",
+      "北京",
+      "云服务控制台"
+    ]
+  },
+  {
+    "id": "job-153",
+    "title": "前端开发工程师",
+    "company": "北辰云",
+    "city": "北京",
+    "jobType": "前端",
+    "skills": [
+      "React",
+      "TypeScript",
+      "Vite",
+      "Tailwind CSS",
+      "REST API"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责云服务控制台的 Web 端功能开发，参与组件封装、性能优化与业务迭代。",
+    "tags": [
+      "前端",
+      "Web",
+      "React",
+      "北京",
+      "云服务控制台"
+    ]
+  },
+  {
+    "id": "job-154",
+    "title": "Java后端开发工程师",
+    "company": "北辰云",
+    "city": "北京",
+    "jobType": "后端",
+    "skills": [
+      "Java",
+      "Spring Boot",
+      "MySQL",
+      "Redis",
+      "接口设计"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "建设云服务控制台后端服务，负责核心接口、数据模型和业务稳定性优化。",
+    "tags": [
+      "后端",
+      "Java",
+      "Spring",
+      "北京",
+      "云服务控制台"
+    ]
+  },
+  {
+    "id": "job-155",
+    "title": "机器学习平台工程师",
+    "company": "南栖科技",
+    "city": "深圳",
+    "jobType": "AI",
+    "skills": [
+      "Python",
+      "Docker",
+      "Kubernetes",
+      "MLOps",
+      "模型部署"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "建设跨境电商系统模型训练、部署和监控平台，提升算法上线效率。",
+    "tags": [
+      "AI",
+      "MLOps",
+      "平台",
+      "深圳",
+      "跨境电商系统"
+    ]
+  },
+  {
+    "id": "job-156",
+    "title": "数据分析师",
+    "company": "南栖科技",
+    "city": "深圳",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "数据可视化",
+      "A/B测试",
+      "统计分析"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "分析跨境电商系统业务数据，输出指标看板、实验结论和增长建议。",
+    "tags": [
+      "数据",
+      "分析",
+      "策略",
+      "深圳",
+      "跨境电商系统"
+    ]
+  },
+  {
+    "id": "job-157",
+    "title": "数据开发工程师",
+    "company": "南栖科技",
+    "city": "深圳",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "Spark",
+      "数据仓库",
+      "ETL"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责跨境电商系统数据链路建设，维护离线数仓、数据质量和指标口径。",
+    "tags": [
+      "数据",
+      "开发",
+      "数仓",
+      "深圳",
+      "跨境电商系统"
+    ]
+  },
+  {
+    "id": "job-158",
+    "title": "BI工程师",
+    "company": "南栖科技",
+    "city": "深圳",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "BI",
+      "数据建模",
+      "报表分析",
+      "指标体系"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "搭建跨境电商系统经营分析体系，沉淀数据模型、报表和自助分析能力。",
+    "tags": [
+      "BI",
+      "数据",
+      "看板",
+      "深圳",
+      "跨境电商系统"
+    ]
+  },
+  {
+    "id": "job-159",
+    "title": "Android开发工程师",
+    "company": "澜舟数据",
+    "city": "杭州",
+    "jobType": "移动端",
+    "skills": [
+      "Kotlin",
+      "Android",
+      "Jetpack",
+      "性能优化",
+      "REST API"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责数据开发平台 Android 端功能开发，优化稳定性、性能和用户体验。",
+    "tags": [
+      "移动端",
+      "Android",
+      "Kotlin",
+      "杭州",
+      "数据开发平台"
+    ]
+  },
+  {
+    "id": "job-160",
+    "title": "iOS开发工程师",
+    "company": "澜舟数据",
+    "city": "杭州",
+    "jobType": "移动端",
+    "skills": [
+      "Swift",
+      "iOS",
+      "UIKit",
+      "性能优化",
+      "REST API"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责数据开发平台 iOS 端研发，参与架构优化、接口联调和体验打磨。",
+    "tags": [
+      "移动端",
+      "iOS",
+      "Swift",
+      "杭州",
+      "数据开发平台"
+    ]
+  },
+  {
+    "id": "job-161",
+    "title": "Flutter开发工程师",
+    "company": "澜舟数据",
+    "city": "杭州",
+    "jobType": "移动端",
+    "skills": [
+      "Flutter",
+      "Dart",
+      "状态管理",
+      "移动端调试",
+      "REST API"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "参与数据开发平台跨端应用建设，提升页面复用、调试效率和交互一致性。",
+    "tags": [
+      "移动端",
+      "Flutter",
+      "跨端",
+      "杭州",
+      "数据开发平台"
+    ]
+  },
+  {
+    "id": "job-162",
+    "title": "游戏客户端开发工程师",
+    "company": "澜舟数据",
+    "city": "杭州",
+    "jobType": "客户端",
+    "skills": [
+      "C++",
+      "Unity",
+      "性能优化",
+      "图形渲染",
+      "调试"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "参与数据开发平台客户端功能开发，优化渲染性能、交互反馈和稳定性。",
+    "tags": [
+      "客户端",
+      "游戏",
+      "C++",
+      "杭州",
+      "数据开发平台"
+    ]
+  },
+  {
+    "id": "job-163",
+    "title": "前端开发实习生",
+    "company": "锐意机器人",
+    "city": "苏州",
+    "jobType": "前端",
+    "skills": [
+      "JavaScript",
+      "React",
+      "CSS",
+      "接口联调",
+      "组件开发"
+    ],
+    "educationRequirement": "本科在读",
+    "description": "参与工业机器人页面开发与交互优化，配合完成需求拆解和接口联调。",
+    "tags": [
+      "前端",
+      "实习",
+      "组件",
+      "苏州",
+      "工业机器人"
+    ]
+  },
+  {
+    "id": "job-164",
+    "title": "Java后端开发工程师",
+    "company": "锐意机器人",
+    "city": "苏州",
+    "jobType": "后端",
+    "skills": [
+      "Java",
+      "Spring Boot",
+      "MySQL",
+      "Redis",
+      "接口设计"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "建设工业机器人后端服务，负责核心接口、数据模型和业务稳定性优化。",
+    "tags": [
+      "后端",
+      "Java",
+      "Spring",
+      "苏州",
+      "工业机器人"
+    ]
+  },
+  {
+    "id": "job-165",
+    "title": "Go后端开发工程师",
+    "company": "锐意机器人",
+    "city": "苏州",
+    "jobType": "后端",
+    "skills": [
+      "Go",
+      "MySQL",
+      "Redis",
+      "微服务",
+      "消息队列"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "参与工业机器人高并发服务研发，完善服务治理、缓存和异步任务链路。",
+    "tags": [
+      "后端",
+      "Go",
+      "微服务",
+      "苏州",
+      "工业机器人"
+    ]
+  },
+  {
+    "id": "job-166",
+    "title": "Python后端开发工程师",
+    "company": "锐意机器人",
+    "city": "苏州",
+    "jobType": "后端",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "PostgreSQL",
+      "Redis",
+      "异步任务"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责工业机器人的数据接口和后台能力建设，提升服务可维护性和交付效率。",
+    "tags": [
+      "后端",
+      "Python",
+      "FastAPI",
+      "苏州",
+      "工业机器人"
+    ]
+  },
+  {
+    "id": "job-167",
+    "title": "Java后端开发工程师",
+    "company": "融策金融",
+    "city": "上海",
+    "jobType": "后端",
+    "skills": [
+      "Java",
+      "Spring Boot",
+      "MySQL",
+      "Redis",
+      "接口设计"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "建设金融科技业务后端服务，负责核心接口、数据模型和业务稳定性优化。",
+    "tags": [
+      "后端",
+      "Java",
+      "Spring",
+      "上海",
+      "金融科技业务"
+    ]
+  },
+  {
+    "id": "job-168",
+    "title": "Go后端开发工程师",
+    "company": "融策金融",
+    "city": "上海",
+    "jobType": "后端",
+    "skills": [
+      "Go",
+      "MySQL",
+      "Redis",
+      "微服务",
+      "消息队列"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "参与金融科技业务高并发服务研发，完善服务治理、缓存和异步任务链路。",
+    "tags": [
+      "后端",
+      "Go",
+      "微服务",
+      "上海",
+      "金融科技业务"
+    ]
+  },
+  {
+    "id": "job-169",
+    "title": "Python后端开发工程师",
+    "company": "融策金融",
+    "city": "上海",
+    "jobType": "后端",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "PostgreSQL",
+      "Redis",
+      "异步任务"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责金融科技业务的数据接口和后台能力建设，提升服务可维护性和交付效率。",
+    "tags": [
+      "后端",
+      "Python",
+      "FastAPI",
+      "上海",
+      "金融科技业务"
+    ]
+  },
+  {
+    "id": "job-170",
+    "title": "全栈开发工程师",
+    "company": "融策金融",
+    "city": "上海",
+    "jobType": "全栈",
+    "skills": [
+      "React",
+      "TypeScript",
+      "Java",
+      "Spring Boot",
+      "SQL"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "端到端负责金融科技业务功能建设，覆盖前端体验、后端接口和上线支持。",
+    "tags": [
+      "全栈",
+      "平台",
+      "交付",
+      "上海",
+      "金融科技业务"
+    ]
+  },
+  {
+    "id": "job-171",
+    "title": "Python后端开发工程师",
+    "company": "医智联",
+    "city": "广州",
+    "jobType": "后端",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "PostgreSQL",
+      "Redis",
+      "异步任务"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责医疗信息化的数据接口和后台能力建设，提升服务可维护性和交付效率。",
+    "tags": [
+      "后端",
+      "Python",
+      "FastAPI",
+      "广州",
+      "医疗信息化"
+    ]
+  },
+  {
+    "id": "job-172",
+    "title": "全栈开发工程师",
+    "company": "医智联",
+    "city": "广州",
+    "jobType": "全栈",
+    "skills": [
+      "React",
+      "TypeScript",
+      "Java",
+      "Spring Boot",
+      "SQL"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "端到端负责医疗信息化功能建设，覆盖前端体验、后端接口和上线支持。",
+    "tags": [
+      "全栈",
+      "平台",
+      "交付",
+      "广州",
+      "医疗信息化"
+    ]
+  },
+  {
+    "id": "job-173",
+    "title": "AI应用开发工程师",
+    "company": "医智联",
+    "city": "广州",
+    "jobType": "AI",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "LangChain",
+      "Prompt Engineering",
+      "LLM"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "围绕医疗信息化构建智能助手能力，设计工具调用、提示词和评测流程。",
+    "tags": [
+      "AI",
+      "Agent",
+      "大模型",
+      "广州",
+      "医疗信息化"
+    ]
+  },
+  {
+    "id": "job-174",
+    "title": "数据分析师",
+    "company": "医智联",
+    "city": "广州",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "数据可视化",
+      "A/B测试",
+      "统计分析"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "分析医疗信息化业务数据，输出指标看板、实验结论和增长建议。",
+    "tags": [
+      "数据",
+      "分析",
+      "策略",
+      "广州",
+      "医疗信息化"
+    ]
+  },
+  {
+    "id": "job-175",
+    "title": "AI应用开发工程师",
+    "company": "禾木零售",
+    "city": "成都",
+    "jobType": "AI",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "LangChain",
+      "Prompt Engineering",
+      "LLM"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "围绕新零售门店系统构建智能助手能力，设计工具调用、提示词和评测流程。",
+    "tags": [
+      "AI",
+      "Agent",
+      "大模型",
+      "成都",
+      "新零售门店系统"
+    ]
+  },
+  {
+    "id": "job-176",
+    "title": "数据分析师",
+    "company": "禾木零售",
+    "city": "成都",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "数据可视化",
+      "A/B测试",
+      "统计分析"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "分析新零售门店系统业务数据，输出指标看板、实验结论和增长建议。",
+    "tags": [
+      "数据",
+      "分析",
+      "策略",
+      "成都",
+      "新零售门店系统"
+    ]
+  },
+  {
+    "id": "job-177",
+    "title": "产品经理",
+    "company": "禾木零售",
+    "city": "成都",
+    "jobType": "产品",
+    "skills": [
+      "需求分析",
+      "原型设计",
+      "数据分析",
+      "项目推进",
+      "跨团队协作"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责新零售门店系统需求调研、方案设计和迭代推进，持续优化用户体验。",
+    "tags": [
+      "产品",
+      "需求",
+      "增长",
+      "成都",
+      "新零售门店系统"
+    ]
+  },
+  {
+    "id": "job-178",
+    "title": "前端开发工程师",
+    "company": "禾木零售",
+    "city": "成都",
+    "jobType": "前端",
+    "skills": [
+      "React",
+      "TypeScript",
+      "Vite",
+      "Tailwind CSS",
+      "REST API"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责新零售门店系统的 Web 端功能开发，参与组件封装、性能优化与业务迭代。",
+    "tags": [
+      "前端",
+      "Web",
+      "React",
+      "成都",
+      "新零售门店系统"
+    ]
+  },
+  {
+    "id": "job-179",
+    "title": "计算机视觉算法工程师",
+    "company": "天枢物流",
+    "city": "武汉",
+    "jobType": "算法",
+    "skills": [
+      "Python",
+      "OpenCV",
+      "PyTorch",
+      "图像识别",
+      "模型部署"
+    ],
+    "educationRequirement": "硕士优先",
+    "description": "研发智慧物流调度视觉识别能力，负责数据清洗、模型训练和部署验证。",
+    "tags": [
+      "算法",
+      "CV",
+      "PyTorch",
+      "武汉",
+      "智慧物流调度"
+    ]
+  },
+  {
+    "id": "job-180",
+    "title": "机器学习平台工程师",
+    "company": "天枢物流",
+    "city": "武汉",
+    "jobType": "AI",
+    "skills": [
+      "Python",
+      "Docker",
+      "Kubernetes",
+      "MLOps",
+      "模型部署"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "建设智慧物流调度模型训练、部署和监控平台，提升算法上线效率。",
+    "tags": [
+      "AI",
+      "MLOps",
+      "平台",
+      "武汉",
+      "智慧物流调度"
+    ]
+  },
+  {
+    "id": "job-181",
+    "title": "数据分析师",
+    "company": "天枢物流",
+    "city": "武汉",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "数据可视化",
+      "A/B测试",
+      "统计分析"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "分析智慧物流调度业务数据，输出指标看板、实验结论和增长建议。",
+    "tags": [
+      "数据",
+      "分析",
+      "策略",
+      "武汉",
+      "智慧物流调度"
+    ]
+  },
+  {
+    "id": "job-182",
+    "title": "数据开发工程师",
+    "company": "天枢物流",
+    "city": "武汉",
+    "jobType": "数据",
+    "skills": [
+      "SQL",
+      "Python",
+      "Spark",
+      "数据仓库",
+      "ETL"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责智慧物流调度数据链路建设，维护离线数仓、数据质量和指标口径。",
+    "tags": [
+      "数据",
+      "开发",
+      "数仓",
+      "武汉",
+      "智慧物流调度"
+    ]
+  },
+  {
+    "id": "job-183",
+    "title": "风控策略工程师",
+    "company": "鲸准企服",
+    "city": "南京",
+    "jobType": "风控",
+    "skills": [
+      "SQL",
+      "Python",
+      "规则引擎",
+      "风险控制",
+      "报表分析"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "建设企业服务平台风控策略，完善规则监控、效果评估和风险识别能力。",
+    "tags": [
+      "风控",
+      "策略",
+      "数据",
+      "南京",
+      "企业服务平台"
+    ]
+  },
+  {
+    "id": "job-184",
+    "title": "Android开发工程师",
+    "company": "鲸准企服",
+    "city": "南京",
+    "jobType": "移动端",
+    "skills": [
+      "Kotlin",
+      "Android",
+      "Jetpack",
+      "性能优化",
+      "REST API"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责企业服务平台 Android 端功能开发，优化稳定性、性能和用户体验。",
+    "tags": [
+      "移动端",
+      "Android",
+      "Kotlin",
+      "南京",
+      "企业服务平台"
+    ]
+  },
+  {
+    "id": "job-185",
+    "title": "iOS开发工程师",
+    "company": "鲸准企服",
+    "city": "南京",
+    "jobType": "移动端",
+    "skills": [
+      "Swift",
+      "iOS",
+      "UIKit",
+      "性能优化",
+      "REST API"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责企业服务平台 iOS 端研发，参与架构优化、接口联调和体验打磨。",
+    "tags": [
+      "移动端",
+      "iOS",
+      "Swift",
+      "南京",
+      "企业服务平台"
+    ]
+  },
+  {
+    "id": "job-186",
+    "title": "Flutter开发工程师",
+    "company": "鲸准企服",
+    "city": "南京",
+    "jobType": "移动端",
+    "skills": [
+      "Flutter",
+      "Dart",
+      "状态管理",
+      "移动端调试",
+      "REST API"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "参与企业服务平台跨端应用建设，提升页面复用、调试效率和交互一致性。",
+    "tags": [
+      "移动端",
+      "Flutter",
+      "跨端",
+      "南京",
+      "企业服务平台"
+    ]
+  },
+  {
+    "id": "job-187",
+    "title": "前端开发工程师",
+    "company": "曜石游戏",
+    "city": "成都",
+    "jobType": "前端",
+    "skills": [
+      "React",
+      "TypeScript",
+      "Vite",
+      "Tailwind CSS",
+      "REST API"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责游戏研发工具的 Web 端功能开发，参与组件封装、性能优化与业务迭代。",
+    "tags": [
+      "前端",
+      "Web",
+      "React",
+      "成都",
+      "游戏研发工具"
+    ]
+  },
+  {
+    "id": "job-188",
+    "title": "前端开发实习生",
+    "company": "曜石游戏",
+    "city": "成都",
+    "jobType": "前端",
+    "skills": [
+      "JavaScript",
+      "React",
+      "CSS",
+      "接口联调",
+      "组件开发"
+    ],
+    "educationRequirement": "本科在读",
+    "description": "参与游戏研发工具页面开发与交互优化，配合完成需求拆解和接口联调。",
+    "tags": [
+      "前端",
+      "实习",
+      "组件",
+      "成都",
+      "游戏研发工具"
+    ]
+  },
+  {
+    "id": "job-189",
+    "title": "Java后端开发工程师",
+    "company": "曜石游戏",
+    "city": "成都",
+    "jobType": "后端",
+    "skills": [
+      "Java",
+      "Spring Boot",
+      "MySQL",
+      "Redis",
+      "接口设计"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "建设游戏研发工具后端服务，负责核心接口、数据模型和业务稳定性优化。",
+    "tags": [
+      "后端",
+      "Java",
+      "Spring",
+      "成都",
+      "游戏研发工具"
+    ]
+  },
+  {
+    "id": "job-190",
+    "title": "Go后端开发工程师",
+    "company": "曜石游戏",
+    "city": "成都",
+    "jobType": "后端",
+    "skills": [
+      "Go",
+      "MySQL",
+      "Redis",
+      "微服务",
+      "消息队列"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "参与游戏研发工具高并发服务研发，完善服务治理、缓存和异步任务链路。",
+    "tags": [
+      "后端",
+      "Go",
+      "微服务",
+      "成都",
+      "游戏研发工具"
+    ]
+  },
+  {
+    "id": "job-191",
+    "title": "前端开发实习生",
+    "company": "晴川出行",
+    "city": "杭州",
+    "jobType": "前端",
+    "skills": [
+      "JavaScript",
+      "React",
+      "CSS",
+      "接口联调",
+      "组件开发"
+    ],
+    "educationRequirement": "本科在读",
+    "description": "参与本地出行服务页面开发与交互优化，配合完成需求拆解和接口联调。",
+    "tags": [
+      "前端",
+      "实习",
+      "组件",
+      "杭州",
+      "本地出行服务"
+    ]
+  },
+  {
+    "id": "job-192",
+    "title": "Java后端开发工程师",
+    "company": "晴川出行",
+    "city": "杭州",
+    "jobType": "后端",
+    "skills": [
+      "Java",
+      "Spring Boot",
+      "MySQL",
+      "Redis",
+      "接口设计"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "建设本地出行服务后端服务，负责核心接口、数据模型和业务稳定性优化。",
+    "tags": [
+      "后端",
+      "Java",
+      "Spring",
+      "杭州",
+      "本地出行服务"
+    ]
+  },
+  {
+    "id": "job-193",
+    "title": "Go后端开发工程师",
+    "company": "晴川出行",
+    "city": "杭州",
+    "jobType": "后端",
+    "skills": [
+      "Go",
+      "MySQL",
+      "Redis",
+      "微服务",
+      "消息队列"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "参与本地出行服务高并发服务研发，完善服务治理、缓存和异步任务链路。",
+    "tags": [
+      "后端",
+      "Go",
+      "微服务",
+      "杭州",
+      "本地出行服务"
+    ]
+  },
+  {
+    "id": "job-194",
+    "title": "Python后端开发工程师",
+    "company": "晴川出行",
+    "city": "杭州",
+    "jobType": "后端",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "PostgreSQL",
+      "Redis",
+      "异步任务"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责本地出行服务的数据接口和后台能力建设，提升服务可维护性和交付效率。",
+    "tags": [
+      "后端",
+      "Python",
+      "FastAPI",
+      "杭州",
+      "本地出行服务"
+    ]
+  },
+  {
+    "id": "job-195",
+    "title": "Go后端开发工程师",
+    "company": "云上能源",
+    "city": "西安",
+    "jobType": "后端",
+    "skills": [
+      "Go",
+      "MySQL",
+      "Redis",
+      "微服务",
+      "消息队列"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "参与能源监测平台高并发服务研发，完善服务治理、缓存和异步任务链路。",
+    "tags": [
+      "后端",
+      "Go",
+      "微服务",
+      "西安",
+      "能源监测平台"
+    ]
+  },
+  {
+    "id": "job-196",
+    "title": "Python后端开发工程师",
+    "company": "云上能源",
+    "city": "西安",
+    "jobType": "后端",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "PostgreSQL",
+      "Redis",
+      "异步任务"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "负责能源监测平台的数据接口和后台能力建设，提升服务可维护性和交付效率。",
+    "tags": [
+      "后端",
+      "Python",
+      "FastAPI",
+      "西安",
+      "能源监测平台"
+    ]
+  },
+  {
+    "id": "job-197",
+    "title": "全栈开发工程师",
+    "company": "云上能源",
+    "city": "西安",
+    "jobType": "全栈",
+    "skills": [
+      "React",
+      "TypeScript",
+      "Java",
+      "Spring Boot",
+      "SQL"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "端到端负责能源监测平台功能建设，覆盖前端体验、后端接口和上线支持。",
+    "tags": [
+      "全栈",
+      "平台",
+      "交付",
+      "西安",
+      "能源监测平台"
+    ]
+  },
+  {
+    "id": "job-198",
+    "title": "AI应用开发工程师",
+    "company": "云上能源",
+    "city": "西安",
+    "jobType": "AI",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "LangChain",
+      "Prompt Engineering",
+      "LLM"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "围绕能源监测平台构建智能助手能力，设计工具调用、提示词和评测流程。",
+    "tags": [
+      "AI",
+      "Agent",
+      "大模型",
+      "西安",
+      "能源监测平台"
+    ]
+  },
+  {
+    "id": "job-199",
+    "title": "Java后端开发工程师",
+    "company": "墨云影像",
+    "city": "深圳",
+    "jobType": "后端",
+    "skills": [
+      "Java",
+      "Spring Boot",
+      "MySQL",
+      "Redis",
+      "接口设计"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "建设视觉内容工具后端服务，负责核心接口、数据模型和业务稳定性优化。",
+    "tags": [
+      "后端",
+      "Java",
+      "Spring",
+      "深圳",
+      "视觉内容工具"
+    ]
+  },
+  {
+    "id": "job-200",
+    "title": "AI应用开发工程师",
+    "company": "墨云影像",
+    "city": "深圳",
+    "jobType": "AI",
+    "skills": [
+      "Python",
+      "FastAPI",
+      "LangChain",
+      "Prompt Engineering",
+      "LLM"
+    ],
+    "educationRequirement": "本科及以上",
+    "description": "围绕视觉内容工具构建智能助手能力，设计工具调用、提示词和评测流程。",
+    "tags": [
+      "AI",
+      "Agent",
+      "大模型",
+      "深圳",
+      "视觉内容工具"
+    ]
+  }
+]

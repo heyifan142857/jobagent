@@ -1,0 +1,90 @@
+# assignment
+/assignment
+
+# codex
+.codex
+AGENT.md
+
+# system
+.DS_Store
+Thumbs.db
+.vscode
+.idea/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+*.db
+logs/
+
+# env
+**/.env
+**/.env.*
+**/*.env
+!**/.env.example
+!**/.env.*.example
+!**/*.env.example
+agent-interview-agent-design-notes.md
+
+# frontend
+frontend/node_modules
+frontend/dist
+frontend/coverage
+
+# backend
+backend/target
+backend/.mvn/wrapper/maven-wrapper.jar
+backend/.idea
+backend/*.db
+backend/uploads
+backend/logs
+
+# agent-service
+agent-service/.venv
+agent-service/venv
+.venv311/
+agent-service/.pytest_cache
+agent-service/.coverage
+agent-service/htmlcov
+agent-service/*.db
+agent-service/uploads
+agent-service/logs
+agent-service/rag
+frontend/rag
+/rag/chroma/
+
+# shared runtime data
+data/runtime
+
+# claude
+CLAUDE.md
+
+agent-service/.python-local/
+
+# Local configuration and credentials
+.aws/
+.agents/
+.cursor/
+*.pem
+*.key
+*.p12
+*.pfx
+*.patch
+!agent-service/app/slowapi.env
+
+# Presentations, reports and personal material
+*.pptx
+*.docx
+*.pdf
+*report*.md
+*报告*
+/iter3.md
+/show.md
+/docs/defense*
+/docs/archive/
+/docs/iter*
+/docs/demo-video.md
+/docs/*review.md
+/eval/
+/example/*
+!/example/resume.txt
+!/example/resume-flawed-3-sloppy.md

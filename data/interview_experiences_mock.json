@@ -1,0 +1,122 @@
+[
+  {
+    "company": "云帆科技",
+    "role": "Java 后端",
+    "topic": "Spring 与数据库",
+    "round": "技术面二面",
+    "summary": "手撕 SQL 索引与慢查询，追问 Spring 事务传播；最后聊了一个支付场景下的幂等设计。",
+    "highlights": ["事务", "MySQL 索引", "接口幂等"],
+    "source": "mock-interview-bank",
+    "tags": ["Java", "Spring", "MySQL"],
+    "difficulty": "medium",
+    "fetchedAt": "2026-05-07T00:00:00Z"
+  },
+  {
+    "company": "星河智联",
+    "role": "前端开发",
+    "topic": "React 与性能",
+    "round": "一面",
+    "summary": "问了虚拟列表、Bundle 拆包、以及一个跨域场景下如何与后端联调。",
+    "highlights": ["Vite", "性能优化", "联调"],
+    "source": "mock-interview-bank",
+    "tags": ["React", "TypeScript", "前端"],
+    "difficulty": "easy",
+    "fetchedAt": "2026-05-07T00:00:00Z"
+  },
+  {
+    "company": "示例星云科技",
+    "role": "Go 后端",
+    "topic": "微服务与治理",
+    "round": "技术面一面",
+    "summary": "问了 gRPC 与 REST 选型、超时与重试策略；手写一道字符串处理题后聊了 Kubernetes 部署经验。",
+    "highlights": ["Go", "gRPC", "K8s"],
+    "source": "mock-interview-bank",
+    "tags": ["Go", "微服务", "后端"],
+    "difficulty": "medium",
+    "fetchedAt": "2026-05-08T03:00:00Z"
+  },
+  {
+    "company": "启航智能",
+    "role": "大模型应用",
+    "topic": "Agent 与工具调用",
+    "round": "技术面",
+    "summary": "让设计一个「检索 + 调用工具」的多轮流程；追问评测集怎么做、如何处理工具失败与幻觉。",
+    "highlights": ["LangChain", "工具调用", "评测"],
+    "source": "mock-interview-bank",
+    "tags": ["LLM", "Agent", "RAG"],
+    "difficulty": "hard",
+    "fetchedAt": "2026-05-08T03:05:00Z"
+  },
+  {
+    "company": "跃迁教育",
+    "role": "Python 后端",
+    "topic": "实习一面",
+    "round": "远程视频",
+    "summary": "问了 RESTful 设计、JWT 与 Session 区别；有一道 SQL 联表；最后用 FastAPI 口述了一个分页接口怎么写。",
+    "highlights": ["FastAPI", "SQL", "实习"],
+    "source": "mock-interview-bank",
+    "tags": ["Python", "实习", "后端"],
+    "difficulty": "easy",
+    "fetchedAt": "2026-05-08T03:10:00Z"
+  },
+  {
+    "company": "蓝桥人才",
+    "role": "后端工程师",
+    "topic": "缓存与一致性",
+    "round": "二面",
+    "summary": "从缓存穿透/击穿/雪崩问到延迟双删；接着让口述一个点赞计数的 Redis + DB 方案。",
+    "highlights": ["Redis", "一致性", "高并发"],
+    "source": "mock-interview-bank",
+    "tags": ["Redis", "后端", "架构"],
+    "difficulty": "medium",
+    "fetchedAt": "2026-05-08T03:15:00Z"
+  },
+  {
+    "company": "互联网大厂（匿名）",
+    "role": "后端工程师",
+    "topic": "系统设计",
+    "round": "现场面",
+    "summary": "白板设计秒杀库存扣减：分布式锁、库存预热、MQ 削峰、降级策略各问了一轮。",
+    "highlights": ["秒杀", "分布式锁", "MQ"],
+    "source": "mock-interview-bank",
+    "tags": ["系统设计", "高并发", "后端"],
+    "difficulty": "hard",
+    "fetchedAt": "2026-05-08T03:20:00Z"
+  },
+  {
+    "company": "某外企研发中心",
+    "role": "软件工程师",
+    "topic": "英文 + 算法",
+    "round": "ONSITE",
+    "summary": "前半段英文自我介绍与项目；后半两道 LeetCode 中等，追问时间与空间复杂度。",
+    "highlights": ["英文", "算法", "复杂度"],
+    "source": "mock-interview-bank",
+    "tags": ["算法", "英文", "校招"],
+    "difficulty": "medium",
+    "fetchedAt": "2026-05-08T03:25:00Z"
+  },
+  {
+    "company": "本地 SaaS",
+    "role": "全栈偏后端",
+    "topic": "项目深挖",
+    "round": "三面总监",
+    "summary": "全程追问简历里的「求职助手 Agent」项目：工具路由怎么做、如何做会话持久化、上线出过什么坑。",
+    "highlights": ["项目深挖", "Agent", "落地"],
+    "source": "mock-interview-bank",
+    "tags": ["项目", "Agent", "全栈"],
+    "difficulty": "medium",
+    "fetchedAt": "2026-05-08T03:30:00Z"
+  },
+  {
+    "company": "国企数字化部门",
+    "role": "后端工程师",
+    "topic": "综合",
+    "round": "结构化面试",
+    "summary": "半结构化提问职业规划、稳定性期望；技术侧问了数据库范式与权限模型，难度适中偏稳健。",
+    "highlights": ["职业规划", "数据库基础", "稳定性"],
+    "source": "mock-interview-bank",
+    "tags": ["国企", "后端", "综合"],
+    "difficulty": "easy",
+    "fetchedAt": "2026-05-08T03:35:00Z"
+  }
+]

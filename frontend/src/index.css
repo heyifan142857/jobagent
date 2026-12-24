@@ -1,0 +1,493 @@
+@import "tailwindcss";
+
+:root {
+  font-family: "Space Grotesk", "IBM Plex Sans SC", "Noto Sans SC", sans-serif;
+  color: #0f172a;
+  background:
+    radial-gradient(circle at top left, rgba(251, 191, 36, 0.22), transparent 28%),
+    radial-gradient(circle at right 20%, rgba(59, 130, 246, 0.16), transparent 24%),
+    linear-gradient(180deg, #fffdf8 0%, #f8fafc 45%, #eef4ff 100%);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  color: #0f172a;
+  background:
+    radial-gradient(circle at top left, rgba(251, 191, 36, 0.22), transparent 28%),
+    radial-gradient(circle at right 20%, rgba(59, 130, 246, 0.16), transparent 24%),
+    linear-gradient(180deg, #fffdf8 0%, #f8fafc 45%, #eef4ff 100%);
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+::selection {
+  background: rgba(251, 191, 36, 0.35);
+}
+
+/* 聊天气泡 Markdown 排版 */
+.chat-markdown {
+  overflow-wrap: anywhere;
+}
+
+.chat-markdown > *:first-child {
+  margin-top: 0;
+}
+
+.chat-markdown > *:last-child {
+  margin-bottom: 0;
+}
+
+.chat-markdown p {
+  margin-bottom: 0.5rem;
+  white-space: pre-wrap;
+}
+
+.chat-markdown h1,
+.chat-markdown h2,
+.chat-markdown h3,
+.chat-markdown h4 {
+  margin-top: 0.75rem;
+  margin-bottom: 0.35rem;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.chat-markdown h1 {
+  font-size: 1rem;
+}
+
+.chat-markdown h2,
+.chat-markdown h3,
+.chat-markdown h4 {
+  font-size: 0.95rem;
+}
+
+.chat-markdown ul,
+.chat-markdown ol {
+  margin-bottom: 0.5rem;
+  padding-left: 1.15rem;
+}
+
+.chat-markdown ul {
+  list-style-type: disc;
+}
+
+.chat-markdown ol {
+  list-style-type: decimal;
+}
+
+.chat-markdown li {
+  margin-bottom: 0.2rem;
+  padding-left: 0.1rem;
+}
+
+.chat-markdown li > p {
+  margin-bottom: 0.2rem;
+}
+
+.chat-markdown strong {
+  font-weight: 650;
+}
+
+.chat-markdown a {
+  color: #d97706;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.chat-markdown code {
+  border-radius: 0.375rem;
+  background: #f1f5f9;
+  padding: 0.08rem 0.3rem;
+  color: #334155;
+  font-size: 0.92em;
+}
+
+.chat-markdown pre {
+  margin: 0.5rem 0;
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 0.75rem;
+  background: #0f172a;
+  padding: 0.75rem;
+  color: #e2e8f0;
+}
+
+.chat-markdown pre code {
+  background: transparent;
+  padding: 0;
+  color: inherit;
+}
+
+.chat-markdown blockquote {
+  margin: 0.5rem 0;
+  border-left: 3px solid #f59e0b;
+  padding-left: 0.75rem;
+  color: #475569;
+}
+
+.chat-markdown table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.chat-markdown th,
+.chat-markdown td {
+  border: 1px solid #e2e8f0;
+  padding: 0.3rem 0.45rem;
+  text-align: left;
+}
+
+.chat-markdown hr {
+  margin: 0.75rem 0;
+  border: 0;
+  border-top: 1px solid rgba(148, 163, 184, 0.35);
+}
+
+/* 简历 Markdown 预览排版 */
+.resume-preview,
+.resume-preview-dark {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.resume-preview pre,
+.resume-preview-dark pre,
+.resume-preview table,
+.resume-preview-dark table {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.resume-preview table,
+.resume-preview-dark table {
+  display: block;
+}
+
+.resume-preview img,
+.resume-preview-dark img {
+  max-width: 100%;
+  height: auto;
+}
+
+.resume-preview h1,
+.resume-preview h2,
+.resume-preview h3 {
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+  margin-top: 0.5rem;
+}
+
+.resume-preview h1:first-child,
+.resume-preview h2:first-child,
+.resume-preview h3:first-child {
+  margin-top: 0;
+}
+
+.resume-preview h1 {
+  font-size: 1.25rem;
+}
+
+.resume-preview h2 {
+  font-size: 1.1rem;
+}
+
+.resume-preview h3 {
+  font-size: 1rem;
+}
+
+.resume-preview p {
+  margin-bottom: 0.25rem;
+  line-height: 1.5;
+}
+
+.resume-preview ul,
+.resume-preview ol {
+  margin-bottom: 0.25rem;
+  padding-left: 1.25rem;
+}
+
+.resume-preview ul {
+  list-style-type: disc;
+}
+
+.resume-preview ol {
+  list-style-type: decimal;
+}
+
+.resume-preview li {
+  margin-bottom: 0.125rem;
+}
+
+.resume-preview strong {
+  font-weight: 600;
+}
+
+.resume-preview hr {
+  margin: 0.5rem 0;
+  border: 0;
+  border-top: 1px solid rgba(148, 163, 184, 0.3);
+}
+
+/* 深色背景下的简历预览 */
+.resume-preview-dark h1,
+.resume-preview-dark h2,
+.resume-preview-dark h3 {
+  color: white;
+}
+
+.resume-preview-dark hr {
+  border-top-color: rgba(255, 255, 255, 0.15);
+}
+
+.resume-preview-dark strong {
+  color: white;
+}
+
+/* 智能对话 Markdown 排版 */
+.chat-markdown {
+  overflow-wrap: anywhere;
+}
+
+.chat-markdown > :first-child {
+  margin-top: 0;
+}
+
+.chat-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.chat-markdown h1,
+.chat-markdown h2,
+.chat-markdown h3,
+.chat-markdown h4 {
+  margin: 0.85rem 0 0.35rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #0f172a;
+}
+
+.chat-markdown h1 {
+  font-size: 1.1rem;
+}
+
+.chat-markdown h2,
+.chat-markdown h3,
+.chat-markdown h4 {
+  font-size: 1rem;
+}
+
+.chat-markdown p {
+  margin: 0.35rem 0;
+  line-height: 1.7;
+}
+
+.chat-markdown ul,
+.chat-markdown ol {
+  margin: 0.45rem 0;
+  padding-left: 1.25rem;
+}
+
+.chat-markdown ul {
+  list-style-type: disc;
+}
+
+.chat-markdown ol {
+  list-style-type: decimal;
+}
+
+.chat-markdown li {
+  margin: 0.18rem 0;
+  padding-left: 0.1rem;
+}
+
+.chat-markdown li > p {
+  margin: 0.18rem 0;
+}
+
+.chat-markdown strong {
+  font-weight: 700;
+  color: #020617;
+}
+
+.chat-markdown a {
+  color: #2563eb;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.chat-markdown blockquote {
+  margin: 0.65rem 0;
+  border-left: 3px solid rgba(251, 191, 36, 0.85);
+  padding-left: 0.8rem;
+  color: #475569;
+}
+
+.chat-markdown code {
+  border-radius: 0.4rem;
+  background: #f1f5f9;
+  padding: 0.1rem 0.3rem;
+  font-size: 0.86em;
+}
+
+.chat-markdown pre {
+  margin: 0.75rem 0;
+  overflow-x: auto;
+  border-radius: 0.9rem;
+  background: #0f172a;
+  padding: 0.85rem 1rem;
+  color: #e2e8f0;
+}
+
+.chat-markdown pre code {
+  background: transparent;
+  padding: 0;
+  color: inherit;
+}
+
+.chat-markdown table {
+  display: block;
+  width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 0.75rem 0;
+  font-size: 0.92em;
+}
+
+.chat-markdown th,
+.chat-markdown td {
+  border: 1px solid #e2e8f0;
+  padding: 0.45rem 0.6rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.chat-markdown th {
+  background: #f8fafc;
+  font-weight: 700;
+}
+
+.chat-markdown hr {
+  margin: 0.9rem 0;
+  border: 0;
+  border-top: 1px solid rgba(148, 163, 184, 0.35);
+}
+
+/* ── 引用标注（联网搜索来源）── */
+.citation-marker {
+  vertical-align: super;
+  font-size: 0.7em;
+  line-height: 1;
+}
+
+.citation-link {
+  color: #2563eb;
+  text-decoration: none;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.citation-link:hover {
+  color: #1d4ed8;
+  text-decoration: underline;
+}
+
+.citation-tooltip {
+  visibility: hidden;
+  opacity: 0;
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 320px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  padding: 10px 12px;
+  z-index: 50;
+  pointer-events: none;
+  transition: opacity 0.15s ease, visibility 0.15s ease;
+
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.group:hover .citation-tooltip {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.citation-tooltip-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f172a;
+  line-height: 1.4;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.citation-tooltip-url {
+  font-size: 11px;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.citation-tooltip-snippet {
+  font-size: 12px;
+  color: #475569;
+  line-height: 1.5;
+  white-space: normal;
+  word-break: break-word;
+  margin-top: 2px;
+  padding-top: 4px;
+  border-top: 1px solid #f1f5f9;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.45);
+  border-radius: 999px;
+}

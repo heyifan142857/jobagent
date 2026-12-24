@@ -1,0 +1,330 @@
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { MemoryRouter } from 'react-router-dom';
+import { vi } from 'vitest';
+
+import { ChatPage } from './ChatPage';
+import { renderWithRouter } from '../test-utils';
+import { ChatProvider } from '../lib/chatContext';
+
+const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
+
+vi.stubGlobal('fetch', fetchMock);
+
+function jsonResponse(payload: unknown, status = 200) {
+  return Promise.resolve(new Response(JSON.stringify(payload), { status }));
+}
+
+function ndjsonResponse(events: unknown[], status = 200) {
+  const encoder = new TextEncoder();
+  return Promise.resolve(
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          events.forEach((event) => controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`)));
+          controller.close();
+        },
+      }),
+      {
+        status,
+        headers: { 'Content-Type': 'application/x-ndjson' },
+      },
+    ),
+  );
+}
+
+function controlledNdjsonResponse(status = 200) {
+  const encoder = new TextEncoder();
+  let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+  const response = Promise.resolve(
+    new Response(
+      new ReadableStream({
+        start(streamController) {
+          controller = streamController;
+        },
+      }),
+      {
+        status,
+        headers: { 'Content-Type': 'application/x-ndjson' },
+      },
+    ),
+  );
+  return {
+    response,
+    send(event: unknown) {
+      controller?.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+    },
+    close() {
+      controller?.close();
+    },
+  };
+}
+
+describe('ChatPage', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    sessionStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it('renders assistant Markdown instead of plain text', async () => {
+    fetchMock.mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes('/api/chat/sessions')) {
+        return jsonResponse([]);
+      }
+      if (url.includes('/api/chat/stream')) {
+        return ndjsonResponse([
+          {
+            event: 'result',
+            result: {
+              message: [
+                '## 匹配建议',
+                '',
+                '- **岗位**：前端开发工程师',
+                '',
+                '| 维度 | 建议 |',
+                '| --- | --- |',
+                '| 技能 | React |',
+                '',
+                '```ts',
+                'const ok = true;',
+                '```',
+              ].join('\n'),
+              actions: [],
+              match: null,
+              resume: null,
+              interview: null,
+              trace: [],
+              warnings: [],
+            },
+          },
+        ]);
+      }
+      return jsonResponse({ message: 'unexpected request' }, 500);
+    });
+
+    renderWithRouter(<ChatPage />);
+
+    const input = await screen.findByPlaceholderText(/告诉我你想做什么/);
+    await userEvent.type(input, '给我建议');
+    await userEvent.keyboard('{Enter}');
+
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: '匹配建议' })).toBeInTheDocument());
+    expect(screen.getByText('岗位')).toBeInTheDocument();
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(screen.getByText(/const ok = true/)).toBeInTheDocument();
+  });
+
+  it('renders assistant deltas before replacing them with the final rich message', async () => {
+    let stream: ReturnType<typeof controlledNdjsonResponse> | null = null;
+    fetchMock.mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes('/api/chat/sessions')) {
+        return jsonResponse([]);
+      }
+      if (url.includes('/api/chat/stream')) {
+        stream = controlledNdjsonResponse();
+        return stream.response;
+      }
+      return jsonResponse({ llmConfigured: true, zizaiMissing: false });
+    });
+
+    renderWithRouter(<ChatPage />);
+
+    const input = await screen.findByPlaceholderText(/告诉我你想做什么/);
+    await userEvent.type(input, '给我建议');
+    await userEvent.keyboard('{Enter}');
+
+    await waitFor(() => expect(stream).not.toBeNull());
+    expect(await screen.findByLabelText('正在生成回复')).toBeInTheDocument();
+
+    act(() => {
+      stream?.send({ event: 'delta', delta: '第一段' });
+    });
+    expect(await screen.findByText('第一段')).toBeInTheDocument();
+    expect(screen.queryByLabelText('正在生成回复')).not.toBeInTheDocument();
+
+    act(() => {
+      stream?.send({ event: 'delta', delta: '，第二段' });
+    });
+    expect(await screen.findByText('第一段，第二段')).toBeInTheDocument();
+
+    act(() => {
+      stream?.send({
+        event: 'result',
+        result: {
+          message: '完整回复',
+          actions: [{ actionType: 'match_jobs', description: '岗位匹配' }],
+          match: null,
+          resume: null,
+          interview: null,
+          trace: [],
+          warnings: [],
+        },
+      });
+      stream?.close();
+    });
+
+    expect(await screen.findByText('完整回复')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /岗位匹配/ }).length).toBeGreaterThan(0);
+    expect(screen.queryByText('第一段，第二段')).not.toBeInTheDocument();
+  });
+
+  it('renders web search sources as clickable links when the answer has no inline links', async () => {
+    fetchMock.mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes('/api/chat/sessions')) {
+        return jsonResponse([]);
+      }
+      if (url.includes('/api/chat/stream')) {
+        return ndjsonResponse([
+          {
+            event: 'result',
+            result: {
+              message: '搜索到了几个结论，核心是 AI 工程师更看重复合技能和项目落地。',
+              actions: [],
+              match: null,
+              resume: null,
+              interview: null,
+              trace: [],
+              warnings: [],
+              sources: [
+                {
+                  id: 1,
+                  title: 'AI 工程师趋势报告',
+                  url: 'https://example.com/ai-engineer-report',
+                  snippet: 'AI 工程师岗位趋势摘要',
+                },
+              ],
+            },
+          },
+        ]);
+      }
+      return jsonResponse({ message: 'unexpected request' }, 500);
+    });
+
+    renderWithRouter(<ChatPage />);
+
+    const input = await screen.findByPlaceholderText(/告诉我你想做什么/);
+    await userEvent.type(input, '搜索 AI 工程师趋势');
+    await userEvent.keyboard('{Enter}');
+
+    expect(await screen.findByText('参考来源')).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: /AI 工程师趋势报告/ });
+    expect(link).toHaveAttribute('href', 'https://example.com/ai-engineer-report');
+  });
+
+  it('does not render the fallback source list when inline citation links are clickable', async () => {
+    fetchMock.mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes('/api/chat/sessions')) {
+        return jsonResponse([]);
+      }
+      if (url.includes('/api/chat/stream')) {
+        return ndjsonResponse([
+          {
+            event: 'result',
+            result: {
+              message: [
+                '根据搜索结果，以下是趋势摘要。',
+                '',
+                '重复性创意执行岗位下降明显 [[^4]](<https://example.com/4>)。',
+              ].join('\n'),
+              actions: [],
+              match: null,
+              resume: null,
+              interview: null,
+              trace: [],
+              warnings: [],
+              sources: [
+                { id: 1, title: '来源一', url: 'https://example.com/1' },
+                { id: 2, title: '来源二', url: 'https://example.com/2' },
+                { id: 3, title: '来源三', url: 'https://example.com/3' },
+                { id: 4, title: '来源四', url: 'https://example.com/4' },
+              ],
+            },
+          },
+        ]);
+      }
+      return jsonResponse({ message: 'unexpected request' }, 500);
+    });
+
+    renderWithRouter(<ChatPage />);
+
+    const input = await screen.findByPlaceholderText(/告诉我你想做什么/);
+    await userEvent.type(input, '搜索 AI 工程师趋势');
+    await userEvent.keyboard('{Enter}');
+
+    const inlineCitation = await screen.findByRole('link', { name: /\[\^4\]/ });
+    expect(inlineCitation).toHaveAttribute('href', 'https://example.com/4');
+    expect(screen.queryByText('参考来源')).not.toBeInTheDocument();
+  });
+
+  it('keeps the last chat duration after leaving and returning to the chat tab', async () => {
+    fetchMock.mockImplementation((input) => {
+      const url = String(input);
+      if (url.includes('/api/chat/sessions')) {
+        return jsonResponse([]);
+      }
+      if (url.includes('/api/chat/stream')) {
+        return ndjsonResponse([
+          {
+            event: 'trace',
+            traceStep: {
+              step: 'agent.intent_gate',
+              status: 'completed',
+              summary: '识别完成',
+              toolCalls: [],
+              warnings: [],
+            },
+          },
+          {
+            event: 'result',
+            result: {
+              message: '看到了，要不要优化？',
+              actions: [],
+              match: null,
+              resume: null,
+              interview: null,
+              trace: [],
+              warnings: [],
+            },
+          },
+        ]);
+      }
+      return jsonResponse({ llmConfigured: true, zizaiMissing: false });
+    });
+
+    function Harness() {
+      const [showChat, setShowChat] = useState(true);
+      return (
+        <MemoryRouter>
+          <ChatProvider>
+            <button type="button" onClick={() => setShowChat((value) => !value)}>
+              切换页面
+            </button>
+            {showChat ? <ChatPage /> : <div>岗位匹配页面</div>}
+          </ChatProvider>
+        </MemoryRouter>
+      );
+    }
+
+    render(<Harness />);
+
+    const input = await screen.findByPlaceholderText(/告诉我你想做什么/);
+    await userEvent.type(input, '你看得到我的简历吗');
+    await userEvent.keyboard('{Enter}');
+
+    const durationLabel = await screen.findByText(/处理耗时 \d+s/);
+    expect(durationLabel).not.toHaveTextContent('处理耗时 0s');
+    const durationText = durationLabel.textContent ?? '';
+
+    await userEvent.click(screen.getByRole('button', { name: '切换页面' }));
+    expect(screen.getByText('岗位匹配页面')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: '切换页面' }));
+    expect(await screen.findByText(durationText)).toBeInTheDocument();
+  });
+});
