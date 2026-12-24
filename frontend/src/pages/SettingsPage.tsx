@@ -638,6 +638,22 @@ function SystemInfoPanel() {
           </div>
         </CardContent>
       </Card>
+
+      <Card className="overflow-hidden border-brand-100/80 bg-gradient-to-b from-brand-50/40 to-white lg:col-span-2 dark:border-slate-800 dark:from-brand-500/[0.06] dark:to-slate-900">
+        <CardContent className="flex flex-col items-center py-7 text-center">
+          <img
+            src="/jobagent-logo.png"
+            alt="JobAgent 标志"
+            className="size-20 object-contain drop-shadow-sm"
+            width={80}
+            height={80}
+          />
+          <div className="mt-3 inline-flex items-center rounded-full border border-brand-200/80 bg-brand-50 px-3 py-1 font-mono text-xs font-semibold text-brand-700 shadow-xs dark:border-brand-500/25 dark:bg-brand-500/15 dark:text-brand-300">
+            v{__APP_VERSION__}
+          </div>
+          <p className="mt-2.5 text-xs text-slate-500 dark:text-slate-400">JobAgent · 面向计算机学生的求职练习助手</p>
+        </CardContent>
+      </Card>
     </div>
   );
 }

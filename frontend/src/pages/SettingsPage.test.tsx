@@ -113,10 +113,12 @@ describe('SettingsPage', () => {
     expect(screen.getByRole('tab', { name: '工具管理' })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('loads runtime information in the system info tab', async () => {
+  it('loads runtime information and shows logo with version badge in the system info tab', async () => {
     renderSettings();
     await userEvent.click(screen.getByRole('tab', { name: '系统信息' }));
     expect(await screen.findByText('test-model')).toBeInTheDocument();
     expect(screen.getByText('已接入')).toBeInTheDocument();
+    expect(screen.getByAltText('JobAgent 标志')).toBeInTheDocument();
+    expect(screen.getByText('v1.0.0')).toBeInTheDocument();
   });
 });

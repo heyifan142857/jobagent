@@ -52,7 +52,7 @@ limiter = create_limiter()
 
 app = FastAPI(
     title="Student Job Agent Service",
-    version="0.1.0",
+    version="1.0.0",
     description="LangChain/LangGraph powered agent service for student job hunting scenarios.",
 )
 app.state.limiter = limiter
