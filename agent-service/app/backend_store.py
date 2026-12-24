@@ -16,6 +16,10 @@ from .config import get_settings
 logger = logging.getLogger(__name__)
 
 
+class ProfileConflict(RuntimeError):
+    pass
+
+
 class ConversationConflict(RuntimeError):
     def __init__(self):
         super().__init__("会话已变更或被删除，请刷新后重试。")
@@ -1399,10 +1403,12 @@ class BackendStore:
                 loaded = None
             if isinstance(loaded, dict):
                 profile = self._merge_profile(profile, loaded)
+        profile["userId"] = user_id
         return self._sanitize_profile(profile)
 
     def save_user_profile(self, profile: dict[str, Any], user_id: str = "default-user") -> dict[str, Any]:
         normalized = self._merge_profile(self._default_user_profile(user_id), profile)
+        normalized["userId"] = user_id
         with self._write_lock, self._chat_connection() as connection:
             connection.execute("delete from user_profile where user_id = ?", (user_id,))
             connection.execute(
@@ -1506,10 +1512,11 @@ class BackendStore:
             payload["eventId"] = proposal["eventId"]
         return payload
 
-    def find_pending_update_by_evidence(self, evidence_0: str, *, path: str | None = None) -> dict[str, Any] | None:
+    def find_pending_update_by_evidence(self, evidence_0: str, *, user_id: str = "default-user", path: str | None = None) -> dict[str, Any] | None:
         """Return an existing pending update whose first evidence element matches, or None."""
         clauses = ["status = 'pending'", "json_extract(evidence_json, '$[0]') = ?"]
-        params: list = [evidence_0]
+        clauses.append("user_id = ?")
+        params: list = [evidence_0, user_id]
         if path:
             clauses.append("path = ?")
             params.append(path)
@@ -1574,61 +1581,27 @@ class BackendStore:
         ]
 
     def accept_pending_profile_update(self, update_id: int, *, user_id: str = "default-user") -> dict[str, Any] | None:
-        with self._write_lock, self._connect() as connection:
+        with self.chat_transaction(None, None) as connection:
             row = connection.execute(
                 "select * from pending_profile_update where id = ? and user_id = ?",
                 (update_id, user_id),
             ).fetchone()
             if row is None:
                 return None
+            if row["status"] != "pending":
+                raise ProfileConflict("这条建议已处理，请刷新页面")
             current = self.read_user_profile(user_id)
             old_value = json.loads(row["old_value_json"]) if row["old_value_json"] else None
             new_value = json.loads(row["new_value_json"]) if row["new_value_json"] else None
-            updated = self._apply_profile_operation(current, row["operation"], row["path"], new_value)
-            if row["path"] == "interviewWeakPointItems":
-                from .profile_update_quality import active_weak_point_labels
-
-                updated["interviewWeakPoints"] = active_weak_point_labels(
-                    updated.get("interviewWeakPointItems") or [],
-                )
-            if row["path"] == "memorySummaryStructured":
-                from .profile_update_quality import render_memory_summary
-
-                updated["memorySummary"] = render_memory_summary(
-                    updated.get("memorySummaryStructured") or {},
-                )
-            self.save_user_profile(updated, user_id)
-            event = self.propose_profile_update(
-                operation=row["operation"],
-                path=row["path"],
-                new_value=new_value,
-                old_value=old_value,
-                reason=row["reason"],
-                evidence=json.loads(row["evidence_json"] or "[]"),
-                confidence=row["confidence"],
-                user_id=user_id,
-                session_id=row["session_id"],
-            )
-            connection.execute(
-                """
-                insert into user_profile_event(
-                    event_id, user_id, session_id, tool_call_id, operation, path,
-                    old_value_json, new_value_json, reason, evidence_json, confidence
-                ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    event["eventId"],
-                    user_id,
-                    row["session_id"],
-                    None,
-                    row["operation"],
-                    row["path"],
-                    json.dumps(old_value, ensure_ascii=False),
-                    json.dumps(new_value, ensure_ascii=False),
-                    row["reason"],
-                    row["evidence_json"],
-                    row["confidence"],
-                ),
+            actual = current
+            for key in row["path"].split("."):
+                actual = actual.get(key) if isinstance(actual, dict) else None
+            if row["operation"] != "merge" and actual != old_value:
+                raise ProfileConflict("该字段已修改，请刷新并核对当前画像，再决定是否忽略旧建议")
+            self._commit_profile_update(
+                operation=row["operation"], path=row["path"], new_value=new_value,
+                old_value=actual, reason=row["reason"], evidence=json.loads(row["evidence_json"] or "[]"),
+                confidence=row["confidence"], user_id=user_id, session_id=row["session_id"],
             )
             connection.execute(
                 """
@@ -1642,14 +1615,16 @@ class BackendStore:
 
     def reject_pending_profile_update(self, update_id: int, *, user_id: str = "default-user") -> dict[str, Any] | None:
         with self._write_lock, self._connect() as connection:
-            connection.execute(
+            changed = connection.execute(
                 """
                 update pending_profile_update
                 set status = 'rejected', decided_at = current_timestamp, updated_at = current_timestamp
-                where id = ? and user_id = ?
+                where id = ? and user_id = ? and status = 'pending'
                 """,
                 (update_id, user_id),
             )
+            if not changed.rowcount:
+                return None
         return self.get_pending_profile_update(update_id, user_id=user_id)
 
     def get_pending_profile_update(self, update_id: int, *, user_id: str = "default-user") -> dict[str, Any] | None:
@@ -1709,7 +1684,11 @@ class BackendStore:
             for row in rows
         ]
 
-    def commit_profile_update(
+    def commit_profile_update(self, **kwargs: Any) -> dict[str, Any]:
+        with self.chat_transaction(None, None):
+            return self._commit_profile_update(**kwargs)
+
+    def _commit_profile_update(
         self,
         *,
         operation: str,
@@ -1724,7 +1703,11 @@ class BackendStore:
         tool_call_id: str | None = None,
     ) -> dict[str, Any]:
         current = self.read_user_profile(user_id)
+        old_value = current
+        for key in path.split("."):
+            old_value = old_value.get(key) if isinstance(old_value, dict) else None
         updated = self._apply_profile_operation(current, operation, path, new_value)
+        updated.setdefault("sourceMap", {})[path] = (evidence or ["profile_update"])[0]
         if path == "interviewWeakPointItems":
             from .profile_update_quality import active_weak_point_labels
 
@@ -1750,7 +1733,7 @@ class BackendStore:
             session_id=session_id,
             tool_call_id=tool_call_id,
         )
-        with self._write_lock, self._connect() as connection:
+        with self._chat_connection() as connection:
             connection.execute(
                 """
                 insert into user_profile_event(
@@ -1933,6 +1916,7 @@ class BackendStore:
     _ALLOWED_PROFILE_PATHS: frozenset[str] = frozenset({
         # basicInfo
         "basicInfo.name",
+        "basicInfo.education",
         "basicInfo.email",
         "basicInfo.phone",
         # careerGoals

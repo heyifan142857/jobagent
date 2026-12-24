@@ -113,7 +113,7 @@ def test_upload_service_persist_with_response_trace(temp_store):
     )
     assert result["assetId"] is not None
     assert any(step.get("step") == "resume.parse_upload" for step in result["trace"])
-    assert any(step.get("step") == "profile_update_committed" for step in result["trace"])
+    assert any(step.get("step") == "profile_update_pending" for step in result["trace"])
 
 
 def test_chat_rejects_stale_or_deleted_session_across_stores(temp_store):

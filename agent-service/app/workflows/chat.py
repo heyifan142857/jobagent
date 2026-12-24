@@ -59,7 +59,7 @@ def _memory_context_trace(context: AgentContext) -> TraceStep:
     latest_resume = context.get_active_artifact("resume")
     pending_count = 0
     try:
-        pending_count = len(get_backend_store().list_pending_profile_updates())
+        pending_count = len(get_backend_store().list_pending_profile_updates(user_id=context.profile_user_id or "default-user"))
     except Exception:
         pending_count = 0
     summary = (

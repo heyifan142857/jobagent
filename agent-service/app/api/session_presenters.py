@@ -92,7 +92,14 @@ def display_profile_from_session(
     candidate_id: int | None = None,
 ) -> dict[str, Any]:
     candidate = context.get("candidate") or {}
-    raw_target = candidate.get("targetRole") or (user_profile.get("careerGoals", {}).get("targetRoles") or [""])[0] or ""
+    if not context.get("memory_sharing_enabled", True):
+        user_profile = {}
+    sources = user_profile.get("sourceMap") or {}
+    roles = user_profile.get("careerGoals", {}).get("targetRoles") or []
+    override = (context.get("working_memory") or {}).get("sessionTargetRoleOverride")
+    raw_target = candidate.get("targetRole") or (portrait.get("targetRoles") or [""])[0]
+    if not override and (roles or "careerGoals.targetRoles" in sources):
+        raw_target = roles[0] if roles else ""
     target_role = (
         raw_target
         if isinstance(raw_target, str)
@@ -103,8 +110,13 @@ def display_profile_from_session(
         )
         else ""
     )
-    skills = candidate.get("skills") or portrait.get("skills") or user_profile.get("skills") or []
-    memory_summary = str(user_profile.get("memorySummary") or portrait.get("summary") or "").strip()
+    skills = user_profile.get("skills") or []
+    if not skills and "skills" not in sources:
+        skills = candidate.get("skills") or portrait.get("skills") or []
+    name = user_profile.get("basicInfo", {}).get("name")
+    if not name or name == "同学":
+        name = candidate.get("name") or "同学"
+    memory_summary = str(user_profile.get("memorySummary") or "").strip()
     if any(marker in memory_summary for marker in ("性别:", "出生年月", "教育背景", "项目", "实习", "工作经历")):
         memory_summary = ""
     if len(memory_summary) > 180:
@@ -119,7 +131,7 @@ def display_profile_from_session(
     return {
         "candidateId": candidate_id,
         "sessionId": session_id,
-        "name": candidate.get("name") or user_profile.get("basicInfo", {}).get("name") or "同学",
+        "name": name,
         "targetRole": normalize_target_role(target_role, fallback=""),
         "skills": [str(item).strip() for item in skills if str(item).strip()][:12],
         "resumeUploaded": bool(context.get("resume_text") or context.get("active_artifacts", {}).get("resume")),

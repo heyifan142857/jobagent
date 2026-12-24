@@ -843,10 +843,19 @@ def test_user_profile_unchanged_after_parse_upload(temp_store) -> None:
     assert any(item["path"] == "skills" for item in pending_list)
     assert any(item["path"] == "careerGoals.targetRoles" for item in pending_list)
 
+    scope = {"sessionId": upload_data["sessionId"]}
+    owner = upload_data["profileUserId"]
+    assert owner.startswith("person:")
+    assert client.get("/api/memory/profile", params=scope).json()["profile"]["userId"] == owner
     for item in pending_list:
-        store.accept_pending_profile_update(item["id"])
+        assert item["userId"] == owner
+        url = f"/api/memory/pending/{item['id']}/accept"
+        assert client.post(url).status_code == 404
+        assert client.post(url, params=scope).status_code == 200
+        assert client.post(url, params=scope).status_code == 409
 
-    profile_after_accept = store.read_user_profile()
+    assert store.read_user_profile()["skills"] == []
+    profile_after_accept = store.read_user_profile(owner)
     assert any(skill in ("Go", "Kubernetes", "Docker") for skill in profile_after_accept["skills"])
     assert "云原生开发工程师" in profile_after_accept["careerGoals"]["targetRoles"]
 
@@ -1323,3 +1332,24 @@ def test_shared_memory_on_still_generates_pending_updates(temp_store) -> None:
     assert len(pending) >= 1
     paths = {p["path"] for p in pending}
     assert "skills" in paths or "careerGoals.targetRoles" in paths or "memorySummary" in paths
+
+def test_stale_profile_suggestion_cannot_replace_manual_edit(temp_store):
+    owner = "person:Jan"
+    session = temp_store.create_conversation({"profile_user_id": owner, "user_profile": {"skills": ["Go"]}})
+    pending = temp_store.create_pending_profile_update(
+        user_id=owner, source_type="resume_upload", path="skills", operation="update",
+        old_value=[], new_value=["Go"], session_id=session,
+    )
+    client = TestClient(app)
+    scope = {"sessionId": session}
+    assert client.patch("/api/memory/profile", params=scope, json={"path": "skills", "value": ["Java"]}).status_code == 200
+    assert client.post(f"/api/memory/pending/{pending['id']}/accept", params=scope).status_code == 409
+    assert temp_store.read_user_profile(owner)["skills"] == ["Java"]
+    assert len(client.get("/api/memory/events", params=scope).json()["items"]) == 1
+    from app.services.context_factory import ContextFactory
+    factory = ContextFactory(temp_store)
+    ctx = factory.load_or_create(session)
+    assert ctx.user_profile["skills"] == ["Java"]
+    ctx.user_profile["skills"] = ["Go"]
+    factory.save(ctx)
+    assert temp_store.read_user_profile(owner)["skills"] == ["Java"]

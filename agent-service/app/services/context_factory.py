@@ -35,8 +35,9 @@ class ContextFactory:
             context.chat_revision = conversation.get("chatRevision", 0)
 
         profile = snapshot.get("userProfile") or {}
-        if not context.user_profile or not self._store.is_meaningful_profile(context.user_profile):
-            context.user_profile = profile
+        context.user_profile = profile
+        context.memory_sharing_enabled = snapshot["memoryEnabled"]
+        context.profile_write_enabled = snapshot["profileWriteEnabled"]
         user_id = snapshot.get("userId")
         if user_id:
             self._profiles.bind_user_id(context, user_id)
@@ -118,6 +119,15 @@ class ContextFactory:
         if request.candidate:
             context.candidate = self._overlay_candidate(context.candidate or {}, request.candidate.model_dump(by_alias=True, exclude_none=True))
 
+        # Explicit profile edits, including a cleared list, supersede cached resume fields.
+        profile = context.user_profile or {}
+        sources = profile.get("sourceMap") or {}
+        if context.candidate and context.memory_sharing_enabled:
+            if "skills" in sources:
+                context.candidate["skills"] = profile.get("skills") or []
+            if "careerGoals.targetRoles" in sources and not (context.working_memory or {}).get("sessionTargetRoleOverride"):
+                context.candidate["targetRole"] = (profile.get("careerGoals", {}).get("targetRoles") or [""])[0]
+
         if request.resume_text:
             context.resume_text = request.resume_text
         if request.target_job_id:
@@ -139,13 +149,12 @@ class ContextFactory:
         return context
 
     def save(self, context: AgentContext, *, candidate_id: int | None = None) -> None:
-        self._profiles.save_context_profile(context)
         if context.session_id is None:
             context.session_id = self._store.create_conversation(context.to_dict(), candidate_id=candidate_id)
         self._store.update_conversation(context.session_id, context.to_dict(), candidate_id=candidate_id)
 
     def save_after_chat(self, context: AgentContext) -> None:
-        """Save dialogue, profile and portrait together, or leave all three untouched."""
+        """Save dialogue and portrait atomically. Profile writes use explicit field updates."""
         from ..domain_tools.resume import clean_skill_list
 
         context.maybe_update_session_summary(use_llm=False)
@@ -162,7 +171,6 @@ class ContextFactory:
             else:
                 self._store.update_chat_context(session_id, payload)
                 next_revision = revision + 1
-            self._profiles.save_context_profile(context)
             self._store.update_portrait(
                 session_id=session_id,
                 summary=context.context_summary(),

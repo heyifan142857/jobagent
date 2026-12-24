@@ -61,6 +61,8 @@ class ChatToolRuntime(BaseAgentRuntime):
     def execute_events(self, tool_name: str, arguments: dict, context: AgentContext, *, confirmed=False):
         return ToolExecutor().execute_registry_events(
             self.registry, self._execution_config(tool_name, arguments, context, confirmed),
+        if tool_name in {"propose_profile_update", "commit_profile_update", "read_user_profile"}:
+            arguments = {**arguments, "user_id": context.profile_user_id or "default-user", "session_id": context.session_id}
         )
 
     def run_tool(

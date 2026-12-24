@@ -527,7 +527,7 @@ def _run_propose_profile_update(
     evidence_items = evidence or []
     evidence_key = str(evidence_items[0]).strip() if evidence_items else ""
     if evidence_key:
-        existing = store.find_pending_update_by_evidence(evidence_key, path=path)
+        existing = store.find_pending_update_by_evidence(evidence_key, user_id=user_id, path=path)
         if existing is not None:
             return existing
 

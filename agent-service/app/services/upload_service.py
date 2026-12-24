@@ -6,7 +6,7 @@ import logging
 from typing import Any
 
 from ..backend_store import get_backend_store
-from ..domain.profile.summary import build_profile_summary
+from ..domain.profile.summary import build_profile_summary, build_resume_memory_summary
 from ..domain_tools.resume import clean_skill_list
 from .context_factory import ContextFactory, get_context_factory
 from .profile_service import ProfileService, get_profile_service
@@ -29,7 +29,10 @@ class UploadService:
         structured: dict[str, Any],
         inferred_target_role: str,
     ) -> dict[str, Any]:
-        resume_name = self._profiles.infer_name(extracted_text, structured, context.candidate)
+        # A new file can belong to a different person than the previous session candidate.
+        resume_name = self._profiles.infer_name(extracted_text, {})
+        if resume_name == "同学":
+            resume_name = self._profiles.infer_name(extracted_text, structured)
         return {
             "name": resume_name,
             "targetRole": inferred_target_role,
@@ -84,16 +87,7 @@ class UploadService:
         )
         profile_user_id = self._profiles.user_id_for_name(candidate_payload.get("name"))
         candidate_id = self._store.save_candidate(candidate_payload)
-        profile = self._profiles.sync_from_resume_upload(
-            profile_user_id=profile_user_id,
-            candidate_payload=candidate_payload,
-            structured=structured,
-            extracted_text=extracted_text,
-            inferred_target_role=inferred_target_role,
-            session_id=context.session_id,
-            file_name=file_name,
-        )
-
+        profile = self._profiles.read(profile_user_id)
         asset_id = self._store.save_resume_asset(
             candidate_id=candidate_id,
             session_id=context.session_id,
@@ -103,12 +97,22 @@ class UploadService:
             structured_content=structured,
         )
         context.active_resume_asset_id = asset_id
-        context.user_profile = profile
+        context.portrait = self._store.update_portrait(
+            candidate_id=candidate_id, session_id=context.session_id,
+            summary=build_resume_memory_summary(structured, extracted_text),
+            skills=candidate_payload.get("skills") or [],
+            target_roles=[inferred_target_role] if inferred_target_role else [],
+        )
+        pending = self._profiles.propose_resume_updates(
+            profile, candidate_payload, structured, extracted_text, context.session_id, asset_id,
+        ) if context.profile_write_enabled and self._store.is_profile_write_enabled() else []
+        context.user_profile = profile if context.memory_sharing_enabled else {}
+        context.resume_text = extracted_text
         context.candidate = candidate_payload
         self._profiles.bind_user_id(context, profile_user_id)
 
         artifact = context.get_active_artifact("resume")
-        if artifact:
+        if artifact and artifact.get("content") == extracted_text:
             artifact["metadata"] = {
                 **(artifact.get("metadata") or {}),
                 "resumeAssetId": asset_id,
@@ -129,7 +133,7 @@ class UploadService:
         context.memory_summary = (
             f"User uploaded active resume {artifact['id']} ({artifact.get('fileName')}, {artifact.get('charCount')} chars)."
         )
-        context.profile_summary = build_profile_summary(profile, fallback="name=同学")
+        context.profile_summary = build_profile_summary(context.user_profile, fallback="name=同学")
         self._contexts.save(context, candidate_id=candidate_id)
 
         return {
@@ -141,6 +145,7 @@ class UploadService:
             "structuredResume": structured,
             "candidateId": candidate_id,
             "profile": profile,
+            "pendingUpdates": pending,
         }
 
     @staticmethod
@@ -156,16 +161,15 @@ class UploadService:
         ]
 
     def build_persist_trace(self, result: dict[str, Any]) -> list[dict[str, Any]]:
-        profile_snapshot = result.get("profile") or self._store.read_user_profile(result["profileUserId"])
         return [
             *self.upload_trace("resume.parse_upload"),
             *self._store.profile_memory_trace(
-                "profile_update_committed",
-                "简历上传已同步更新长期画像并记录审计事件",
+                "profile_update_pending",
+                "简历已保存，长期画像仅在确认后更新",
                 {
                     "sessionId": result["sessionId"],
                     "candidateId": result.get("candidateId"),
-                    "profileSummary": profile_snapshot.get("memorySummary", ""),
+                    "pendingUpdateCount": len(result["pendingUpdates"]),
                 },
             ),
         ]
@@ -219,6 +223,7 @@ class UploadService:
             "artifactId": result["artifactId"],
             "extractedText": result["extractedText"],
             "structuredResume": result["structuredResume"],
+            "pendingUpdates": result["pendingUpdates"],
             "trace": self.build_persist_trace(result),
             "warnings": [],
             "persistStatus": "completed",

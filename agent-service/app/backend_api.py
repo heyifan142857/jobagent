@@ -862,11 +862,17 @@ def _create_interview_pending_updates(
     if overall_score is not None and int(overall_score) >= 85:
         weak_points = []
 
-    profile = store.read_user_profile()
+    user_id = "default-user"
+    if conversation_session_id:
+        snapshot = store.load_memory_snapshot(session_id=conversation_session_id)
+        if not snapshot["conversation"] or not snapshot["profileWriteEnabled"]:
+            return
+        user_id = snapshot["userId"]
+    profile = store.read_user_profile(user_id)
     current_items = list(profile.get("interviewWeakPointItems") or [])
 
     if profile_write_enabled and weak_points and WEAK_POINTS_CONFIDENCE >= 0.6:
-        existing = store.find_pending_update_by_evidence(evidence_key, path="interviewWeakPointItems")
+        existing = store.find_pending_update_by_evidence(evidence_key, user_id=user_id, path="interviewWeakPointItems")
         if existing is None:
             evidence_text = str(reflection.get("suggestions") or "")
             next_items = merge_interview_weak_point_items(
@@ -878,7 +884,7 @@ def _create_interview_pending_updates(
             )
             if next_items != current_items:
                 store.create_pending_profile_update(
-                    source_type="interview_reflection",
+                    user_id=user_id, source_type="interview_reflection",
                     operation="update",
                     path="interviewWeakPointItems",
                     new_value=next_items,
@@ -903,10 +909,10 @@ def _create_interview_pending_updates(
                 session_id=interview_session_id,
                 score=int(overall_score),
             )
-            existing_ev = store.find_pending_update_by_evidence(evidence_key, path="interviewWeakPointItems")
+            existing_ev = store.find_pending_update_by_evidence(evidence_key, user_id=user_id, path="interviewWeakPointItems")
             if existing_ev is None and next_items != current_items:
                 store.create_pending_profile_update(
-                    source_type="interview_reflection",
+                    user_id=user_id, source_type="interview_reflection",
                     operation="update",
                     path="interviewWeakPointItems",
                     new_value=next_items,
@@ -918,7 +924,7 @@ def _create_interview_pending_updates(
                 )
 
     if profile_write_enabled and SUMMARY_CONFIDENCE >= 0.6:
-        existing = store.find_pending_update_by_evidence(evidence_key, path="memorySummaryStructured")
+        existing = store.find_pending_update_by_evidence(evidence_key, user_id=user_id, path="memorySummaryStructured")
         if existing is None:
             current = profile.get("memorySummaryStructured") or {}
             next_summary = build_memory_summary_structured(profile, payload)
@@ -926,7 +932,7 @@ def _create_interview_pending_updates(
             old_text = str(profile.get("memorySummary") or "").strip()
             if summary_changed_significantly(old_text, new_text):
                 store.create_pending_profile_update(
-                    source_type="interview_reflection",
+                    user_id=user_id, source_type="interview_reflection",
                     operation="update",
                     path="memorySummaryStructured",
                     new_value=next_summary,
@@ -1091,94 +1097,59 @@ def _profile_trace(store, stage: str, summary: str, payload: dict[str, Any] | No
 
 
 def _load_or_create_agent_context(session_id: int | None, *, create_if_missing: bool = True):
-    from .agent.context import AgentContext
+    from .services.context_factory import ContextFactory
 
+    return ContextFactory(get_backend_store()).load_or_create(session_id, create_if_missing=create_if_missing)
+
+
+def _memory_owner(session_id: int | None) -> str:
+    if session_id is None:
+        return "default-user"
+    snapshot = get_backend_store().load_memory_snapshot(session_id=session_id)
+    if not snapshot["conversation"]:
+        raise HTTPException(status_code=404, detail="会话不存在")
+    return snapshot["userId"]
+
+
+def list_pending_memory_updates(evidence: str | None = None, sourceType: str | None = None, sessionId: int | None = None) -> dict[str, Any]:
     store = get_backend_store()
-    snapshot = store.load_memory_snapshot(session_id=session_id)
-    user_profile = snapshot["userProfile"] or {}
-    latest_asset = snapshot["latestResumeAsset"]
-    if snapshot["conversation"]:
-        context = AgentContext.from_dict(snapshot["conversation"]["context"])
-        context.session_id = snapshot["conversation"]["id"]
-    else:
-        context = AgentContext()
-        if create_if_missing:
-            context.session_id = store.create_conversation(context.to_dict())
-    context.memory_sharing_enabled = bool(snapshot.get("memoryEnabled", True))
-    context.profile_write_enabled = bool(snapshot.get("profileWriteEnabled", store.is_profile_write_enabled()))
-    if not context.memory_sharing_enabled:
-        context.user_profile = snapshot["userProfile"]
-    elif not context.user_profile or not store.is_meaningful_profile(context.user_profile):
-        context.user_profile = user_profile
-    if latest_asset and latest_asset.get("renderedMarkdown"):
-        context.active_resume_asset_id = latest_asset.get("id")
-        context.resume_text = context.resume_text or latest_asset["renderedMarkdown"]
-        if not context.get_active_artifact("resume"):
-            context.add_artifact(
-                kind="resume",
-                title=latest_asset.get("fileName") or "Imported resume",
-                file_name=latest_asset.get("fileName"),
-                content=latest_asset.get("renderedMarkdown") or "",
-                structured=latest_asset.get("structuredContent") or {},
-                metadata={"source": "persisted_asset", "assetId": latest_asset.get("id")},
-                artifact_id=f"resume_{latest_asset.get('id')}",
-                active=True,
-            )
-    context.portrait = snapshot["portrait"]
-    context.profile_summary = _build_profile_summary(context.user_profile)
-    if not snapshot["conversation"] and create_if_missing:
-        context.session_id = store.create_conversation(context.to_dict())
-    return context
+    return {"items": store.list_pending_profile_updates(user_id=_memory_owner(sessionId), evidence=evidence, source_type=sourceType)}
 
 
-def _save_agent_context(
-    context: Any,
-    candidate_id: int | None = None,
-    *,
-    persist_user_profile: bool = True,
-) -> None:
+def accept_pending_memory_update(update_id: int, sessionId: int | None = None) -> dict[str, Any]:
     store = get_backend_store()
-    if persist_user_profile and context.profile_write_enabled and context.user_profile and store.is_meaningful_profile(context.user_profile):
-        store.save_user_profile(context.user_profile)
-    if context.session_id is None:
-        context.session_id = store.create_conversation(context.to_dict(), candidate_id=candidate_id)
-    store.update_conversation(context.session_id, context.to_dict(), candidate_id=candidate_id)
+    from .backend_store import ProfileConflict
 
-
-def list_pending_memory_updates(evidence: str | None = None, sourceType: str | None = None) -> dict[str, Any]:
-    store = get_backend_store()
-    return {"items": store.list_pending_profile_updates(evidence=evidence, source_type=sourceType)}
-
-
-def accept_pending_memory_update(update_id: int) -> dict[str, Any]:
-    store = get_backend_store()
-    item = store.accept_pending_profile_update(update_id)
+    try:
+        item = store.accept_pending_profile_update(update_id, user_id=_memory_owner(sessionId))
+    except ProfileConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if item is None:
         raise HTTPException(status_code=404, detail="Pending memory update not found")
     return {"item": item}
 
 
-def reject_pending_memory_update(update_id: int) -> dict[str, Any]:
+def reject_pending_memory_update(update_id: int, sessionId: int | None = None) -> dict[str, Any]:
     store = get_backend_store()
-    item = store.reject_pending_profile_update(update_id)
+    item = store.reject_pending_profile_update(update_id, user_id=_memory_owner(sessionId))
     if item is None:
         raise HTTPException(status_code=404, detail="Pending memory update not found")
     return {"item": item}
 
 
-def get_pending_memory_update(update_id: int) -> dict[str, Any]:
+def get_pending_memory_update(update_id: int, sessionId: int | None = None) -> dict[str, Any]:
     store = get_backend_store()
-    item = store.get_pending_profile_update(update_id)
+    item = store.get_pending_profile_update(update_id, user_id=_memory_owner(sessionId))
     if item is None:
         raise HTTPException(status_code=404, detail="Pending memory update not found")
     return {"item": item}
 
 
-def get_memory_profile() -> dict[str, Any]:
+def get_memory_profile(sessionId: int | None = None) -> dict[str, Any]:
     store = get_backend_store()
     config = store.get_memory_config()
     return {
-        "profile": store.read_user_profile(),
+        "profile": store.read_user_profile(_memory_owner(sessionId)),
         "config": {
             "shared_memory": config.get("shared_memory", True),
             "profile_write": config.get("profile_write", True),
@@ -1195,7 +1166,7 @@ def _profile_path_value(profile: dict[str, Any], path: str) -> Any:
     return current
 
 
-def update_memory_profile(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+def update_memory_profile(payload: dict[str, Any] = Body(...), sessionId: int | None = None) -> dict[str, Any]:
     operation = str(payload.get("operation") or "update").strip()
     path = str(payload.get("path") or "").strip()
     if not path:
@@ -1204,9 +1175,12 @@ def update_memory_profile(payload: dict[str, Any] = Body(...)) -> dict[str, Any]
         raise HTTPException(status_code=400, detail="operation must be add, update, remove, or merge")
 
     store = get_backend_store()
-    current = store.read_user_profile()
+    current = store.read_user_profile(_memory_owner(sessionId))
+    if payload.get("expectedUserId", current["userId"]) != current["userId"]:
+        raise HTTPException(status_code=409, detail="会话已切换画像，请刷新后再编辑")
     old_value = _profile_path_value(current, path)
     result = store.commit_profile_update(
+        user_id=current["userId"],
         operation=operation,
         path=path,
         old_value=old_value,
@@ -1218,20 +1192,8 @@ def update_memory_profile(payload: dict[str, Any] = Body(...)) -> dict[str, Any]
     return result
 
 
-def list_memory_events(limit: int = 50) -> dict[str, Any]:
-    return {"items": get_backend_store().list_user_profile_events(limit=limit)}
-
-
-def _sync_portrait_for_session(store, candidate_id: int, session_id: int | None, data: dict[str, Any]) -> None:
-    if session_id is None or candidate_id is None:
-        return
-    store.update_portrait(
-        candidate_id=candidate_id,
-        session_id=session_id,
-        summary=str(data.get("summary") or ""),
-        skills=list(data.get("skills") or []),
-        target_roles=[data["targetRole"]] if data.get("targetRole") else [],
-    )
+def list_memory_events(limit: int = 50, sessionId: int | None = None) -> dict[str, Any]:
+    return {"items": get_backend_store().list_user_profile_events(limit=limit, user_id=_memory_owner(sessionId))}
 
 
 async def parse_upload(
@@ -1241,153 +1203,15 @@ async def parse_upload(
 ) -> dict[str, Any]:
     extracted_text = await _extract_upload_text(file)
     structured = _upload_structured(extracted_text, targetRole)
-    context = _load_or_create_agent_context(sessionId, create_if_missing=False)
-    inferred_target_role = targetRole or (context.candidate or {}).get("targetRole") or structured.get("headline", "")
-    inferred_target_role = _normalize_target_role(inferred_target_role, fallback="")
-    if not inferred_target_role:
-        inferred_target_role = _normalize_target_role((structured.get("headline") or "") if isinstance(structured, dict) else "", fallback="")
-    summary_snip = extracted_text[:1000]
-    if not inferred_target_role:
-        inferred_target_role = _normalize_target_role(summary_snip, fallback="")
-    candidate_payload = {
-        "name": (context.candidate or {}).get("name") or "同学",
-        "targetRole": inferred_target_role,
-        "summary": summary_snip,
-        "skills": structured.get("skills") or [],
-        "projects": structured.get("projects") or [],
-    }
-    candidate_id = get_backend_store().save_candidate(candidate_payload)
-    store = get_backend_store()
-    if context.session_id is None:
-        context.session_id = store.create_conversation(context.to_dict())
-    profile = store.read_user_profile()
-    profile.setdefault("basicInfo", {})
-    profile.setdefault("careerGoals", {})
-    profile["basicInfo"]["name"] = candidate_payload["name"] or profile["basicInfo"].get("name") or "同学"
-    if structured.get("education"):
-        profile["basicInfo"]["education"] = [str(item) for item in structured.get("education", []) if str(item).strip()]
-    if inferred_target_role:
-        profile["careerGoals"]["targetRoles"] = [inferred_target_role]
-    else:
-        profile["careerGoals"]["targetRoles"] = _filter_target_roles([
-            candidate_payload["targetRole"],
-            structured.get("headline"),
-            candidate_payload["summary"],
-        ])
-    profile["careerGoals"]["preferredIndustries"] = list(dict.fromkeys(profile["careerGoals"].get("preferredIndustries", []) + (["互联网"] if structured.get("skills") else [])))
-    profile["skills"] = clean_skills(sorted({*map(str, profile.get("skills", [])), *map(str, candidate_payload["skills"]), *map(str, structured.get("skills", []))}))
-    profile["strengths"] = list(dict.fromkeys(profile.get("strengths", []) + ["具备结构化简历内容", "有项目与实习经历"]))
-    profile["resumeIssues"] = list(dict.fromkeys(profile.get("resumeIssues", []) + ["目标岗位信息待明确"]))
-    profile["memorySummary"] = _build_resume_memory_summary(structured, extracted_text)
-    profile["updatedAt"] = profile.get("updatedAt") or profile.get("updated_at")
-    previous_profile = store.read_user_profile()
-    asset_id = get_backend_store().save_resume_asset(
-        candidate_id=candidate_id,
-        session_id=context.session_id,
-        source_type="UPLOAD",
-        file_name=file.filename,
-        original_content=extracted_text,
-        structured_content=structured,
-    )
-    context.active_resume_asset_id = asset_id
-    profile_write_enabled = bool(getattr(context, "profile_write_enabled", store.is_profile_write_enabled()))
-    pending_updates = []
-    if profile_write_enabled:
-        resumed_name = str(profile["basicInfo"]["name"] or "")
-        if is_valid_name(resumed_name):
-            pending_updates.append(store.create_pending_profile_update(
-                source_type="resume_upload",
-                operation="update",
-                path="basicInfo.name",
-                new_value=resumed_name,
-                old_value=(previous_profile.get("basicInfo") or {}).get("name"),
-                reason="简历上传同步姓名",
-                evidence=[f"resume_asset:{asset_id}"],
-                confidence=estimate_name_confidence(resumed_name),
-                session_id=context.session_id,
-            ))
-        target_roles = profile["careerGoals"].get("targetRoles", [])
-        role_conf = estimate_role_confidence(target_roles, from_llm=not bool(inferred_target_role))
-        if role_conf >= 0.6:
-            pending_updates.append(store.create_pending_profile_update(
-                source_type="resume_upload",
-                operation="update",
-                path="careerGoals.targetRoles",
-                new_value=target_roles,
-                old_value=(previous_profile.get("careerGoals") or {}).get("targetRoles", []),
-                reason="简历上传同步目标岗位",
-                evidence=[f"resume_asset:{asset_id}"],
-                confidence=role_conf,
-                session_id=context.session_id,
-            ))
-        cleaned_skills = profile["skills"]
-        if cleaned_skills:
-            pending_updates.append(store.create_pending_profile_update(
-                source_type="resume_upload",
-                operation="update",
-                path="skills",
-                new_value=cleaned_skills,
-                old_value=previous_profile.get("skills", []),
-                reason="简历上传同步技能",
-                evidence=[f"resume_asset:{asset_id}"],
-                confidence=0.85,
-                session_id=context.session_id,
-            ))
-        new_summary = profile["memorySummary"]
-        old_summary = str(previous_profile.get("memorySummary", ""))
-        if summary_changed_significantly(old_summary, new_summary):
-            pending_updates.append(store.create_pending_profile_update(
-                source_type="resume_upload",
-                operation="update",
-                path="memorySummary",
-                new_value=new_summary,
-                old_value=old_summary,
-                reason="简历上传同步记忆摘要",
-                evidence=[f"resume_asset:{asset_id}"],
-                confidence=0.8,
-                session_id=context.session_id,
-            ))
-    context.candidate = candidate_payload
-    _sync_portrait_for_session(store, candidate_id, context.session_id, {
-        "summary": _build_resume_memory_summary(structured, extracted_text),
-        "skills": candidate_payload["skills"],
-        "targetRole": candidate_payload["targetRole"],
-    })
-    artifact = context.add_artifact(
-        kind="resume",
-        title=file.filename or "Uploaded resume",
-        file_name=file.filename,
-        content=extracted_text,
+    from .services.upload_service import get_upload_service
+
+    return get_upload_service().persist_with_response(
+        extracted_text=extracted_text,
         structured=structured,
-        metadata={"resumeAssetId": asset_id, "sourceType": "UPLOAD", "targetRole": targetRole},
-        active=True,
+        file_name=file.filename,
+        target_role_form=targetRole,
+        session_id=sessionId,
     )
-    context.memory_summary = f"User uploaded active resume {artifact['id']} ({artifact.get('fileName')}, {artifact.get('charCount')} chars)."
-    context.profile_summary = _build_profile_summary(store.read_user_profile())
-    _save_agent_context(context, candidate_id=candidate_id, persist_user_profile=False)
-    return {
-        "assetId": asset_id,
-        "sessionId": context.session_id,
-        "artifactId": artifact["id"],
-        "extractedText": extracted_text,
-        "structuredResume": structured,
-        "pendingUpdates": pending_updates,
-        "trace": [
-            *_upload_trace("resume.parse_upload"),
-            *_profile_trace(
-                store,
-                "profile_update_pending",
-                "简历上传已生成待确认记忆更新，尚未写入长期画像",
-                {
-                    "sessionId": context.session_id,
-                    "candidateId": candidate_id,
-                    "pendingUpdateCount": len(pending_updates),
-                    "pendingUpdateIds": [item.get("id") for item in pending_updates],
-                },
-            ),
-        ],
-        "warnings": [],
-    }
 
 
 async def extract_upload_preview(file: UploadFile = File(...), targetRole: str | None = None) -> dict[str, Any]:
@@ -2349,7 +2173,7 @@ def _session_user_profile(context: dict[str, Any], session_id: int | None = None
     if not bool(context.get("memory_sharing_enabled", True)):
         profile = store._default_user_profile("default-user")
     else:
-        profile = store.read_user_profile()
+        profile = store.read_user_profile(_memory_owner(session_id))
     if session_id is not None and profile and not profile.get("sessionId"):
         profile = dict(profile)
         profile["sessionId"] = session_id
@@ -2433,46 +2257,11 @@ def _build_resume_memory_summary(structured: dict[str, Any], extracted_text: str
 
 
 def _display_profile_from_session(context: dict[str, Any], user_profile: dict[str, Any], portrait: dict[str, Any], *, session_id: int | None = None, candidate_id: int | None = None) -> dict[str, Any]:
-    shared_memory_enabled = bool(context.get("memory_sharing_enabled", True))
-    candidate = context.get("candidate") or {}
+    from .api.session_presenters import display_profile_from_session
 
-    candidate_target = candidate.get("targetRole")
-    portrait_targets = portrait.get("targetRoles") or []
-    profile_targets = user_profile.get("careerGoals", {}).get("targetRoles") or [] if shared_memory_enabled else []
-
-    raw_target = candidate_target or (portrait_targets[0] if portrait_targets else "") or (profile_targets[0] if profile_targets else "")
-    target_role = raw_target if isinstance(raw_target, str) and len(raw_target.strip()) <= 50 and not any(marker in raw_target for marker in ("性别:", "出生年月", "教育背景", "个人主⻚", "个人主页", "简历", "项目", "实习", "工作经历")) else ""
-
-    candidate_skills = candidate.get("skills") or []
-    portrait_skills = portrait.get("skills") or []
-    profile_skills = user_profile.get("skills") if shared_memory_enabled else []
-
-    skills = candidate_skills or portrait_skills or profile_skills
-
-    name = candidate.get("name") or user_profile.get("basicInfo", {}).get("name") or "同学"
-    memory_summary = str(user_profile.get("memorySummary") or "").strip()
-    if any(marker in memory_summary for marker in ("性别:", "出生年月", "教育背景", "项目", "实习", "工作经历")):
-        memory_summary = ""
-    if len(memory_summary) > 180:
-        memory_summary = memory_summary[:180].rstrip()
-    upload_file_name: str | None = None
-    active_resume_artifact_id = context.get("active_artifacts", {}).get("resume")
-    if active_resume_artifact_id:
-        for artifact in context.get("artifacts") or []:
-            if artifact.get("id") == active_resume_artifact_id:
-                upload_file_name = artifact.get("fileName") or None
-                break
-    return {
-        "candidateId": candidate_id,
-        "sessionId": session_id,
-        "name": name,
-        "targetRole": _normalize_target_role(target_role, fallback=""),
-        "skills": [str(item).strip() for item in skills or [] if str(item).strip()][:12],
-        # 仅当有会话简历文本或活跃简历 artifact 时视为已上传；memorySummary 仅用于摘要，不能代表文件已上传
-        "resumeUploaded": bool(context.get("resume_text") or context.get("active_artifacts", {}).get("resume")),
-        "uploadFileName": upload_file_name,
-        "memorySummary": memory_summary,
-    }
+    return display_profile_from_session(
+        context, user_profile, portrait, session_id=session_id, candidate_id=candidate_id,
+    )
 
 
 def _agent_preferences_from_context(context: dict[str, Any]) -> dict[str, Any]:

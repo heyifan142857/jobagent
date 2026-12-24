@@ -47,3 +47,23 @@ def test_upload_profiles_isolated_by_name(temp_store):
     assert "Java" in zhang["skills"]
     assert "React" in li["skills"]
     assert "Java" not in li["skills"]
+
+
+def test_new_resume_does_not_inherit_previous_person(temp_store):
+    from app.services.upload_service import UploadService
+    from app.services.profile_service import ProfileService
+    from app.services.context_factory import ContextFactory
+
+    upload = UploadService(ProfileService(temp_store), ContextFactory(temp_store))
+    previous = temp_store.create_conversation({
+        "profile_user_id": profile_user_id_for_name("李婧怡"),
+        "candidate": {"name": "李婧怡", "skills": ["Vue"]},
+    })
+    result = upload.persist_with_response(
+        session_id=previous, extracted_text="张三\n技能：Java", file_name="java.txt",
+        structured={"headline": "后端工程师", "skills": ["Java"]}, target_role_form=None,
+    )
+    assert result["profileUserId"] == profile_user_id_for_name("张三")
+    assert result["pendingUpdates"]
+    assert all(item["userId"] == result["profileUserId"] for item in result["pendingUpdates"])
+    assert temp_store.read_user_profile(result["profileUserId"])["skills"] == []
