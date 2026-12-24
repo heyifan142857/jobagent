@@ -114,7 +114,7 @@ def test_import_without_siliconflow_key_fails_before_touching_chroma(tmp_path, m
         task_id=task["taskId"],
         collection_name="career_docs",
         source_type="upload",
-        files=[ImportFile(filename="notes.txt", content_type="text/plain", data=b"hello")],
+        files=[ImportFile(filename="notes.md", content_type="text/markdown", data=b"hello")],
         settings=make_settings(SILICONFLOW_API_KEY=""),
         backend_store=backend,
         rag_store=rag_store,

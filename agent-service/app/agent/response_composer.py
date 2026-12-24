@@ -87,4 +87,4 @@ class ResponseComposer:
         resume_text = context.active_resume_text()
         if resume_text:
             return f"看到了，当前会话里有一段简历文本（约 {len(resume_text)} 字）。要不要我基于它帮你优化一下？"
-        return "我这边还没看到你的简历。你先上传 PDF、DOCX 或 TXT，我收到后再继续。"
+        return "我这边还没看到你的简历。你先上传 PDF、DOCX 或 MD，我收到后再继续。"

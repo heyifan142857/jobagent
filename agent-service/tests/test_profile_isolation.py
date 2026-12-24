@@ -60,7 +60,7 @@ def test_new_resume_does_not_inherit_previous_person(temp_store):
         "candidate": {"name": "李婧怡", "skills": ["Vue"]},
     })
     result = upload.persist_with_response(
-        session_id=previous, extracted_text="张三\n技能：Java", file_name="java.txt",
+        session_id=previous, extracted_text="张三\n技能：Java", file_name="java.md",
         structured={"headline": "后端工程师", "skills": ["Java"]}, target_role_form=None,
     )
     assert result["profileUserId"] == profile_user_id_for_name("张三")

@@ -99,7 +99,7 @@ def test_upload_service_persist_with_response_trace(temp_store):
     result = upload.persist_with_response(
         extracted_text="张三\n前端工程师\nReact Vue",
         structured={"skills": ["React"], "projects": [], "headline": "前端工程师"},
-        file_name="resume.txt",
+        file_name="resume.md",
         target_role_form="前端工程师",
         session_id=session_id,
         candidate_payload={

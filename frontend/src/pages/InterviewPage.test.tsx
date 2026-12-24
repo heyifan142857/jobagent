@@ -183,7 +183,7 @@ describe('InterviewPage', () => {
     await userEvent.type(notes, '新增项目成果');
     await userEvent.upload(
       screen.getByLabelText('上传简历'),
-      new File(['resume'], 'resume.txt', { type: 'text/plain' }),
+      new File(['resume'], 'resume.md', { type: 'text/markdown' }),
     );
     expect(uploadCalls).toBe(0);
 

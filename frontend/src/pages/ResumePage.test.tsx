@@ -289,7 +289,7 @@ describe('ResumePage', () => {
     await userEvent.type(notes, '新增项目成果');
     await userEvent.upload(
       screen.getByLabelText('上传简历'),
-      new File(['resume'], 'resume.txt', { type: 'text/plain' }),
+      new File(['resume'], 'resume.md', { type: 'text/markdown' }),
     );
     expect(uploadCalls).toBe(0);
     expect(screen.queryByLabelText('标题')).not.toBeInTheDocument();
@@ -404,12 +404,12 @@ describe('ResumePage', () => {
     const notes = screen.getByLabelText('简历内容或补充说明');
     await userEvent.upload(
       screen.getByLabelText('上传简历'),
-      new File(['resume'], 'draft.txt', { type: 'text/plain' }),
+      new File(['resume'], 'draft.md', { type: 'text/markdown' }),
     );
     expect(notes).toHaveValue('');
     await userEvent.type(notes, '独立完成接口设计');
     await userEvent.click(screen.getByRole('button', { name: '移除简历' }));
-    expect(screen.queryByText('draft.txt')).not.toBeInTheDocument();
+    expect(screen.queryByText('draft.md')).not.toBeInTheDocument();
     expect(notes).toHaveValue('独立完成接口设计');
   });
 
@@ -473,14 +473,14 @@ describe('ResumePage', () => {
     await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
     await userEvent.upload(
       screen.getByLabelText('上传简历'),
-      new File(['resume'], 'resume.txt', { type: 'text/plain' }),
+      new File(['resume'], 'resume.md', { type: 'text/markdown' }),
     );
-    expect(screen.getByText('resume.txt')).toBeInTheDocument();
+    expect(screen.getByText('resume.md')).toBeInTheDocument();
 
     firstRender.unmount();
     renderWithRouter(<ResumePage />);
 
-    await waitFor(() => expect(screen.getByText('resume.txt')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('resume.md')).toBeInTheDocument());
     await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
 
     await waitFor(() => expect(screen.getByText('优化后简历')).toBeInTheDocument());
@@ -1016,7 +1016,10 @@ describe('ResumePage', () => {
 
     renderWithRouter(<ResumePage />);
     await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
-    await userEvent.upload(screen.getByLabelText('上传简历'), new File(['resume'], 'sync.txt', { type: 'text/plain' }));
+    await userEvent.upload(
+      screen.getByLabelText('上传简历'),
+      new File(['resume'], 'sync.md', { type: 'text/markdown' }),
+    );
     await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
 
     await waitFor(() => expect(uploadedSessionIds).toEqual(['88']));
@@ -1027,7 +1030,7 @@ describe('ResumePage', () => {
       };
       expect(saved.resumeText).toBe('同步到对话的简历正文 Python');
       expect(saved.profile?.resumeUploaded).toBe(true);
-      expect(saved.profile?.uploadFileName).toBe('sync.txt');
+      expect(saved.profile?.uploadFileName).toBe('sync.md');
     });
   });
 

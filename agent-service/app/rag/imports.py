@@ -22,7 +22,7 @@ from .types import SourceDocument
 
 COLLECTION_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{2,64}$")
 MAX_IMPORT_FILE_BYTES = 20 * 1024 * 1024
-SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".txt", ".md", ".markdown"}
+SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".md", ".markdown"}
 
 
 @dataclass(frozen=True)
@@ -180,7 +180,7 @@ def run_rag_import_task(
 
 
 def _source_document_from_file(item: ImportFile, *, collection_name: str) -> SourceDocument:
-    filename = Path(item.filename or "document.txt").name
+    filename = Path(item.filename or "document.md").name
     suffix = Path(filename).suffix.lower()
     content_type = (item.content_type or "").lower()
     data = item.data
@@ -188,8 +188,8 @@ def _source_document_from_file(item: ImportFile, *, collection_name: str) -> Sou
         raise ValueError(f"{filename} is empty.")
     if len(data) > MAX_IMPORT_FILE_BYTES:
         raise ValueError(f"{filename} exceeds the 20MB file size limit.")
-    if suffix not in SUPPORTED_EXTENSIONS and "pdf" not in content_type and "wordprocessingml" not in content_type and not content_type.startswith("text/"):
-        raise ValueError(f"{filename} is not supported. Upload PDF, DOCX, TXT, or MD files.")
+    if suffix not in SUPPORTED_EXTENSIONS and "pdf" not in content_type and "wordprocessingml" not in content_type and content_type not in ("text/markdown", "text/x-markdown"):
+        raise ValueError(f"{filename} is not supported. Upload PDF, DOCX, or MD files.")
 
     try:
         if suffix == ".pdf" or "pdf" in content_type:

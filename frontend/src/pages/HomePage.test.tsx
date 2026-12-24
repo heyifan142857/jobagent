@@ -202,7 +202,7 @@ describe('HomePage', () => {
     await chooseSearchableOption('目标岗位', '前端开发工程师');
     await userEvent.upload(
       screen.getByLabelText('上传简历'),
-      new File(['resume'], 'resume.txt', { type: 'text/plain' }),
+      new File(['resume'], 'resume.md', { type: 'text/markdown' }),
     );
     await waitFor(() => expect(previewCalls).toBe(1));
     expect(screen.getByRole('button', { name: /React/ })).toBeInTheDocument();

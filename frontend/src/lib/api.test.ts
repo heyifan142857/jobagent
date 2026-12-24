@@ -31,7 +31,7 @@ describe('api request layer', () => {
 
   it('keeps upload-specific network error message for upload endpoints', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
-    await expect(extractResumeUploadPreview(new File(['cv'], 'cv.txt'))).rejects.toThrow(
+    await expect(extractResumeUploadPreview(new File(['cv'], 'cv.md'))).rejects.toThrow(
       '上传请求无法连接到后端服务，请确认 Backend 已启动后重试。',
     );
   });

@@ -36,8 +36,8 @@ def _save_asset(store, markdown: str, *, file_name: str, is_default: bool = Fals
 
 
 def test_library_prefers_default_resume_and_new_chat_context_auto_mounts_it(store) -> None:
-    default_id = _save_asset(store, "默认简历正文 Python", file_name="default.txt", is_default=True)
-    _save_asset(store, "较新但未设默认", file_name="newer.txt", is_default=False)
+    default_id = _save_asset(store, "默认简历正文 Python", file_name="default.md", is_default=True)
+    _save_asset(store, "较新但未设默认", file_name="newer.md", is_default=False)
 
     fresh_snapshot = store.load_memory_snapshot(session_id=None)
     assert fresh_snapshot["latestResumeAsset"]["id"] == default_id
@@ -50,8 +50,8 @@ def test_library_prefers_default_resume_and_new_chat_context_auto_mounts_it(stor
 
 
 def test_bind_manual_unbind_and_restore_auto_via_handler(store) -> None:
-    default_id = _save_asset(store, "默认简历", file_name="default.txt", is_default=True)
-    other_id = _save_asset(store, "另一个岗位简历", file_name="other.txt")
+    default_id = _save_asset(store, "默认简历", file_name="default.md", is_default=True)
+    other_id = _save_asset(store, "另一个岗位简历", file_name="other.md")
     session_id = store.create_conversation({"history": [], "conversation_messages": []})
 
     bound = backend_api.bind_chat_session_resume(session_id, {"mode": "manual", "assetId": other_id})
@@ -89,8 +89,8 @@ def test_bind_manual_unbind_and_restore_auto_via_handler(store) -> None:
 
 
 def test_delete_all_resumes_endpoint_clears_library_defaults_and_archived_items(store) -> None:
-    default_id = _save_asset(store, "默认简历正文", file_name="default.txt", is_default=True)
-    _save_asset(store, "普通简历正文", file_name="other.txt")
+    default_id = _save_asset(store, "默认简历正文", file_name="default.md", is_default=True)
+    _save_asset(store, "普通简历正文", file_name="other.md")
     assert store.archive_resume_asset(default_id) is True
 
     result = backend_api.delete_all_resumes()
@@ -100,12 +100,12 @@ def test_delete_all_resumes_endpoint_clears_library_defaults_and_archived_items(
     assert store.get_resume_asset(default_id) is None
 
     assert backend_api.delete_all_resumes() == {"deletedCount": 0}
-    new_id = _save_asset(store, "重新上传", file_name="new.txt", is_default=True)
+    new_id = _save_asset(store, "重新上传", file_name="new.md", is_default=True)
     assert [item["id"] for item in store.list_resume_assets()] == [new_id]
 
 
 def test_create_chat_session_initializes_default_resume(store) -> None:
-    default_id = _save_asset(store, "默认简历正文", file_name="default.txt", is_default=True)
+    default_id = _save_asset(store, "默认简历正文", file_name="default.md", is_default=True)
     created = backend_api.create_chat_session()
     assert created["resumeText"] == "默认简历正文"
     assert created["activeResumeAssetId"] == default_id

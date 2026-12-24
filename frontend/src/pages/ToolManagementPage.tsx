@@ -315,7 +315,7 @@ export function ToolManagementPanel({ embedded = false }: { embedded?: boolean }
       let task: RagImportTask;
       if (importSourceType === 'upload') {
         if (selectedFiles.length === 0) {
-          throw new Error('请至少选择一个 PDF、DOCX、TXT 或 MD 文件。');
+          throw new Error('请至少选择一个 PDF、DOCX 或 MD 文件。');
         }
         task = await createRagDocumentImport({
           collectionName: name,
@@ -606,12 +606,12 @@ export function ToolManagementPanel({ embedded = false }: { embedded?: boolean }
                     className="rounded-xl"
                     type="file"
                     multiple
-                    accept=".pdf,.docx,.txt,.md,.markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown"
+                    accept=".pdf,.docx,.md,.markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown"
                     onChange={(event) => setSelectedFiles(Array.from(event.target.files ?? []))}
                     disabled={importLocked}
                   />
                   <p className="text-xs text-slate-500">
-                    已选择 {selectedFiles.length} 个文件 · 支持 PDF、DOCX、TXT、MD · 单文件 20MB 以内
+                    已选择 {selectedFiles.length} 个文件 · 支持 PDF、DOCX、MD · 单文件 20MB 以内
                   </p>
                 </div>
               ) : (

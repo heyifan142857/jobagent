@@ -208,7 +208,7 @@ Agent 根据 sessionId 从 SQLite 恢复上下文。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `POST` | `/api/resumes/parse-upload` | 上传并解析简历，支持 PDF / DOCX / TXT。 |
+| `POST` | `/api/resumes/parse-upload` | 上传并解析简历，支持 PDF / DOCX / MD。 |
 | `POST` | `/api/resumes/extract-upload-preview` | 上传并预览提取文本。 |
 | `POST` | `/api/resumes/generate` | 生成基础版和定制版简历。 |
 | `POST` | `/api/resumes/generate/stream` | 流式生成简历。 |

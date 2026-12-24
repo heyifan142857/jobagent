@@ -1393,7 +1393,7 @@ export function ChatPage() {
             <input
               ref={fileInputRef}
               type="file"
-              accept=".pdf,.docx,.txt"
+              accept=".pdf,.docx,.md"
               className="sr-only"
               onChange={(event) => {
                 const file = event.target.files?.[0];

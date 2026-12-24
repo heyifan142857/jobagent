@@ -412,7 +412,7 @@
 用户在 /resume 页面填写表单 / 上传简历
   │
   ├── 上传阶段: POST /api/resumes/parse-upload
-  │     ├── 提取文件文本（PDF/DOCX/TXT）
+  │     ├── 提取文件文本（PDF/DOCX/MD）
   │     ├── 保存 ResumeAsset
   │     └── 返回结构化草稿供页面回填
   │
@@ -665,7 +665,7 @@ def _some_analysis_with_llm(engine, ...) -> Result:
 | `agent-service/app/llm.py` | NarrativeEngine LLM 封装 |
 | `agent-service/app/scoring/compute.py` | 岗位匹配评分引擎（简历工作流不直接使用） |
 | `agent-service/app/scoring/normalize.py` | 技能同义词归一化 |
-| `agent-service/app/backend_api.py` | `_extract_upload_text` 提取 PDF、DOCX、TXT 文本 |
+| `agent-service/app/backend_api.py` | `_extract_upload_text` 提取 PDF、DOCX、MD 文本 |
 | `frontend/src/pages/ResumePage.tsx` | 前端简历优化页面 |
 | `frontend/src/components/ResumeLivePreview.tsx` | 实时解析预览组件 |
 | `frontend/src/components/TraceTimeline.tsx` | 实时 Trace 进度组件 |

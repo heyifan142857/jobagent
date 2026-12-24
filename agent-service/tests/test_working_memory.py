@@ -16,7 +16,7 @@ def test_refresh_working_memory_from_resume_and_interview():
     )
     ctx.add_artifact(
         kind="resume",
-        file_name="resume.txt",
+        file_name="resume.md",
         content="resume body",
         metadata={"resumeAssetId": 12},
         artifact_id="resume_12",
@@ -26,7 +26,7 @@ def test_refresh_working_memory_from_resume_and_interview():
     wm = refresh_working_memory(ctx)
 
     assert wm["activeResumeAssetId"] == 12
-    assert wm["activeResumeFileName"] == "resume.txt"
+    assert wm["activeResumeFileName"] == "resume.md"
     assert wm["activeInterviewSessionId"] == 15
     assert wm["activeJobRef"]["jobId"] == "job-001"
     assert wm["targetRole"] == "Java 后端工程师"
@@ -84,7 +84,7 @@ def test_working_memory_summary_format():
         working_memory={
             "targetRole": "Java 后端",
             "activeJobRef": {"jobId": "job_a", "title": "后端开发", "company": "示例公司"},
-            "activeResumeFileName": "resume.txt",
+            "activeResumeFileName": "resume.md",
         },
     )
 

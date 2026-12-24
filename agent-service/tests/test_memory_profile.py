@@ -141,7 +141,7 @@ def test_chat_context_restores_saved_session_and_profile(temp_store) -> None:
         candidate_id=None,
         session_id=session_id,
         source_type="UPLOAD",
-        file_name="resume.txt",
+        file_name="resume.md",
         rendered_markdown="# 林越的简历\n- Java\n- Spring Boot",
         structured_content={"skills": ["Java", "Spring Boot"]},
     )
@@ -164,7 +164,7 @@ def test_delete_conversation_unlinks_assets_without_deleting_history(temp_store)
         candidate_id=None,
         session_id=session_id,
         source_type="UPLOAD",
-        file_name="resume.txt",
+        file_name="resume.md",
         rendered_markdown="session resume",
     )
     interview_id = store.create_interview_session(
@@ -247,7 +247,7 @@ def test_memory_snapshot_auto_uses_library_resume_and_respects_explicit_unbind(t
         candidate_id=None,
         session_id=None,
         source_type="UPLOAD",
-        file_name="global.txt",
+        file_name="global.md",
         rendered_markdown="global resume",
     )
     empty_session_id = store.create_conversation({"history": [], "conversation_messages": [], "session_id": None})
@@ -266,7 +266,7 @@ def test_memory_snapshot_auto_uses_library_resume_and_respects_explicit_unbind(t
         candidate_id=None,
         session_id=empty_session_id,
         source_type="UPLOAD",
-        file_name="session.txt",
+        file_name="session.md",
         rendered_markdown="session resume",
     )
     store.update_conversation(
@@ -289,14 +289,14 @@ def test_memory_snapshot_prefers_default_resume_over_candidate_latest(temp_store
     default_asset_id = store.save_resume_asset(
         candidate_id=candidate_id,
         source_type="UPLOAD",
-        file_name="default.txt",
+        file_name="default.md",
         rendered_markdown="default resume",
         is_default=True,
     )
     latest_asset_id = store.save_resume_asset(
         candidate_id=candidate_id,
         source_type="UPLOAD",
-        file_name="latest.txt",
+        file_name="latest.md",
         rendered_markdown="latest resume",
     )
 
@@ -312,13 +312,13 @@ def test_resume_management_api_lists_updates_defaults_and_archives(temp_store) -
     first_id = store.save_resume_asset(
         candidate_id=candidate_id,
         source_type="UPLOAD",
-        file_name="first.txt",
+        file_name="first.md",
         rendered_markdown="first resume",
     )
     second_id = store.save_resume_asset(
         candidate_id=candidate_id,
         source_type="UPLOAD",
-        file_name="second.txt",
+        file_name="second.md",
         rendered_markdown="second resume",
     )
     client = TestClient(app)
@@ -351,7 +351,7 @@ def test_interview_management_api_lists_updates_and_archives(temp_store) -> None
     asset_id = store.save_resume_asset(
         candidate_id=candidate_id,
         source_type="UPLOAD",
-        file_name="resume.txt",
+        file_name="resume.md",
         rendered_markdown="resume",
     )
     interview_id = store.create_interview_session(
@@ -736,7 +736,7 @@ def test_resume_upload_creates_pending_not_direct_profile_write(temp_store) -> N
     file_content = "张三\n技能：Python, Django\n目标岗位：后端开发工程师"
     resp = client.post(
         "/api/resumes/parse-upload",
-        files={"file": ("resume.txt", io.BytesIO(file_content.encode("utf-8")), "text/plain")},
+        files={"file": ("resume.md", io.BytesIO(file_content.encode("utf-8")), "text/markdown")},
         data={"targetRole": "后端开发工程师"},
     )
     assert resp.status_code == 200
@@ -761,7 +761,7 @@ def test_resume_upload_no_pending_when_profile_write_disabled(temp_store) -> Non
     file_content = "张三\n技能：Python\n目标岗位：后端开发"
     resp = client.post(
         "/api/resumes/parse-upload",
-        files={"file": ("resume.txt", io.BytesIO(file_content.encode("utf-8")), "text/plain")},
+        files={"file": ("resume.md", io.BytesIO(file_content.encode("utf-8")), "text/markdown")},
         data={"targetRole": "后端开发"},
     )
     assert resp.status_code == 200
@@ -780,7 +780,7 @@ def test_pending_evidence_uses_resume_asset_id_not_filename(temp_store) -> None:
     file_content = "张三\n技能：Python\n目标岗位：后端开发"
     resp = client.post(
         "/api/resumes/parse-upload",
-        files={"file": ("resume.txt", io.BytesIO(file_content.encode("utf-8")), "text/plain")},
+        files={"file": ("resume.md", io.BytesIO(file_content.encode("utf-8")), "text/markdown")},
         data={"targetRole": "后端开发"},
     )
     assert resp.status_code == 200
@@ -844,7 +844,7 @@ def test_user_profile_unchanged_after_parse_upload(temp_store) -> None:
     file_content = "王五\n技能：Go, Kubernetes, Docker\n目标岗位：云原生开发工程师"
     resp = client.post(
         "/api/resumes/parse-upload",
-        files={"file": ("cloud.txt", io.BytesIO(file_content.encode("utf-8")), "text/plain")},
+        files={"file": ("cloud.md", io.BytesIO(file_content.encode("utf-8")), "text/markdown")},
         data={"targetRole": "云原生开发工程师"},
     )
     assert resp.status_code == 200
@@ -1284,7 +1284,7 @@ def test_shared_memory_off_upload_resume_shows_in_display_profile(temp_store) ->
     client = TestClient(app)
     resp = client.post(
         "/api/resumes/parse-upload",
-        files={"file": ("test.txt", io.BytesIO("Java Spring Boot 后端开发三年经验".encode()))},
+        files={"file": ("test.md", io.BytesIO("Java Spring Boot 后端开发三年经验".encode()))},
         data={"targetRole": "后端工程师"},
     )
     assert resp.status_code == 200
@@ -1314,7 +1314,7 @@ def test_shared_memory_off_snapshot_has_asset_and_candidate(temp_store) -> None:
         candidate_id=candidate_id,
         session_id=session_id,
         source_type="UPLOAD",
-        file_name="resume.txt",
+        file_name="resume.md",
         rendered_markdown="Java Spring Boot",
     )
 
@@ -1338,7 +1338,7 @@ def test_shared_memory_on_still_generates_pending_updates(temp_store) -> None:
     client = TestClient(app)
     resp = client.post(
         "/api/resumes/parse-upload",
-        files={"file": ("test.txt", io.BytesIO("Python Django 两年经验".encode()))},
+        files={"file": ("test.md", io.BytesIO("Python Django 两年经验".encode()))},
         data={"targetRole": "Python工程师"},
     )
     assert resp.status_code == 200
