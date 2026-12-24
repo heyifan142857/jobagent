@@ -76,11 +76,11 @@ export function VoiceInputButton({ onTranscription, disabled }: VoiceInputButton
         variant={isRecording ? 'default' : error ? 'ghost' : 'outline'}
         size="icon"
         className={
-          'h-[44px] w-[44px] shrink-0 rounded-2xl transition-all ' +
+          'size-10 shrink-0 rounded-lg transition-colors ' +
           (isRecording
-            ? 'bg-red-500 text-white shadow-lg shadow-red-500/40 hover:bg-red-400 animate-pulse'
+            ? 'bg-red-500 text-white hover:bg-red-400 animate-pulse'
             : error
-              ? 'text-red-500 ring-1 ring-red-300'
+              ? 'border-red-300 text-red-500'
               : '')
         }
         onClick={handleToggle}

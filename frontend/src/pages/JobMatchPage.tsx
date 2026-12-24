@@ -242,27 +242,27 @@ export function JobMatchPage() {
 
               <div className="space-y-3">
                 <Label>填写方式</Label>
-                <div className="flex flex-wrap gap-3">
-                  <Button
+                <div className="flex w-fit flex-wrap rounded-lg bg-slate-100 p-1">
+                  <button
                     type="button"
-                    variant={inputMode === 'upload' ? 'default' : 'secondary'}
+                    className={inputMode === 'upload' ? 'rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 shadow-sm' : 'rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900'}
                     onClick={() => {
                       setInputMode('upload');
                       setError(null);
                     }}
                   >
                     上传简历
-                  </Button>
-                  <Button
+                  </button>
+                  <button
                     type="button"
-                    variant={inputMode === 'manual' ? 'default' : 'secondary'}
+                    className={inputMode === 'manual' ? 'rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 shadow-sm' : 'rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900'}
                     onClick={() => {
                       setInputMode('manual');
                       setError(null);
                     }}
                   >
                     手动填写
-                  </Button>
+                  </button>
                 </div>
               </div>
             </div>
@@ -322,7 +322,7 @@ export function JobMatchPage() {
             />
 
             {inputMode === 'upload' && uploadPreview ? (
-              <div className="rounded-[28px] border border-slate-200 bg-slate-50/90 p-5">
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/90 p-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <p className="text-sm font-semibold text-slate-950">已识别到的简历重点</p>
@@ -340,11 +340,11 @@ export function JobMatchPage() {
                 ) : null}
               </div>
             ) : inputMode === 'upload' ? (
-              <div className="rounded-[28px] border border-slate-200 bg-slate-50/70 p-5 text-sm leading-6 text-slate-500">
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-5 text-sm leading-6 text-slate-500">
                 上传简历后会先用本地规则提取技能标签，你也可以手动再调整。
               </div>
             ) : (
-              <div className="rounded-[28px] border border-slate-200 bg-slate-50/70 p-5 text-sm leading-6 text-slate-500">
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-5 text-sm leading-6 text-slate-500">
                 手动填写时，这里会作为预留确认区。写好个人介绍或项目经历后，就可以直接开始匹配。
               </div>
             )}
@@ -380,7 +380,7 @@ export function JobMatchPage() {
                 onPageChange={setMatchListPage}
               />
               {pagedMatchItems.map((item) => (
-                <article key={item.job.id} className="rounded-[28px] border border-slate-200 bg-slate-50/85 p-5">
+                <article key={item.job.id} className="rounded-2xl border border-slate-200 bg-slate-50/85 p-5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <div className="flex items-center gap-2">
@@ -412,7 +412,7 @@ export function JobMatchPage() {
               ))}
             </>
           ) : (
-            <div className="flex min-h-[460px] items-center justify-center rounded-[28px] border border-dashed border-slate-300 bg-slate-50/70 p-8 text-center text-sm leading-6 text-slate-500">
+            <div className="flex min-h-[460px] items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-8 text-center text-sm leading-6 text-slate-500">
               先上传简历并开始匹配，这里会展示更适合你的岗位方向和技能补强建议。
             </div>
           )}

@@ -605,7 +605,7 @@ export function TraceTimeline({
     }
 
     return (
-      <div className="rounded-[28px] border border-amber-200 bg-amber-50/40 p-4">
+      <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-4">
         <div className="mb-3 space-y-3">
           {showLlmMissingNotice ? <LlmMissingNotice /> : null}
           {showZizaiMissingNotice ? <ZizaiMissingNotice /> : null}
@@ -618,7 +618,7 @@ export function TraceTimeline({
   const workedLabel = isRunning ? '正在处理中…' : `处理耗时 ${formatDuration(durationMs)}`;
 
   return (
-    <Collapsible.Root open={open} onOpenChange={setOpen} className="min-w-0 max-w-full overflow-hidden rounded-[28px] border border-slate-200/80 bg-slate-50/80">
+    <Collapsible.Root open={open} onOpenChange={setOpen} className="min-w-0 max-w-full overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-50/80">
       <Collapsible.Trigger className="flex w-full min-w-0 items-center justify-between gap-3 px-5 py-4 text-left transition hover:bg-white/70">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -658,7 +658,7 @@ export function TraceTimeline({
                 {renderStatusIcon(item.displayStatus)}
               </span>
 
-              <div className="min-w-0 max-w-full overflow-hidden rounded-3xl border border-slate-200/80 bg-white/85 p-4 shadow-sm shadow-slate-100/80">
+              <div className="min-w-0 max-w-full overflow-hidden rounded-xl border border-slate-200/80 bg-white/85 p-4 shadow-sm shadow-slate-100/80">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 space-y-1">
                     <p className="text-sm font-semibold text-slate-900 [overflow-wrap:anywhere]">{STEP_LABELS[item.step] ?? item.step}</p>

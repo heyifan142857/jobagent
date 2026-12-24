@@ -364,14 +364,14 @@ export function HomePage() {
       <section className="grid gap-4 lg:grid-cols-3">
         {overviewSteps.map(({ icon: Icon, title, description }, index) => (
           <Card key={title} className="overflow-hidden">
-            <CardContent className="p-6">
+            <CardContent className="p-5">
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <Badge variant="accent" className="mb-4">{`步骤 ${index + 1}`}</Badge>
                   <h2 className="text-lg font-semibold text-slate-950">{title}</h2>
                   <p className="mt-2 text-sm leading-6 text-slate-600">{description}</p>
                 </div>
-                <span className="rounded-2xl bg-amber-50 p-3 text-amber-600">
+                <span className="rounded-xl bg-brand-50 p-2.5 text-brand-600">
                   <Icon className="size-5" />
                 </span>
               </div>
@@ -407,27 +407,27 @@ export function HomePage() {
 
               <div className="space-y-3">
                 <Label>填写方式</Label>
-                <div className="flex flex-wrap gap-3">
-                  <Button
+                <div className="flex w-fit flex-wrap rounded-lg bg-slate-100 p-1">
+                  <button
                     type="button"
-                    variant={inputMode === 'upload' ? 'default' : 'secondary'}
+                    className={inputMode === 'upload' ? 'rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 shadow-sm' : 'rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900'}
                     onClick={() => {
                       setInputMode('upload');
                       setError(null);
                     }}
                   >
                     上传简历
-                  </Button>
-                  <Button
+                  </button>
+                  <button
                     type="button"
-                    variant={inputMode === 'manual' ? 'default' : 'secondary'}
+                    className={inputMode === 'manual' ? 'rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 shadow-sm' : 'rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900'}
                     onClick={() => {
                       setInputMode('manual');
                       setError(null);
                     }}
                   >
                     手动填写
-                  </Button>
+                  </button>
                 </div>
               </div>
             </div>
@@ -487,7 +487,7 @@ export function HomePage() {
             />
 
             {inputMode === 'upload' && uploadPreview ? (
-              <div className="rounded-[28px] border border-slate-200 bg-slate-50/90 p-5">
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/90 p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <p className="text-sm font-semibold text-slate-950">简历已就绪</p>
@@ -507,7 +507,7 @@ export function HomePage() {
             ) : null}
 
             {inputMode === 'manual' ? (
-              <div className="rounded-[28px] border border-slate-200 bg-slate-50/90 p-5">
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/90 p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <p className="text-sm font-semibold text-slate-950">手动填写内容已就绪</p>
@@ -529,25 +529,25 @@ export function HomePage() {
           </CardContent>
         </Card>
 
-        <Card className="bg-slate-950 text-white">
+        <Card className="border-brand-200/70 bg-brand-50/40 self-start">
           <CardHeader>
-            <CardTitle className="text-white">这次会依次完成什么</CardTitle>
-            <CardDescription className="text-white/70">
+            <CardTitle>这次会依次完成什么</CardTitle>
+            <CardDescription>
               每完成一步都会先展示结果，再由你决定是否继续下一步。
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="rounded-[28px] border border-white/10 bg-white/5 p-5">
-              <p className="text-sm font-medium text-white">岗位匹配</p>
-              <p className="mt-2 text-sm leading-6 text-white/70">先看哪些岗位更贴近你当前的项目经历和技能标签。</p>
+          <CardContent className="space-y-3">
+            <div className="rounded-xl border border-brand-100 bg-white p-4">
+              <p className="text-sm font-medium text-slate-900">1. 岗位匹配</p>
+              <p className="mt-1 text-sm leading-6 text-slate-500">先看哪些岗位更贴近你当前的项目经历和技能标签。</p>
             </div>
-            <div className="rounded-[28px] border border-white/10 bg-white/5 p-5">
-              <p className="text-sm font-medium text-white">简历优化</p>
-              <p className="mt-2 text-sm leading-6 text-white/70">会自动接着上一步结果，把简历改成更适合目标方向的版本。</p>
+            <div className="rounded-xl border border-brand-100 bg-white p-4">
+              <p className="text-sm font-medium text-slate-900">2. 简历优化</p>
+              <p className="mt-1 text-sm leading-6 text-slate-500">会自动接着上一步结果，把简历改成更适合目标方向的版本。</p>
             </div>
-            <div className="rounded-[28px] border border-white/10 bg-white/5 p-5">
-              <p className="text-sm font-medium text-white">模拟面试</p>
-              <p className="mt-2 text-sm leading-6 text-white/70">最后给出面试计划和开场问题，让你马上能接着练。</p>
+            <div className="rounded-xl border border-brand-100 bg-white p-4">
+              <p className="text-sm font-medium text-slate-900">3. 模拟面试</p>
+              <p className="mt-1 text-sm leading-6 text-slate-500">最后给出面试计划和开场问题，让你马上能接着练。</p>
             </div>
           </CardContent>
         </Card>
@@ -580,7 +580,7 @@ export function HomePage() {
                   {pagedMatchItems.map((item, index) => {
                     const globalIndex = (matchListPage - 1) * MATCH_LIST_PAGE_SIZE + index;
                     return (
-                      <article key={item.job.id} className="rounded-[28px] border border-slate-200 bg-slate-50/80 p-5">
+                      <article key={item.job.id} className="rounded-2xl border border-slate-200 bg-slate-50/80 p-5">
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div>
                             <p className="text-lg font-semibold text-slate-950">{item.job.title}</p>
@@ -605,7 +605,7 @@ export function HomePage() {
                   })}
                 </>
               ) : (
-                <div className="rounded-[28px] border border-dashed border-slate-300 bg-slate-50/70 p-5 text-sm leading-6 text-slate-500">
+                <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-5 text-sm leading-6 text-slate-500">
                   完成岗位匹配后，这里会展示推荐结果。
                 </div>
               )}
@@ -632,7 +632,7 @@ export function HomePage() {
               <CardContent>
                 {resumeResult ? (
                   <div className="space-y-4">
-                    <div className="max-h-[min(70vh,520px)] overflow-y-auto rounded-[28px] border border-slate-200 bg-slate-50/80 p-5">
+                    <div className="max-h-[min(70vh,520px)] overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50/80 p-5">
                       <pre className="whitespace-pre-wrap break-words text-sm leading-6 text-slate-700">
                         {(resumeResult.optimizedResume ?? resumeResult.targetedResume).markdown}
                       </pre>
@@ -658,7 +658,7 @@ export function HomePage() {
                     ) : null}
                   </div>
                 ) : (
-                  <div className="rounded-[28px] border border-dashed border-slate-300 bg-slate-50/70 p-5 text-sm leading-6 text-slate-500">
+                  <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-5 text-sm leading-6 text-slate-500">
                     你确认继续后，这里会展示岗位定制版简历的预览内容。
                   </div>
                 )}
@@ -673,7 +673,7 @@ export function HomePage() {
               <CardContent className="space-y-4">
                 {interviewResult ? (
                   <>
-                    <div className="rounded-[28px] border border-slate-200 bg-slate-50/80 p-5">
+                    <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-5">
                       <p className="text-sm font-medium text-slate-900">{interviewResult.planSummary}</p>
                       {interviewResult.nextQuestion ? (
                         <p className="mt-3 text-base leading-7 text-slate-700">{interviewResult.nextQuestion}</p>
@@ -683,7 +683,7 @@ export function HomePage() {
                     </div>
 
                     {interviewResult.turns.length > 0 ? (
-                      <div className="space-y-2 rounded-[28px] border border-slate-200 bg-white p-4">
+                      <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4">
                         <p className="text-xs font-medium text-slate-500">对话记录</p>
                         {interviewResult.turns.map((turn, index) => (
                           <article
@@ -738,7 +738,7 @@ export function HomePage() {
                     ) : null}
 
                     {interviewResult.status === 'completed' && interviewResult.reflection ? (
-                      <div className="rounded-[28px] border border-slate-200 bg-slate-950 p-5 text-white">
+                      <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 text-slate-900">
                         <p className="text-sm font-semibold">面试复盘</p>
                         <div className="mt-3 flex flex-wrap gap-2">
                           {interviewResult.reflection.weakPoints.map((item) => (
@@ -747,8 +747,8 @@ export function HomePage() {
                             </Badge>
                           ))}
                         </div>
-                        <p className="mt-4 text-sm leading-6 text-white/80">{interviewResult.reflection.suggestions}</p>
-                        <p className="mt-2 text-sm text-white/70">{interviewResult.reflection.nextFocus}</p>
+                        <p className="mt-4 text-sm leading-6 text-slate-700">{interviewResult.reflection.suggestions}</p>
+                        <p className="mt-2 text-sm text-slate-500">{interviewResult.reflection.nextFocus}</p>
                         <Badge variant="success" className="mt-4">{`综合评分 ${interviewResult.overallScore}`}</Badge>
                       </div>
                     ) : null}
@@ -777,7 +777,7 @@ export function HomePage() {
                     ) : null}
                   </>
                 ) : (
-                  <div className="rounded-[28px] border border-dashed border-slate-300 bg-slate-50/70 p-5 text-sm leading-6 text-slate-500">
+                  <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-5 text-sm leading-6 text-slate-500">
                     完成简历优化后，你可以决定是否继续生成模拟面试计划和开场问题。
                   </div>
                 )}

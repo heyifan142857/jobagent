@@ -1,4 +1,13 @@
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
+import {
+  Brain,
+  FileText,
+  MessageSquare,
+  Sparkles,
+  Target,
+  Wrench,
+  Zap,
+} from 'lucide-react';
 
 import { ChatProvider } from './lib/chatContext';
 import { cn } from './lib/utils';
@@ -11,69 +20,84 @@ import { ResumePage } from './pages/ResumePage';
 import { ToolManagementPage } from './pages/ToolManagementPage';
 
 const navItems = [
-  { to: '/chat', label: '智能对话' },
-  { to: '/start', label: '一键开始' },
-  { to: '/match', label: '岗位匹配' },
-  { to: '/resume', label: '简历优化' },
-  { to: '/interview', label: '模拟面试' },
-  { to: '/memory', label: '记忆管理' },
-  { to: '/tools', label: '工具管理' },
+  { to: '/chat', label: '智能对话', icon: MessageSquare },
+  { to: '/start', label: '一键开始', icon: Zap },
+  { to: '/match', label: '岗位匹配', icon: Target },
+  { to: '/resume', label: '简历优化', icon: FileText },
+  { to: '/interview', label: '模拟面试', icon: Sparkles },
+  { to: '/memory', label: '记忆管理', icon: Brain },
+  { to: '/tools', label: '工具管理', icon: Wrench },
 ];
 
 export function App() {
   return (
     <ChatProvider>
-      <div className="min-h-screen">
-        <div className="mx-auto flex w-full max-w-7xl flex-col gap-6 px-4 py-6 md:px-6 md:py-8">
-        <header className="rounded-[36px] border border-white/70 bg-white/75 p-6 shadow-[0_30px_100px_rgba(15,23,42,0.08)] backdrop-blur-xl md:p-8">
-          <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
-            <div className="max-w-3xl">
-              <div className="mb-5 inline-flex items-center gap-3 rounded-full bg-slate-950 px-4 py-2 text-sm font-medium text-white">
-                <img src="/jobagent-logo.png" alt="JobAgent logo" className="size-9 rounded-full bg-white/10 object-cover p-1" />
-                JobAgent
-              </div>
-              <h1 className="text-4xl font-semibold tracking-[-0.06em] text-slate-950 md:text-6xl">
-                面向计算机学生的
-                <span className="block text-amber-500">求职练习助手</span>
-              </h1>
-              <p className="mt-4 max-w-2xl text-base leading-7 text-slate-600 md:text-lg">
-                直接告诉 Agent 你想做什么，它会自动选择岗位匹配、简历优化或模拟面试，帮你逐步完成求职准备。
-              </p>
+      <div className="min-h-screen bg-slate-50">
+        <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
+          <div className="mx-auto w-full max-w-7xl px-4 md:px-6">
+            <div className="flex items-center justify-between gap-4 py-3 lg:py-0 lg:h-16">
+              <NavLink to="/chat" className="flex shrink-0 items-center gap-2.5">
+                <img
+                  src="/jobagent-logo.png"
+                  alt="JobAgent logo"
+                  className="size-9 rounded-xl bg-slate-900 object-cover p-1"
+                />
+                <div className="flex flex-col">
+                  <span className="text-base font-semibold leading-tight tracking-tight text-slate-900">JobAgent</span>
+                  <span className="text-xs leading-tight text-slate-500">面向计算机学生的求职练习助手</span>
+                </div>
+              </NavLink>
+
+              <nav
+                aria-label="主导航"
+                className="hidden items-center gap-1 lg:flex"
+              >
+                {navItems.map((item) => (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    className={({ isActive }) =>
+                      cn(
+                        'flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+                        isActive
+                          ? 'bg-brand-50 text-brand-700'
+                          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+                      )
+                    }
+                  >
+                    <item.icon className="size-4" />
+                    {item.label}
+                  </NavLink>
+                ))}
+              </nav>
             </div>
 
-            <div className="grid gap-3 rounded-[28px] bg-slate-950 p-5 text-white shadow-xl shadow-slate-950/15 md:min-w-[280px]">
-              <span className="text-xs uppercase tracking-[0.3em] text-white/60">Agent Powered</span>
-              <strong className="text-2xl font-semibold">和求职助手聊一聊</strong>
-              <p className="text-sm leading-6 text-white/72">
-                不需要手动选择流程，Agent 会根据你的描述自动判断并执行最合适的操作。
-              </p>
-            </div>
+            <nav
+              aria-label="移动端主导航"
+              className="flex items-center gap-1 overflow-x-auto pb-3 lg:hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              {navItems.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  className={({ isActive }) =>
+                    cn(
+                      'flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+                      isActive
+                        ? 'bg-brand-50 text-brand-700'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+                    )
+                  }
+                >
+                  <item.icon className="size-4" />
+                  {item.label}
+                </NavLink>
+              ))}
+            </nav>
           </div>
         </header>
 
-        <nav className="sticky top-3 z-20 flex flex-wrap gap-2 rounded-full border border-white/70 bg-white/85 p-2 shadow-lg shadow-slate-200/60 backdrop-blur-xl">
-          {navItems.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.to === '/'}
-              className={({ isActive }) =>
-                cn(
-                  'rounded-full px-4 py-2.5 text-sm font-medium transition',
-                  isActive && item.to === '/chat'
-                    ? 'bg-amber-500 !text-white shadow-lg shadow-amber-500/30 hover:!text-white'
-                    : isActive
-                      ? 'bg-slate-950 !text-white shadow-lg shadow-slate-950/15 hover:!text-white'
-                      : 'text-slate-500 hover:bg-slate-100 hover:text-slate-950',
-                )
-              }
-            >
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
-
-        <main>
+        <main className="mx-auto w-full max-w-7xl px-4 py-5 md:px-6 md:py-6">
           <Routes>
             <Route path="/" element={<Navigate to="/chat" replace />} />
             <Route path="/start" element={<HomePage />} />
@@ -85,7 +109,6 @@ export function App() {
             <Route path="/tools" element={<ToolManagementPage />} />
           </Routes>
         </main>
-        </div>
       </div>
     </ChatProvider>
   );

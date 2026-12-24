@@ -1178,47 +1178,98 @@ export function ChatPage() {
   }
 
   return (
-    <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-      <Card className="min-w-0 self-start flex flex-col">
-        <CardHeader>
-          <CardTitle>智能对话</CardTitle>
-          {profileReady && (profile.targetRole || profile.skills?.length || profile.resumeUploaded) ? (
-            <p className="text-sm leading-6 text-slate-500">
-              当前档案：
-              {profile.targetRole ? <span>目标 <strong className="font-medium text-slate-700">{profile.targetRole}</strong></span> : '未设目标岗位'}
-              {profile.skills?.length ? ` · ${profile.skills.length} 项技能` : ''}
-              {profile.resumeUploaded ? ' · 已上传简历' : ''}
-            </p>
-          ) : null}
+    <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <Card className="flex min-w-0 flex-col">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0 border-b border-slate-100 pb-3.5">
+          <div className="min-w-0">
+            <CardTitle>智能对话</CardTitle>
+            {profileReady && (profile.targetRole || profile.skills?.length || profile.resumeUploaded) ? (
+              <p className="mt-1 text-xs leading-5 text-slate-500">
+                {profile.targetRole ? <span>目标 <strong className="font-medium text-slate-700">{profile.targetRole}</strong></span> : '未设目标岗位'}
+                {profile.skills?.length ? ` · ${profile.skills.length} 项技能` : ''}
+                {profile.resumeUploaded ? ' · 已上传简历' : ''}
+              </p>
+            ) : null}
+          </div>
+          <div className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1">
+            <span className="mr-1 text-xs text-slate-500">共享记忆</span>
+            <button
+              type="button"
+              className={cn(
+                'flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium transition-colors disabled:opacity-50',
+                memoryConfigEnabled ? 'bg-emerald-50 text-emerald-700' : 'text-slate-500 hover:bg-white',
+              )}
+              onClick={() => { void handleToggleMemoryConfig(); }}
+              disabled={memoryConfigLoading || memoryConfigSaving}
+              title={memoryConfigEnabled ? '跨对话读取长期档案：已开启，新会话会自动带入长期画像。点击关闭。' : '跨对话读取长期档案：已关闭，新会话不会带入长期画像。点击开启。'}
+            >
+              <span className={cn('size-1.5 rounded-full', memoryConfigEnabled ? 'bg-emerald-500' : 'bg-slate-300')} />
+              读取
+            </button>
+            <button
+              type="button"
+              className={cn(
+                'flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium transition-colors disabled:opacity-50',
+                profileWriteEnabled ? 'bg-emerald-50 text-emerald-700' : 'text-slate-500 hover:bg-white',
+              )}
+              onClick={() => { void handleToggleProfileWrite(); }}
+              disabled={memoryConfigLoading || memoryConfigSaving}
+              title={profileWriteEnabled ? '本会话沉淀长期记忆：已开启，上传简历会生成待确认更新。点击关闭。' : '本会话沉淀长期记忆：已关闭，上传简历仅影响当前会话。点击开启。'}
+            >
+              <span className={cn('size-1.5 rounded-full', profileWriteEnabled ? 'bg-emerald-500' : 'bg-slate-300')} />
+              沉淀
+            </button>
+          </div>
         </CardHeader>
         <CardContent
-          className="relative flex min-w-0 flex-1 flex-col gap-4"
+          className="relative flex min-w-0 flex-1 flex-col gap-3 pt-4"
           onDragEnter={handleResumeDragOver}
           onDragOver={handleResumeDragOver}
           onDragLeave={handleResumeDragLeave}
           onDrop={handleResumeDrop}
         >
           {isDraggingResume ? (
-            <div className="pointer-events-none absolute inset-6 z-20 flex items-center justify-center rounded-[28px] border border-dashed border-amber-400 bg-amber-50/90 px-6 text-center text-sm font-semibold text-amber-900 shadow-xl shadow-amber-200/60">
+            <div className="pointer-events-none absolute inset-6 z-20 flex items-center justify-center rounded-2xl border border-dashed border-brand-400 bg-brand-50/95 px-6 text-center text-sm font-semibold text-brand-800 shadow-lg">
               松开即可上传简历文件
             </div>
           ) : null}
           <div
             className={cn(
-              'min-w-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden rounded-[28px] border border-slate-200 bg-slate-50/70 p-4 transition',
-              isDraggingResume && 'border-amber-400 bg-amber-50/80',
+              'flex min-h-[320px] max-h-[56vh] min-w-0 flex-1 flex-col space-y-4 overflow-y-auto overflow-x-hidden rounded-xl border border-slate-200/80 bg-slate-50/80 p-4 transition-colors',
+              isDraggingResume && 'border-brand-400 bg-brand-50/80',
             )}
-            style={{ minHeight: 420, maxHeight: 560 }}
           >
             {messages.length === 0 && (
-              <div className="flex h-full flex-col items-center justify-center gap-4 py-12 text-center">
-                <span className="rounded-full bg-amber-50 p-4 text-amber-600">
-                  <Bot className="size-8" />
+              <div className="my-auto flex flex-col items-center justify-center gap-4 py-10 text-center">
+                <span className="flex size-12 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 ring-1 ring-brand-100">
+                  <Bot className="size-6" />
                 </span>
-                <p className="text-base font-semibold text-slate-950">和求职助手聊一聊</p>
-                <p className="max-w-sm text-sm leading-6 text-slate-500">
-                  告诉我你想做什么，Agent 会自动识别意图并选择合适的工具帮你完成岗位匹配、简历优化或模拟面试。
-                </p>
+                <div className="space-y-1.5">
+                  <p className="text-base font-semibold text-slate-900">和求职助手聊一聊</p>
+                  <p className="mx-auto max-w-sm text-sm leading-6 text-slate-500">
+                    告诉我你想做什么，Agent 会自动识别意图并选择合适的工具帮你完成岗位匹配、简历优化或模拟面试。
+                  </p>
+                </div>
+                <div className="mt-1 flex flex-wrap justify-center gap-2">
+                  {QUICK_PROMPTS.map((prompt) => (
+                    <button
+                      key={prompt.label}
+                      type="button"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 shadow-sm transition-colors hover:border-brand-300 hover:bg-brand-50 hover:text-brand-800 disabled:opacity-50"
+                      onClick={() => {
+                        if (prompt.label === '开始模拟面试') {
+                          setInterviewEntryChoice({ prompt: prompt.message });
+                          return;
+                        }
+                        void handleSend(prompt.message);
+                      }}
+                      disabled={loading}
+                    >
+                      <prompt.icon className="size-3.5 text-brand-600" />
+                      {prompt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
             {messages.map((msg, idx) => (
@@ -1252,35 +1303,11 @@ export function ChatPage() {
             ))}
           </div>
 
-          {messages.length === 0 && (
-            <div className="flex flex-wrap gap-2">
-              {QUICK_PROMPTS.map((prompt) => (
-                <Button
-                  key={prompt.label}
-                  variant="outline"
-                  size="sm"
-                  className="gap-1.5 rounded-full"
-                  onClick={() => {
-                    if (prompt.label === '开始模拟面试') {
-                      setInterviewEntryChoice({ prompt: prompt.message });
-                      return;
-                    }
-                    void handleSend(prompt.message);
-                  }}
-                  disabled={loading}
-                >
-                  <prompt.icon className="size-3.5" />
-                  {prompt.label}
-                </Button>
-              ))}
-            </div>
-          )}
-
           {interviewEntryChoice ? (() => {
             const config = normalizeInterviewConfig(interviewEntryChoice.interviewConfig);
             const focusText = config.focusInstructions?.join('\n') ?? '';
             return (
-              <div className="rounded-[24px] border border-amber-200 bg-amber-50/80 p-4">
+              <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <p className="text-sm font-semibold text-slate-950">选择面试练习方式</p>
@@ -1374,63 +1401,8 @@ export function ChatPage() {
             );
           })() : null}
 
-          <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white/90 px-4 py-2 shadow-sm">
-            <span className="text-xs font-medium text-slate-700 shrink-0">共享记忆</span>
-            <button
-              type="button"
-              className="flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition disabled:opacity-50 hover:opacity-80"
-              style={{ background: memoryConfigEnabled ? '#ecfdf5' : '#f1f5f9', color: memoryConfigEnabled ? '#059669' : '#64748b' }}
-              onClick={() => { void handleToggleMemoryConfig(); }}
-              disabled={memoryConfigLoading || memoryConfigSaving}
-              title={memoryConfigEnabled ? '跨对话读取长期档案：已开启，新会话会自动带入长期画像。点击关闭。' : '跨对话读取长期档案：已关闭，新会话不会带入长期画像。点击开启。'}
-            >
-              <span className="size-1.5 rounded-full" style={{ background: memoryConfigEnabled ? '#10b981' : '#cbd5e1' }} />
-              读取
-            </button>
-            <button
-              type="button"
-              className="flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition disabled:opacity-50 hover:opacity-80"
-              style={{ background: profileWriteEnabled ? '#ecfdf5' : '#f1f5f9', color: profileWriteEnabled ? '#059669' : '#64748b' }}
-              onClick={() => { void handleToggleProfileWrite(); }}
-              disabled={memoryConfigLoading || memoryConfigSaving}
-              title={profileWriteEnabled ? '本会话沉淀长期记忆：已开启，上传简历会生成待确认更新。点击关闭。' : '本会话沉淀长期记忆：已关闭，上传简历仅影响当前会话。点击开启。'}
-            >
-              <span className="size-1.5 rounded-full" style={{ background: profileWriteEnabled ? '#10b981' : '#cbd5e1' }} />
-              沉淀
-            </button>
-          </div>
-
-          <Card className="min-w-0 rounded-[24px] border border-slate-200 bg-white/90 shadow-sm">
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between gap-2">
-                <CardTitle className="text-sm">待确认记忆更新</CardTitle>
-                <Button type="button" variant="ghost" size="sm" className="h-8 text-xs" onClick={() => { void refreshPendingMemoryUpdates(); }} disabled={pendingMemoryLoading}>
-                  刷新
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent className="min-w-0 space-y-3 text-xs text-slate-600">
-              {pendingMemoryLoading && pendingMemoryUpdates.length === 0 ? (
-                <p className="text-slate-400">正在加载待确认项…</p>
-              ) : pendingMemoryError && pendingMemoryUpdates.length === 0 ? (
-                <p className="text-red-500">{pendingMemoryError}</p>
-              ) : pendingMemoryUpdates.length === 0 ? (
-                <p className="text-slate-400">当前没有待确认的记忆更新。</p>
-              ) : (
-                pendingMemoryUpdates.map((item) => (
-                  <PendingUpdateCard
-                    key={item.id}
-                    item={item as unknown as import('../lib/types').PendingMemoryUpdate}
-                    compact
-                    onDecided={() => { void refreshPendingMemoryUpdates(); }}
-                  />
-                ))
-              )}
-            </CardContent>
-          </Card>
-
           <form
-            className="flex gap-2"
+            className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm transition-colors focus-within:border-brand-400 focus-within:ring-2 focus-within:ring-brand-500/15"
             onSubmit={(event) => {
               event.preventDefault();
               handleSend();
@@ -1438,12 +1410,13 @@ export function ChatPage() {
           >
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="icon"
-              className="h-[44px] w-[44px] shrink-0 rounded-2xl"
+              className="size-10 shrink-0 rounded-lg text-slate-500"
               onClick={() => fileInputRef.current?.click()}
               disabled={uploadingResume}
               title="上传简历"
+              aria-label="上传简历"
             >
               {uploadingResume ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}
             </Button>
@@ -1466,7 +1439,7 @@ export function ChatPage() {
             />
             <Textarea
               ref={inputRef}
-              placeholder={profile.resumeUploaded ? '简历已上传，告诉我你想做什么…' : '告诉我你想做什么，或先上传简历…'}
+              placeholder={profile.resumeUploaded ? '简历已上传，直接说需求…' : '告诉我你想做什么…'}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
@@ -1475,10 +1448,17 @@ export function ChatPage() {
                   handleSend();
                 }
               }}
-              className="min-h-[44px] flex-1 resize-none rounded-2xl"
+              className="min-h-10 flex-1 resize-none border-0 bg-transparent px-2 py-2 shadow-none focus:border-transparent focus:ring-0"
               rows={1}
             />
-            <Button type="submit" size="lg" variant="accent" disabled={loading || !input.trim()}>
+            <Button
+              type="submit"
+              size="icon"
+              variant="accent"
+              className="size-10 shrink-0 rounded-lg"
+              disabled={loading || !input.trim()}
+              aria-label="发送消息"
+            >
               <Send className="size-4" />
             </Button>
           </form>
@@ -1643,6 +1623,30 @@ export function ChatPage() {
           </CardContent>
         </Card>
 
+        {(pendingMemoryUpdates.length > 0 || pendingMemoryError) ? (
+          <Card className="min-w-0 border-brand-200 bg-brand-50/40">
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-sm">待确认记忆更新</CardTitle>
+                <Button type="button" variant="ghost" size="sm" onClick={() => { void refreshPendingMemoryUpdates(); }} disabled={pendingMemoryLoading}>
+                  刷新
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="min-w-0 space-y-3 text-xs text-slate-600">
+              {pendingMemoryError ? <p className="text-red-500">{pendingMemoryError}</p> : null}
+              {pendingMemoryUpdates.map((item) => (
+                <PendingUpdateCard
+                  key={item.id}
+                  item={item as unknown as import('../lib/types').PendingMemoryUpdate}
+                  compact
+                  onDecided={() => { void refreshPendingMemoryUpdates(); }}
+                />
+              ))}
+            </CardContent>
+          </Card>
+        ) : null}
+
         <Card>
           <CardHeader>
             <CardTitle className="text-sm">求职档案</CardTitle>
@@ -1719,16 +1723,16 @@ export function ChatPage() {
           </CardContent>
         </Card>
 
-        <Card className="bg-slate-950 text-white">
+        <Card>
           <CardHeader>
-            <CardTitle className="text-sm text-white">Agent 能力</CardTitle>
+            <CardTitle className="text-sm">Agent 能力</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-2 text-xs text-white/70">
+          <CardContent className="space-y-2 text-xs">
             {Object.entries(FLOW_LABELS).map(([key, flow]) => (
               <button
                 key={key}
                 type="button"
-                className="flex w-full items-center gap-2 rounded-xl border border-white/10 bg-white/5 p-3 text-left transition hover:bg-white/10"
+                className="flex w-full items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50/60 px-3 py-2.5 text-left transition-colors hover:border-brand-200 hover:bg-brand-50"
                 onClick={() => {
                   if (key === 'start_interview') {
                     setInterviewEntryChoice({ prompt: '开始模拟面试' });
@@ -1737,8 +1741,8 @@ export function ChatPage() {
                   handleNavigateToFlow(key);
                 }}
               >
-                <flow.icon className="size-3.5 shrink-0 text-white/60" />
-                <span className="font-medium text-white">{flow.label}</span>
+                <flow.icon className="size-4 shrink-0 text-brand-600" />
+                <span className="font-medium text-slate-800">{flow.label}</span>
               </button>
             ))}
           </CardContent>
@@ -2292,7 +2296,7 @@ function ResumeReviewBubbleSection({
                       remarkPlugins={[remarkGfm]}
                       components={{
                         p: ({ children }) => <span>{children}</span>,
-                        strong: ({ children }) => <span className="font-semibold text-amber-700">{children}</span>,
+                        strong: ({ children }) => <span className="font-semibold text-brand-700">{children}</span>,
                         em: ({ children }) => <span className="italic text-blue-600">{children}</span>,
                       }}
                     >
@@ -2531,11 +2535,11 @@ function MessageBubble({
   return (
     <div className={`flex min-w-0 gap-3 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
       {msg.role === 'assistant' && (
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-slate-950 text-white">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700 ring-1 ring-brand-100">
           <Bot className="size-4" />
         </span>
       )}
-      <div className={`min-w-0 max-w-[75%] overflow-hidden rounded-2xl px-4 py-3 text-sm leading-6 ${msg.role === 'user' ? 'bg-slate-950 text-white' : 'border border-slate-200 bg-white text-slate-950'}`}>
+      <div className={`min-w-0 max-w-[80%] overflow-hidden rounded-2xl px-4 py-3 text-sm leading-6 ${msg.role === 'user' ? 'rounded-br-md bg-slate-900 text-white' : 'rounded-bl-md border border-slate-200 bg-white text-slate-900 shadow-sm'}`}>
         {msg.role === 'assistant' ? (
           msg.content ? (
             <AssistantMarkdown content={msg.content} sources={msg.sources} />
@@ -2612,7 +2616,7 @@ function MessageBubble({
 
       </div>
       {msg.role === 'user' && (
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white text-slate-950 shadow-sm">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-slate-200 text-slate-600">
           <User className="size-4" />
         </span>
       )}
@@ -2765,10 +2769,10 @@ function CitationSourcesList({ sources }: { sources: CitationSource[] }) {
       <div className="mt-2 space-y-2">
         {sources.map((source, index) => {
           const location = source.url || [source.collection, source.section].filter(Boolean).join(' / ') || source.kind || 'local source';
-          const className = "flex min-w-0 max-w-full items-start gap-2 overflow-hidden rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-2 text-xs text-slate-700 transition hover:border-amber-200 hover:bg-amber-50";
+          const className = "flex min-w-0 max-w-full items-start gap-2 overflow-hidden rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-2 text-xs text-slate-700 transition hover:border-brand-200 hover:bg-brand-50";
           const body = (
             <>
-              <span className="mt-0.5 shrink-0 rounded bg-white px-1.5 py-0.5 font-semibold text-amber-700">
+              <span className="mt-0.5 shrink-0 rounded bg-white px-1.5 py-0.5 font-semibold text-brand-700">
                 {source.id}
               </span>
               <span className="min-w-0 flex-1">

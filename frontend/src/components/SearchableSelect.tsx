@@ -194,10 +194,10 @@ export function SearchableSelect({
             }
           }}
           className={cn(
-            'w-full border border-slate-200 bg-white/90 text-slate-950 shadow-sm shadow-slate-100 outline-none transition placeholder:text-slate-400 focus:border-slate-400 focus:ring-4 focus:ring-slate-200/60 disabled:cursor-not-allowed disabled:opacity-50',
+            'w-full border border-slate-200 bg-white text-slate-900 shadow-sm outline-none transition-colors placeholder:text-slate-400 focus:border-brand-400 focus:ring-2 focus:ring-brand-500/15 disabled:cursor-not-allowed disabled:opacity-50',
             size === 'sm'
-              ? 'h-9 rounded-xl py-2 pl-9 pr-9 text-xs'
-              : 'h-12 rounded-2xl py-3 pl-11 pr-11 text-sm',
+              ? 'h-9 rounded-lg py-2 pl-9 pr-9 text-xs'
+              : 'h-10 rounded-lg py-2 pl-11 pr-11 text-sm',
           )}
         />
         {clearable && value ? (
@@ -228,8 +228,7 @@ export function SearchableSelect({
           id={listboxId}
           role="listbox"
           className={cn(
-            'mt-2 max-h-64 overflow-y-auto border border-slate-200 bg-white/95 shadow-xl shadow-slate-200/70 backdrop-blur',
-            size === 'sm' ? 'rounded-xl p-1.5' : 'rounded-2xl p-2',
+            'mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg shadow-slate-900/5',
           )}
         >
           {filteredOptions.length ? (
@@ -244,9 +243,9 @@ export function SearchableSelect({
                   role="option"
                   aria-selected={selected}
                   className={cn(
-                    'flex w-full items-center justify-between gap-3 rounded-xl text-left transition',
-                    size === 'sm' ? 'px-2.5 py-2 text-xs' : 'px-3 py-2.5 text-sm',
-                    selected ? 'bg-slate-950 text-white' : 'text-slate-700 hover:bg-slate-100 hover:text-slate-950',
+                    'flex w-full items-center justify-between gap-3 rounded-lg text-left transition-colors',
+                    size === 'sm' ? 'px-2.5 py-2 text-xs' : 'px-3 py-2 text-sm',
+                    selected ? 'bg-brand-50 font-medium text-brand-700' : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900',
                     active && !selected ? 'bg-slate-100 text-slate-950' : '',
                   )}
                   onMouseEnter={() => setActiveIndex(index)}

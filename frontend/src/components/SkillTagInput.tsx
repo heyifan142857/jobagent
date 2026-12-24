@@ -53,7 +53,7 @@ export function SkillTagInput({
         {hint ? <span className="text-xs text-slate-400">{hint}</span> : null}
       </div>
 
-      <div className="rounded-[28px] border border-slate-200 bg-white/85 p-3 shadow-sm shadow-slate-100">
+      <div className="rounded-xl border border-slate-200 bg-white p-3">
         <div className="flex flex-wrap gap-2">
           {value.length ? (
             value.map((skill) => (
@@ -61,7 +61,7 @@ export function SkillTagInput({
                 key={skill}
                 type="button"
                 onClick={() => removeSkill(skill)}
-                className="inline-flex items-center gap-1 rounded-full bg-slate-950 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-slate-800"
+                className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2.5 py-1 text-xs font-medium text-brand-800 ring-1 ring-inset ring-brand-200 transition hover:bg-brand-100"
               >
                 {skill}
                 <X className="size-3.5" />
@@ -83,7 +83,7 @@ export function SkillTagInput({
               }
             }}
             placeholder={placeholder}
-            className="h-11 flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-4 text-sm text-slate-900 outline-none transition focus:border-slate-400 focus:ring-4 focus:ring-slate-200/60"
+            className="h-10 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none transition-colors focus:border-brand-400 focus:ring-2 focus:ring-brand-500/15"
           />
           <Button type="button" variant="secondary" onClick={() => addSkill(query)}>
             <Plus className="size-4" />
@@ -100,7 +100,7 @@ export function SkillTagInput({
                 onClick={() => addSkill(skill)}
                 className={cn(
                   'rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600 transition',
-                  'hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900',
+                  'hover:border-brand-300 hover:bg-brand-50/50 hover:text-slate-900',
                 )}
               >
                 {skill}

@@ -117,7 +117,7 @@ export function FileDropzone({
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={cn(
-          'flex min-h-32 cursor-pointer flex-col items-center justify-center rounded-[28px] border border-dashed px-4 text-center transition',
+          'flex min-h-32 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-4 text-center transition',
           'bg-slate-50/90 hover:border-slate-400 hover:bg-white',
           isDragging ? 'border-amber-400 bg-amber-50/80 shadow-lg shadow-amber-200/60' : 'border-slate-300',
           loading && 'cursor-wait opacity-80',
@@ -125,7 +125,7 @@ export function FileDropzone({
       >
         <span
           className={cn(
-            'mb-3 flex size-11 items-center justify-center rounded-2xl transition',
+            'mb-3 flex size-10 items-center justify-center rounded-xl transition',
             isDragging ? 'bg-amber-500 text-slate-950' : 'bg-white text-slate-500 shadow-sm shadow-slate-200',
           )}
         >

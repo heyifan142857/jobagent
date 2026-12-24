@@ -99,7 +99,7 @@ export function MatchTreatmentDetailTrigger({ item, variant = 'default' }: Props
             role="dialog"
             aria-modal="true"
             aria-labelledby="treatment-dialog-title"
-            className="max-h-[min(85vh,720px)] w-full max-w-lg overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-xl"
+            className="max-h-[min(85vh,720px)] w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="border-b border-slate-100 px-6 py-4">

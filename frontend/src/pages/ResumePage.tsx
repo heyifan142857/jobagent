@@ -1232,27 +1232,27 @@ export function ResumePage() {
 
             <div className="space-y-3">
               <Label>填写方式</Label>
-              <div className="flex flex-wrap gap-3">
-                <Button
+              <div className="flex w-fit flex-wrap rounded-lg bg-slate-100 p-1">
+                <button
                   type="button"
-                  variant={inputMode === 'upload' ? 'default' : 'secondary'}
+                  className={inputMode === 'upload' ? 'rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 shadow-sm' : 'rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900'}
                   onClick={() => {
                     setInputMode('upload');
                     setError(null);
                   }}
                 >
                   上传简历
-                </Button>
-                <Button
+                </button>
+                <button
                   type="button"
-                  variant={inputMode === 'manual' ? 'default' : 'secondary'}
+                  className={inputMode === 'manual' ? 'rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 shadow-sm' : 'rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900'}
                   onClick={() => {
                     setInputMode('manual');
                     setError(null);
                   }}
                 >
                   手动填写
-                </Button>
+                </button>
               </div>
             </div>
 
@@ -1272,7 +1272,7 @@ export function ResumePage() {
 
             {error ? <div className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div> : null}
 
-            <section className="rounded-[24px] border border-slate-200 bg-slate-50/80 p-4">
+            <section className="rounded-xl border border-slate-200 bg-slate-50/80 p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="text-sm font-semibold text-slate-950">历史简历</p>
@@ -1435,7 +1435,7 @@ export function ResumePage() {
             <>
               {/* ── Draft mode: inline review preview (no tabs, no export) ── */}
               {generated.status === 'needs_review' ? (
-                <article className="min-w-0 rounded-[28px] border border-slate-200 bg-slate-950 p-5 text-white">
+                <article className="min-w-0 rounded-2xl border border-slate-200 bg-slate-950 p-5 text-white">
                   <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                     <div className="min-w-0">
                       <p className="break-words text-lg font-semibold">{generated.baseResume.title}</p>
@@ -1526,7 +1526,7 @@ export function ResumePage() {
                   </div>
 
                   {/* ── Completed mode: resume preview ── */}
-                  <article className="min-w-0 rounded-[28px] border border-slate-200 bg-slate-950 p-5 text-white">
+                  <article className="min-w-0 rounded-2xl border border-slate-200 bg-slate-950 p-5 text-white">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <p className="min-w-0 break-words text-lg font-semibold">{currentResume.title}</p>
                       <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
@@ -1580,7 +1580,7 @@ export function ResumePage() {
 
               {/* ── 匹配分析 + 分数解释 ── */}
               {gapAnalysis ? (
-                <article className="min-w-0 rounded-[28px] border border-slate-200 bg-white p-5">
+                <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5">
                   <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
                     <p className="text-sm font-semibold text-slate-950">匹配分析</p>
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -1640,7 +1640,7 @@ export function ResumePage() {
 
               {/* When status is completed, show review items summary with decisions */}
               {reviewItems.length > 0 && generated.status === 'completed' ? (
-                <article className="min-w-0 rounded-[28px] border border-slate-200 bg-white p-5">
+                <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5">
                   <p className="text-sm font-semibold text-slate-950">审阅决策汇总（{reviewItems.length} 条）</p>
                   <div className="mt-3 grid min-w-0 gap-2">
                     {reviewItems.map((item) => {
@@ -1663,7 +1663,7 @@ export function ResumePage() {
 
               {/* ── 修改内容 ── */}
               {modifications.length ? (
-                <article className="min-w-0 rounded-[28px] border border-slate-200 bg-white p-5">
+                <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5">
                   <p className="text-sm font-semibold text-slate-950">修改内容</p>
                   <div className="mt-4 grid min-w-0 gap-3">
                     {modifications.slice(0, 5).map((item) => (
@@ -1679,7 +1679,7 @@ export function ResumePage() {
 
               {/* ── 最终校验（结构化） ── */}
               {(qualityChecks.length > 0 || factChecks.length > 0 || typoChecks.length > 0) ? (
-                <article className="min-w-0 rounded-[28px] border border-slate-200 bg-white p-5">
+                <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5">
                   <p className="text-sm font-semibold text-slate-950">最终校验</p>
 
                   {/* Fact checks */}
@@ -1726,7 +1726,7 @@ export function ResumePage() {
               ) : null}
 
               {/* ── AI 建议 / ATS ── */}
-              <article className="min-w-0 rounded-[28px] border border-slate-200 bg-white p-5">
+              <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5">
                 <p className="text-sm font-semibold text-slate-950">AI 进一步建议</p>
                 <div className="mt-4 flex min-w-0 flex-wrap gap-2">
                   {generated.suggestions.map((item) => (
@@ -1736,7 +1736,7 @@ export function ResumePage() {
               </article>
 
               {atsKeywords.length ? (
-                <article className="min-w-0 rounded-[28px] border border-slate-200 bg-white p-5">
+                <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5">
                   <p className="text-sm font-semibold text-slate-950">ATS 关键词</p>
                   <div className="mt-4 flex min-w-0 flex-wrap gap-2">
                     {atsKeywords.map((item) => <Badge key={item} variant="secondary" className="max-w-full break-words">{item}</Badge>)}
@@ -1762,7 +1762,7 @@ export function ResumePage() {
               ) : null}
             </>
           ) : (
-            <div className="flex min-h-[520px] min-w-0 items-center justify-center rounded-[28px] border border-dashed border-slate-300 bg-slate-50/70 p-8 text-center text-sm leading-6 text-slate-500">
+            <div className="flex min-h-[520px] min-w-0 items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-8 text-center text-sm leading-6 text-slate-500">
               上传简历或手动填写目标方向后，这里会展示优化后的完整简历和修改说明。
             </div>
           )}

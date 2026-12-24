@@ -782,7 +782,7 @@ export function InterviewPage() {
             </div>
           </CardHeader>
           <CardContent className="min-w-0 space-y-6">
-            <section className="min-w-0 overflow-hidden rounded-[24px] border border-slate-200 bg-slate-50/80 p-4">
+            <section className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50/80 p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <button
                   type="button"
@@ -976,7 +976,7 @@ export function InterviewPage() {
                 ) : null}
 
                 {uploadResult ? (
-                  <div className="rounded-[28px] border border-slate-200 bg-slate-50/90 p-5">
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50/90 p-5">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <p className="text-sm font-semibold text-slate-950">简历提取完成</p>
@@ -993,7 +993,7 @@ export function InterviewPage() {
                 ) : null}
 
                 {hasChatContext && (
-                  <div className="rounded-[28px] border border-slate-200 bg-slate-50/90 p-5">
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50/90 p-5">
                     <p className="text-sm font-semibold text-slate-950">使用对话中的信息</p>
                     <p className="mt-2 text-sm leading-6 text-slate-600">
                       已从对话中获取你的目标岗位和个人信息，面试将基于这些内容开始。
@@ -1002,7 +1002,7 @@ export function InterviewPage() {
                 )}
 
                 {shouldConfirmChatInterview && (fromChatState?.recommendedInterviewReason || fromChatState?.recommendedTargetCompany) ? (
-                  <div className="rounded-[28px] border border-amber-200 bg-amber-50/80 p-5">
+                  <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-5">
                     <p className="text-sm font-semibold text-slate-950">来自对话的推荐配置</p>
                     {fromChatState?.recommendedInterviewReason ? (
                       <p className="mt-2 text-sm leading-6 text-slate-700">{fromChatState.recommendedInterviewReason}</p>
@@ -1014,7 +1014,7 @@ export function InterviewPage() {
                 ) : null}
 
                 {!session && (
-                  <div className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm">
+                  <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                     <div className="mb-4 flex items-center gap-2">
                       <div className="size-2 rounded-full bg-amber-400" />
                       <span className="text-sm font-semibold text-slate-800">面试配置</span>
@@ -1035,9 +1035,9 @@ export function InterviewPage() {
                               key={t.value}
                               type="button"
                               onClick={() => setSelectedInterviewType(t.value)}
-                              className={`rounded-full px-4 py-1.5 text-sm font-medium transition-all ${
+                              className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors ${
                                 selectedInterviewType === t.value
-                                  ? 'bg-amber-500 text-white shadow-sm shadow-amber-300'
+                                  ? 'bg-brand-500 text-slate-950 shadow-sm'
                                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                               }`}
                             >
@@ -1170,7 +1170,7 @@ export function InterviewPage() {
             if (!step) return null;
             const maxAttempts = (step.max_attempts as number) ?? (step.maxAttempts as number) ?? 3;
             return (
-              <div className="grid min-w-0 gap-3 overflow-hidden rounded-[24px] border border-slate-200 bg-white px-5 py-4 shadow-sm">
+              <div className="grid min-w-0 gap-3 overflow-hidden rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-sm font-medium text-blue-800">
                     方向 {stepIndex + 1}/{targetRounds}&ensp;·&ensp;
@@ -1217,7 +1217,7 @@ export function InterviewPage() {
               </div>
             </CardHeader>
             <CardContent className="grid min-w-0 gap-4">
-              <div className="min-w-0 space-y-3 overflow-hidden rounded-[28px] border border-slate-200 bg-slate-50/85 p-4">
+              <div className="min-w-0 space-y-3 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50/85 p-4">
                 {(showAllHistory ? session.turns : session.turns.slice(-4)).map((turn, index) => {
                   const evaluation = turn.evaluation;
                   const missingPoints = evaluation?.missingPoints ?? [];
@@ -1261,7 +1261,7 @@ export function InterviewPage() {
                   return (
                     <article
                       key={`${turn.speaker}-${index}`}
-                      className={`min-w-0 overflow-hidden rounded-[24px] px-4 py-3 text-sm leading-6 ${
+                      className={`min-w-0 overflow-hidden rounded-xl px-4 py-3 text-sm leading-6 ${
                         turn.speaker === 'agent'
                           ? 'bg-white text-slate-700 shadow-sm shadow-slate-100'
                           : 'ml-8 bg-blue-50 text-blue-900 shadow-sm shadow-blue-100/50'
@@ -1318,7 +1318,7 @@ export function InterviewPage() {
               ) : null}
 
               <div className="grid gap-4 md:grid-cols-2">
-                <article className="min-w-0 overflow-hidden rounded-[28px] border border-slate-200 bg-white p-5">
+                <article className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-5">
                   <p className="text-sm font-semibold text-slate-950">当前状态</p>
                   <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-slate-600 [overflow-wrap:anywhere]">{session.planSummary}</p>
                   <div className="mt-4 flex items-center gap-2">
@@ -1340,7 +1340,7 @@ export function InterviewPage() {
                 </article>
 
                 {session.reflection ? (
-                  <article className="min-w-0 overflow-hidden rounded-[28px] border border-slate-200 bg-slate-50 p-5">
+                  <article className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 p-5">
                     <p className="text-sm font-semibold text-slate-950">面试复盘</p>
                     {session.reflection.weakPoints.length > 0 ? (
                       <div className="mt-4 flex flex-wrap gap-2">
@@ -1365,12 +1365,12 @@ export function InterviewPage() {
 
               {sessionStatus === 'completed' ? (
                 pendingLoading ? (
-                  <div className="flex items-center gap-2 rounded-[28px] border border-slate-200 bg-slate-50/80 px-5 py-4 text-sm text-slate-500">
+                  <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50/80 px-5 py-4 text-sm text-slate-500">
                     <Loader2 className="size-4 animate-spin" />
                     正在检查长期记忆更新…
                   </div>
                 ) : pendingUpdates.length > 0 ? (
-                  <div className="min-w-0 overflow-hidden rounded-[28px] border border-emerald-200 bg-emerald-50/80 p-5">
+                  <div className="min-w-0 overflow-hidden rounded-2xl border border-emerald-200 bg-emerald-50/80 p-5">
                     <p className="text-sm font-semibold text-emerald-950">
                       本次面试可更新长期记忆
                     </p>
@@ -1415,7 +1415,7 @@ export function InterviewPage() {
             <CardDescription>面试结束后，这里会同时显示评分、薄弱点和下一轮该重点练什么。</CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="flex min-h-[360px] items-center justify-center rounded-[28px] border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center text-sm leading-6 text-slate-500">
+            <div className="flex min-h-[360px] items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center text-sm leading-6 text-slate-500">
               {fromChat && hasChatContext
                 ? '正在基于对话信息准备面试…'
                 : '选择目标岗位并上传简历后，开始模拟面试'}

@@ -33,7 +33,7 @@ export function ResumeLivePreview({ snapshot, isRunning, className }: ResumeLive
   }
 
   return (
-    <div className={cn('flex min-w-0 flex-col rounded-[28px] border border-slate-200 bg-slate-950 text-white', className)}>
+    <div className={cn('flex min-w-0 flex-col rounded-2xl border border-slate-200 bg-slate-950 text-white', className)}>
       {/* Header */}
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-5 pt-4 pb-2">
         <div className="flex min-w-0 items-center gap-2">

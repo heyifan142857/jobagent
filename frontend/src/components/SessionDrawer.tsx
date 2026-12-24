@@ -213,7 +213,7 @@ export function SessionDrawer({ open, onOpenChange }: { open: boolean; onOpenCha
       <div
         role="dialog"
         aria-modal="true"
-        className="flex h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-xl"
+        className="flex h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-6 py-4">
