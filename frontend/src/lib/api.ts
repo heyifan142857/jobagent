@@ -305,6 +305,18 @@ export async function fetchMemoryProfile(sessionId?: number | null): Promise<{
   return handleResponse(await apiFetch(`${API_BASE}/api/memory/profile${memoryScope(sessionId)}`));
 }
 
+export async function saveProfileFields(
+  sessionId: number | null,
+  expectedUserId: string,
+  changes: { path: string; value: unknown; expectedValue: unknown; reason: string }[],
+): Promise<{ profile: UserProfile; events: UserProfileEvent[] }> {
+  return handleResponse(await apiFetch(`${API_BASE}/api/memory/profile${memoryScope(sessionId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expectedUserId, changes }),
+  }));
+}
+
 export async function updateMemoryProfile(payload: {
   expectedUserId?: string;
   path: string;

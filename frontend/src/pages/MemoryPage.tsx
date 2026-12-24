@@ -30,7 +30,7 @@ import {
   restoreResumeAsset,
   setDefaultResumeAsset,
   updateResumeAsset,
-  updateMemoryProfile,
+  saveProfileFields,
 } from '../lib/api';
 import type {
   InterviewWeakPointItem,
@@ -421,39 +421,60 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
   );
 
   const dirtyFields = useMemo(
-    () => ALL_FIELDS.filter((f) => drafts[f.path] !== initialDrafts[f.path]),
-    [drafts, initialDrafts],
+    () => profile ? ALL_FIELDS.filter((f) => drafts[f.path] !== initialDrafts[f.path]) : [],
+    [profile, drafts, initialDrafts],
   );
 
   function setDraft(path: string, value: string) {
     setDrafts((prev) => ({ ...prev, [path]: value }));
   }
 
+  async function refreshHistory() {
+    try {
+      setEvents(await fetchMemoryEvents(80, sessionId));
+    } catch {
+      setError('修改已保存，更新历史加载失败，请刷新查看。');
+    }
+  }
+
+  async function forgetSummary() {
+    if (!profile || !window.confirm('清除当前长期摘要？原始记录和更新历史会保留。')) return;
+    setSavingPaths(new Set(['memorySummary']));
+    setError('');
+    try {
+      const result = await saveProfileFields(sessionId, profile.userId, [{
+        path: 'memorySummary', expectedValue: profile.memorySummary, value: '', reason: '手动清除长期摘要',
+      }]);
+      setProfile(result.profile);
+      setDrafts(Object.fromEntries(ALL_FIELDS.map(field => [field.path, stringifyValue(valueAt(result.profile, field.path))])));
+      await refreshHistory();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '清除摘要失败');
+    } finally {
+      setSavingPaths(new Set());
+    }
+  }
+
   async function saveAllFields() {
-    if (dirtyFields.length === 0) return;
+    if (!profile || dirtyFields.length === 0) return;
     setSavingPaths(new Set(dirtyFields.map((f) => f.path)));
     setError('');
     try {
-      let updatedProfile = profile;
-      for (const field of dirtyFields) {
-        const result = await updateMemoryProfile({
-          expectedUserId: profile?.userId,
+      const { profile: updatedProfile } = await saveProfileFields(
+        sessionId, profile.userId, dirtyFields.map(field => ({
           path: field.path,
-          operation: 'update',
+          expectedValue: valueAt(profile, field.path),
           value: parseValue(drafts[field.path] ?? '', field.kind),
           reason: `手动更新${field.label}`,
-        }, sessionId);
-        updatedProfile = result.profile;
-      }
+        })),
+      );
       setProfile(updatedProfile);
-      const [pendingItems, eventItems] = await Promise.all([fetchPendingMemoryUpdates({ sessionId }), fetchMemoryEvents(80, sessionId)]);
-      setPending(pendingItems);
-      setEvents(eventItems);
       setDrafts(
         Object.fromEntries(
           ALL_FIELDS.map((field) => [field.path, stringifyValue(valueAt(updatedProfile, field.path))]),
         ),
       );
+      await refreshHistory();
     } catch (err) {
       setError(err instanceof Error ? err.message : '保存失败');
     } finally {
@@ -468,6 +489,7 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
   }
 
   async function saveWeakPoints() {
+    if (!profile) return;
     setSavingPaths(new Set(['interviewWeakPointItems']));
     setError('');
     try {
@@ -492,17 +514,16 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
           evidence: [],
         };
       });
-      const result = await updateMemoryProfile({
-        expectedUserId: profile?.userId,
+      const result = await saveProfileFields(sessionId, profile.userId, [{
         path: 'interviewWeakPointItems',
-        operation: 'update',
+        expectedValue: profile.interviewWeakPointItems ?? [],
         value: items,
         reason: '手动编辑面试弱点',
-      }, sessionId);
+      }]);
       setProfile(result.profile);
+      setDrafts(Object.fromEntries(ALL_FIELDS.map(field => [field.path, stringifyValue(valueAt(result.profile, field.path))])));
       setEditingWeakPoints(false);
-      const eventItems = await fetchMemoryEvents(80, sessionId);
-      setEvents(eventItems);
+      await refreshHistory();
     } catch (err) {
       setError(err instanceof Error ? err.message : '保存失败');
     } finally {
@@ -512,7 +533,7 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
 
   async function clearCurrentMemory() {
     if (!profile || !window.confirm(
-      `确定清空「${profileTitle(profile)}」的全部长期记忆？这会影响使用该画像的所有会话。\n\n将删除画像字段、摘要、面试薄弱点、独立记忆、待确认建议和更新历史。未保存的编辑也会丢失。\n\n简历、聊天记录和面试记录会保留，仍可能作为上下文使用。此操作无法撤销。`,
+      `确定清空「${profileTitle(profile)}」的全部长期记忆？这会影响使用该画像的所有会话。\n\n将删除画像字段、摘要、面试薄弱点、独立记忆、待确认建议和更新历史。未保存的编辑也会丢失。\n\n简历、聊天和面试原文会保留。清空前的会话和面试不再用于跨会话检索。重新打开旧会话时仍可使用本会话内容和简历。此操作无法撤销。`,
     )) return;
     setClearing(true);
     setNotice('');
@@ -565,9 +586,11 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
             <Button
               variant="outline"
               onClick={() => {
+                if ((dirtyFields.length || editingWeakPoints) && !window.confirm('刷新会丢弃未保存的编辑，确定刷新？')) return;
+                setEditingWeakPoints(false);
                 void loadAll();
               }}
-              disabled={loading}
+              disabled={loading || isSaving() || clearing}
             >
               <RefreshCcw className="size-4" />
               {loading ? '加载中' : '刷新'}
@@ -660,12 +683,14 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
                         key={field.path}
                         className="rounded-xl border border-slate-100 bg-slate-50/60 px-4 py-3 transition hover:border-slate-200"
                       >
-                        <Label className="mb-1.5 flex justify-between text-xs font-medium text-slate-600">
+                        <Label htmlFor={field.path} className="mb-1.5 flex justify-between text-xs font-medium text-slate-600">
                           {field.label}
                           <span className="font-normal text-slate-500">{fieldSource(profile?.sourceMap?.[field.path])}</span>
                         </Label>
                         {field.kind === 'list' ? (
                           <Textarea
+                            id={field.path}
+                            disabled={!profile || clearing || loading || isSaving() || editingWeakPoints}
                             value={drafts[field.path] ?? ''}
                             rows={3}
                             className="min-h-[72px]"
@@ -673,6 +698,8 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
                           />
                         ) : (
                           <Input
+                            id={field.path}
+                            disabled={!profile || clearing || loading || isSaving() || editingWeakPoints}
                             value={drafts[field.path] ?? ''}
                             onChange={(event) => setDraft(field.path, event.target.value)}
                           />
@@ -693,7 +720,7 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={isSaving('interviewWeakPointItems')}
+                  disabled={!profile || loading || isSaving() || dirtyFields.length > 0}
                   onClick={
                     editingWeakPoints
                       ? () => {
@@ -720,6 +747,7 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
                 <div className="mt-3 space-y-2">
                   <Label className="text-xs text-slate-500">每行一个弱点名称</Label>
                   <Textarea
+                    disabled={isSaving() || clearing}
                     value={weakPointDraft}
                     rows={6}
                     onChange={(e) => setWeakPointDraft(e.target.value)}
@@ -785,6 +813,10 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
                   <h3 className="text-sm font-semibold text-slate-900">长期摘要</h3>
                   <p className="mt-0.5 text-xs text-slate-500">确认简历或面试复盘中的摘要建议后，这里会显示最新内容。</p>
                 </div>
+                {profile?.memorySummary && (
+                  <Button size="sm" variant="outline" disabled={loading || isSaving() || editingWeakPoints || dirtyFields.length > 0}
+                    onClick={() => void forgetSummary()}>清除摘要</Button>
+                )}
               </div>
               <p className="mt-3 whitespace-pre-wrap text-sm text-slate-700">
                 {profile?.memorySummary || '暂无已确认的摘要。'}
