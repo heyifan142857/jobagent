@@ -88,6 +88,22 @@ def test_bind_manual_unbind_and_restore_auto_via_handler(store) -> None:
     assert missing_session.value.status_code == 404
 
 
+def test_delete_all_resumes_endpoint_clears_library_defaults_and_archived_items(store) -> None:
+    default_id = _save_asset(store, "默认简历正文", file_name="default.txt", is_default=True)
+    _save_asset(store, "普通简历正文", file_name="other.txt")
+    assert store.archive_resume_asset(default_id) is True
+
+    result = backend_api.delete_all_resumes()
+    assert result["deletedCount"] == 2
+    assert store.list_resume_assets() == []
+    assert store.get_default_or_latest_resume_asset(None) is None
+    assert store.get_resume_asset(default_id) is None
+
+    assert backend_api.delete_all_resumes() == {"deletedCount": 0}
+    new_id = _save_asset(store, "重新上传", file_name="new.txt", is_default=True)
+    assert [item["id"] for item in store.list_resume_assets()] == [new_id]
+
+
 def test_create_chat_session_initializes_default_resume(store) -> None:
     default_id = _save_asset(store, "默认简历正文", file_name="default.txt", is_default=True)
     created = backend_api.create_chat_session()

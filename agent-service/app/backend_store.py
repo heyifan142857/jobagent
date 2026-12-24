@@ -1019,6 +1019,15 @@ class BackendStore:
             rows = connection.execute(query, tuple(params)).fetchall()
         return [self._resume_asset_row_to_dict(row) for row in rows]
 
+    def soft_delete_all_resume_assets(self) -> int:
+        """Mark all non-deleted resume assets deleted and unset defaults; return affected count."""
+        with self._write_lock, self._chat_connection() as connection:
+            cursor = connection.execute(
+                "update resume_asset set is_default = 0, deleted_at = current_timestamp, "
+                "updated_at = current_timestamp where deleted_at is null"
+            )
+            return int(cursor.rowcount)
+
     def update_resume_asset_metadata(
         self,
         asset_id: int,

@@ -1685,6 +1685,10 @@ def list_resumes(candidateId: int | None = None, limit: int = 20, includeArchive
     return get_backend_store().list_resume_assets(candidate_id=candidateId, limit=limit, include_archived=includeArchived)
 
 
+def delete_all_resumes() -> dict[str, int]:
+    return {"deletedCount": get_backend_store().soft_delete_all_resume_assets()}
+
+
 def get_resume(asset_id: int) -> dict[str, Any]:
     asset = get_backend_store().get_resume_asset(asset_id)
     if asset is None:
