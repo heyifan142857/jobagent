@@ -38,6 +38,7 @@ import type {
   UserProfile,
   UserProfileEvent,
 } from '../lib/types';
+import { useChatSessionId } from '../lib/chatContext';
 import { PendingUpdateCard } from '../components/PendingUpdateCard';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -65,7 +66,10 @@ const SECTIONS: FieldSection[] = [
     key: 'personal',
     label: '基本信息',
     icon: User,
-    fields: [{ path: 'basicInfo.name', label: '姓名', kind: 'text', section: 'personal' }],
+    fields: [
+      { path: 'basicInfo.name', label: '姓名', kind: 'text', section: 'personal' },
+      { path: 'basicInfo.education', label: '教育经历', kind: 'list', section: 'personal' },
+    ],
   },
   {
     key: 'career',
@@ -92,6 +96,35 @@ const SECTIONS: FieldSection[] = [
 ];
 
 const ALL_FIELDS = SECTIONS.flatMap((s) => s.fields);
+
+function profileTitle(profile: UserProfile | null) {
+  if (!profile) return '当前画像';
+  if (profile.userId === 'default-user') return '默认画像';
+  const name = profile.basicInfo.name;
+  if (name && name !== '同学') return name;
+  if (profile.userId.startsWith('person:')) {
+    try {
+      return `简历归属 · ${decodeURIComponent(profile.userId.slice(7))}`;
+    } catch {
+      return '当前画像';
+    }
+  }
+  return '当前画像';
+}
+
+function fieldSource(value: unknown) {
+  if (typeof value !== 'string' || !value) return '';
+  if (value === 'memory_management_page') return '手动编辑';
+  if (value.startsWith('resume_asset:')) return '简历';
+  if (value.startsWith('interview_session:')) return '面试复盘';
+  return '其他更新';
+}
+
+function fieldLabel(path: string) {
+  if (path === 'memorySummary' || path === 'memorySummaryStructured') return '长期摘要';
+  if (path === 'interviewWeakPointItems' || path === 'interviewWeakPoints') return '面试薄弱点';
+  return ALL_FIELDS.find((field) => field.path === path)?.label ?? path;
+}
 
 function valueAt(profile: UserProfile | null, path: string): unknown {
   if (!profile) return '';
@@ -217,6 +250,12 @@ function WeakPointDetail({ item }: { item: InterviewWeakPointItem }) {
 }
 
 export function MemoryPage() {
+  const sessionId = useChatSessionId();
+  return <SessionMemory key={sessionId ?? 'default'} sessionId={sessionId} />;
+}
+
+function SessionMemory({ sessionId }: { sessionId: number | null }) {
+  const [view, setView] = useState<'profile' | 'memory'>('profile');
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [pending, setPending] = useState<PendingMemoryUpdate[]>([]);
   const [events, setEvents] = useState<UserProfileEvent[]>([]);
@@ -227,8 +266,6 @@ export function MemoryPage() {
   const [showWeakPointHistory, setShowWeakPointHistory] = useState(false);
   const [editingWeakPoints, setEditingWeakPoints] = useState(false);
   const [weakPointDraft, setWeakPointDraft] = useState('');
-  const [editingSummary, setEditingSummary] = useState(false);
-  const [summaryDraft, setSummaryDraft] = useState<Record<string, string>>({});
   const [resumeDialogOpen, setResumeDialogOpen] = useState(false);
   const [resumeAssets, setResumeAssets] = useState<ResumeAsset[]>([]);
   const [resumeAssetsLoading, setResumeAssetsLoading] = useState(false);
@@ -243,9 +280,9 @@ export function MemoryPage() {
     setError('');
     try {
       const [profilePayload, pendingItems, eventItems] = await Promise.all([
-        fetchMemoryProfile(),
-        fetchPendingMemoryUpdates(),
-        fetchMemoryEvents(80),
+        fetchMemoryProfile(sessionId),
+        fetchPendingMemoryUpdates({ sessionId }),
+        fetchMemoryEvents(80, sessionId),
       ]);
       setProfile(profilePayload.profile);
       setPending(pendingItems);
@@ -260,7 +297,7 @@ export function MemoryPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [sessionId]);
 
   useEffect(() => {
     void loadAll();
@@ -393,15 +430,16 @@ export function MemoryPage() {
       let updatedProfile = profile;
       for (const field of dirtyFields) {
         const result = await updateMemoryProfile({
+          expectedUserId: profile?.userId,
           path: field.path,
           operation: 'update',
           value: parseValue(drafts[field.path] ?? '', field.kind),
           reason: `手动更新${field.label}`,
-        });
+        }, sessionId);
         updatedProfile = result.profile;
       }
       setProfile(updatedProfile);
-      const [pendingItems, eventItems] = await Promise.all([fetchPendingMemoryUpdates(), fetchMemoryEvents(80)]);
+      const [pendingItems, eventItems] = await Promise.all([fetchPendingMemoryUpdates({ sessionId }), fetchMemoryEvents(80, sessionId)]);
       setPending(pendingItems);
       setEvents(eventItems);
       setDrafts(
@@ -448,60 +486,15 @@ export function MemoryPage() {
         };
       });
       const result = await updateMemoryProfile({
+        expectedUserId: profile?.userId,
         path: 'interviewWeakPointItems',
         operation: 'update',
         value: items,
         reason: '手动编辑面试弱点',
-      });
+      }, sessionId);
       setProfile(result.profile);
       setEditingWeakPoints(false);
-      const eventItems = await fetchMemoryEvents(80);
-      setEvents(eventItems);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '保存失败');
-    } finally {
-      setSavingPaths(new Set());
-    }
-  }
-
-  function startEditingSummary() {
-    const s = (profile?.memorySummaryStructured as Record<string, unknown>) || {};
-    setSummaryDraft({
-      stableFacts: ((s.stableFacts as string[]) || []).join('\n'),
-      rollingSummary: toDisplayString(s.rollingSummary),
-      recentFocus: ((s.recentFocus as string[]) || []).join('\n'),
-    });
-    setEditingSummary(true);
-  }
-
-  async function saveSummary() {
-    setSavingPaths(new Set(['memorySummaryStructured']));
-    setError('');
-    try {
-      const structured = {
-        stableFacts:
-          summaryDraft.stableFacts
-            ?.split(/\r?\n/)
-            .map((l) => l.trim())
-            .filter(Boolean) || [],
-        rollingSummary: summaryDraft.rollingSummary || '',
-        recentFocus:
-          summaryDraft.recentFocus
-            ?.split(/\r?\n/)
-            .map((l) => l.trim())
-            .filter(Boolean) || [],
-        lastCompactedAt:
-          (profile?.memorySummaryStructured as Record<string, unknown>)?.lastCompactedAt || new Date().toISOString(),
-      };
-      const result = await updateMemoryProfile({
-        path: 'memorySummaryStructured',
-        operation: 'update',
-        value: structured,
-        reason: '手动编辑长期摘要',
-      });
-      setProfile(result.profile);
-      setEditingSummary(false);
-      const eventItems = await fetchMemoryEvents(80);
+      const eventItems = await fetchMemoryEvents(80, sessionId);
       setEvents(eventItems);
     } catch (err) {
       setError(err instanceof Error ? err.message : '保存失败');
@@ -521,7 +514,8 @@ export function MemoryPage() {
         <CardHeader className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
             <CardTitle>记忆管理</CardTitle>
-            <CardDescription>查看长期画像、处理待确认更新，并审计记忆写入历史。</CardDescription>
+            <CardDescription>{profileTitle(profile)}
+              {sessionId ? ` · 会话 #${sessionId}` : ' · 未选择会话'}</CardDescription>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -585,8 +579,12 @@ export function MemoryPage() {
         </CardContent>
       </Card>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.65fr)] items-start">
-        <Card>
+      <div className="flex gap-2">
+        <Button variant={view === 'profile' ? 'default' : 'outline'} onClick={() => setView('profile')}>用户画像</Button>
+        <Button variant={view === 'memory' ? 'default' : 'outline'} onClick={() => setView('memory')}>待确认与历史（{pending.length}）</Button>
+      </div>
+      <div>
+        <Card className={view === 'profile' ? '' : 'hidden'}>
           <CardHeader className="flex flex-row items-center justify-between">
             <div>
               <CardTitle>长期画像</CardTitle>
@@ -624,7 +622,10 @@ export function MemoryPage() {
                         key={field.path}
                         className="rounded-xl border border-slate-100 bg-slate-50/60 px-4 py-3 transition hover:border-slate-200"
                       >
-                        <Label className="mb-1.5 block text-xs font-medium text-slate-600">{field.label}</Label>
+                        <Label className="mb-1.5 flex justify-between text-xs font-medium text-slate-600">
+                          {field.label}
+                          <span className="font-normal text-slate-500">{fieldSource(profile?.sourceMap?.[field.path])}</span>
+                        </Label>
                         {field.kind === 'list' ? (
                           <Textarea
                             value={drafts[field.path] ?? ''}
@@ -744,125 +745,31 @@ export function MemoryPage() {
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900">长期摘要</h3>
-                  <p className="mt-0.5 text-xs text-slate-500">结构化展示，自动从面试复盘和简历同步。</p>
+                  <p className="mt-0.5 text-xs text-slate-500">确认简历或面试复盘中的摘要建议后，这里会显示最新内容。</p>
                 </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={isSaving('memorySummaryStructured')}
-                  onClick={
-                    editingSummary
-                      ? () => {
-                          void saveSummary();
-                        }
-                      : startEditingSummary
-                  }
-                >
-                  {editingSummary ? (
-                    <>
-                      <Save className="size-3.5" />
-                      保存
-                    </>
-                  ) : (
-                    <>
-                      <Pencil className="size-3.5" />
-                      编辑
-                    </>
-                  )}
-                </Button>
               </div>
-
-              {editingSummary ? (
-                <div className="mt-3 space-y-3">
-                  <div>
-                    <Label className="text-xs text-slate-500">稳定信息（每行一条）</Label>
-                    <Textarea
-                      value={summaryDraft.stableFacts ?? ''}
-                      rows={3}
-                      onChange={(e) => setSummaryDraft((d) => ({ ...d, stableFacts: e.target.value }))}
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-xs text-slate-500">滚动摘要</Label>
-                    <Textarea
-                      value={summaryDraft.rollingSummary ?? ''}
-                      rows={3}
-                      onChange={(e) => setSummaryDraft((d) => ({ ...d, rollingSummary: e.target.value }))}
-                    />
-                  </div>
-                  <div>
-                    <Label className="text-xs text-slate-500">近期关注（每行一条）</Label>
-                    <Textarea
-                      value={summaryDraft.recentFocus ?? ''}
-                      rows={3}
-                      onChange={(e) => setSummaryDraft((d) => ({ ...d, recentFocus: e.target.value }))}
-                    />
-                  </div>
-                  <Button size="sm" variant="outline" onClick={() => setEditingSummary(false)}>
-                    取消
-                  </Button>
-                </div>
-              ) : profile?.memorySummaryStructured ? (
-                <div className="mt-3 space-y-2 text-sm">
-                  {(() => {
-                    const s = profile.memorySummaryStructured;
-                    const facts = (s.stableFacts as string[]) || [];
-                    const rolling = toDisplayString(s.rollingSummary);
-                    const focus = (s.recentFocus as string[]) || [];
-                    return (
-                      <>
-                        {facts.length > 0 && (
-                          <div>
-                            <span className="text-xs font-medium text-slate-500">稳定信息</span>
-                            <p className="text-slate-800">{facts.join('；')}</p>
-                          </div>
-                        )}
-                        {rolling && (
-                          <div>
-                            <span className="text-xs font-medium text-slate-500">滚动摘要</span>
-                            <p className="text-slate-800">{rolling}</p>
-                          </div>
-                        )}
-                        {focus.length > 0 && (
-                          <div>
-                            <span className="text-xs font-medium text-slate-500">近期关注</span>
-                            <ul className="list-disc pl-5 text-slate-700">
-                              {focus.map((f, i) => (
-                                <li key={i}>{f}</li>
-                              ))}
-                            </ul>
-                          </div>
-                        )}
-                        {!facts.length && !rolling && !focus.length && <p className="text-slate-500">暂无摘要信息。</p>}
-                      </>
-                    );
-                  })()}
-                  {profile?.memorySummary && (
-                    <div className="mt-2 rounded bg-slate-50 p-2 text-xs text-slate-500">
-                      <span className="font-medium">同步摘要：</span>
-                      {profile.memorySummary}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <p className="mt-3 text-sm text-slate-500">暂无摘要记录，点击"编辑"添加。</p>
-              )}
+              <p className="mt-3 whitespace-pre-wrap text-sm text-slate-700">
+                {profile?.memorySummary || '暂无已确认的摘要。'}
+              </p>
             </div>
           </CardContent>
         </Card>
 
-        <div className="flex flex-col gap-6 xl:sticky xl:top-4">
+        <div className={view === 'memory' ? 'grid gap-6 lg:grid-cols-2 items-start' : 'hidden'}>
           <Card>
             <CardHeader>
               <CardTitle>待确认更新</CardTitle>
               <CardDescription>来自简历上传、面试复盘等流程的长期记忆建议。</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-3">
-              {pending.length === 0 ? (
+              {dirtyFields.length || editingWeakPoints ? (
+                <p className="text-sm text-amber-700">画像有未保存的编辑，请先返回用户画像保存，再处理建议。</p>
+              ) : pending.length === 0 ? (
                 <p className="text-sm text-slate-500">暂无待确认更新。</p>
               ) : (
                 pending.map((item) => (
                   <PendingUpdateCard
+                    sessionId={sessionId}
                     key={item.id}
                     item={item}
                     onDecided={() => {
@@ -876,22 +783,22 @@ export function MemoryPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle>审计事件</CardTitle>
+              <CardTitle>更新历史</CardTitle>
               <CardDescription>最近写入长期画像的操作记录。</CardDescription>
             </CardHeader>
             <CardContent className="grid max-h-80 gap-3 overflow-y-auto pr-2">
               {events.length === 0 ? (
-                <p className="text-sm text-slate-500">暂无审计事件。</p>
+                <p className="text-sm text-slate-500">暂无更新历史。</p>
               ) : (
                 events.map((event) => (
                   <div key={event.id} className="rounded-xl border border-slate-100 bg-white p-3 text-sm">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-medium text-slate-800">{event.path}</span>
-                      <Badge variant="secondary">{event.operation}</Badge>
+                      <span className="text-sm font-medium text-slate-800">{fieldLabel(event.path)}</span>
+                      <Badge variant="secondary">{{ update: '修改', merge: '合并', add: '新增', remove: '移除' }[event.operation] ?? event.operation}</Badge>
                     </div>
                     <p className="mt-2 flex items-center gap-1 text-xs text-slate-400">
                       <Clock3 className="size-3" />
-                      {event.createdAt}
+                      {fmtTime(event.createdAt)}
                     </p>
                     <div className="mt-2 grid gap-1 text-xs">
                       <p className="text-slate-500">旧值：{formatValue(event.oldValue)}</p>

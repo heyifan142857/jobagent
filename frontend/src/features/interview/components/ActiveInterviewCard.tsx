@@ -278,6 +278,7 @@ export function ActiveInterviewCard({
               <div className="mt-3 grid min-w-0 gap-3">
                 {pendingUpdates.map((item) => (
                   <PendingUpdateCard
+                    sessionId={item.sessionId}
                     key={item.id}
                     item={item}
                     onDecided={(id) => setPendingUpdates((prev) => prev.filter((p) => p.id !== id))}

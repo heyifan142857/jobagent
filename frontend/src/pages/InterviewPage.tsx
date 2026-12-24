@@ -320,14 +320,14 @@ export function InterviewPage() {
   useEffect(() => {
     if (sessionId && sessionStatus === 'completed') {
       setPendingLoading(true);
-      fetchPendingMemoryUpdates({ evidence: `interview_session:${sessionId}` })
+      fetchPendingMemoryUpdates({ sessionId: resolvedConversationSessionId, evidence: `interview_session:${sessionId}` })
         .then(setPendingUpdates)
         .catch(() => setPendingUpdates([]))
         .finally(() => setPendingLoading(false));
     } else {
       setPendingUpdates([]);
     }
-  }, [sessionId, sessionStatus]);
+  }, [sessionId, sessionStatus, resolvedConversationSessionId]);
 
   function handleUpload(file: File) {
     setError(null);

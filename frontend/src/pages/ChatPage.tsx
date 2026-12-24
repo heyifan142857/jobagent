@@ -135,13 +135,16 @@ export function ChatPage() {
     } finally {
       setSessionsLoading(false);
     }
+  const pendingRequest = useRef(0);
   }, []);
+    const request = ++pendingRequest.current;
 
   const refreshPendingMemoryUpdates = useCallback(async () => {
     setPendingMemoryLoading(true);
     setPendingMemoryError('');
     try {
-      const fetched = await fetchPendingMemoryUpdates();
+      const fetched = await fetchPendingMemoryUpdates({ sessionId });
+      if (request !== pendingRequest.current) return;
       setPendingMemoryUpdates(
         fetched.map((item) => ({
           id: item.id,
@@ -159,9 +162,14 @@ export function ChatPage() {
     } catch {
       setPendingMemoryError('待确认记忆加载失败，请稍后重试。');
     } finally {
-      setPendingMemoryLoading(false);
+      if (request === pendingRequest.current) setPendingMemoryLoading(false);
     }
-  }, []);
+  }, [sessionId]);
+
+  useEffect(() => {
+    setPendingMemoryUpdates([]);
+    void refreshPendingMemoryUpdates();
+  }, [refreshPendingMemoryUpdates]);
 
   const refreshMemoryConfig = useCallback(async () => {
     setMemoryConfigLoading(true);
@@ -1567,6 +1575,7 @@ export function ChatPage() {
                 </div>
               </div>
             )}
+                  sessionId={sessionId}
 
             <div>
               <p className="font-medium text-slate-950">简历</p>

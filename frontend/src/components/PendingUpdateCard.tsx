@@ -115,6 +115,7 @@ function pathBadge(path: string): { label: string; color: string } {
 }
 
 type Props = {
+  sessionId?: number | null;
   item: PendingMemoryUpdate;
   onDecided?: (id: number) => void;
   compact?: boolean;
@@ -171,7 +172,8 @@ function renderStructuredDiff(item: PendingMemoryUpdate): string {
   return '';
 }
 
-export function PendingUpdateCard({ item, onDecided, compact }: Props) {
+export function PendingUpdateCard({ sessionId, item, onDecided, compact }: Props) {
+  const [error, setError] = useState('');
   const [acting, setActing] = useState(false);
   const [showDetail, setShowDetail] = useState(false);
   const badge = pathBadge(item.path);
@@ -187,10 +189,11 @@ export function PendingUpdateCard({ item, onDecided, compact }: Props) {
   async function decide(accepted: boolean) {
     setActing(true);
     try {
-      if (accepted) await acceptPendingMemoryUpdate(item.id);
-      else await rejectPendingMemoryUpdate(item.id);
+      if (accepted) await acceptPendingMemoryUpdate(item.id, sessionId);
+      else await rejectPendingMemoryUpdate(item.id, sessionId);
       onDecided?.(item.id);
-    } catch {
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '处理失败，请刷新后重试');
       setActing(false);
     }
   }
@@ -347,7 +350,8 @@ export function PendingUpdateCard({ item, onDecided, compact }: Props) {
             </div>
           </div>
         </div>
-        {detailModal}
+        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      {detailModal}
       </>
     );
   }
@@ -421,6 +425,7 @@ export function PendingUpdateCard({ item, onDecided, compact }: Props) {
           </div>
         </div>
       </div>
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
       {detailModal}
     </>
   );

@@ -293,21 +293,26 @@ export async function updateMemoryConfig(config: {
   };
 }
 
-export async function fetchMemoryProfile(): Promise<{
+function memoryScope(sessionId?: number | null) {
+  return sessionId == null ? '' : `?sessionId=${sessionId}`;
+}
+
+export async function fetchMemoryProfile(sessionId?: number | null): Promise<{
   profile: UserProfile;
   config: { shared_memory?: boolean; profile_write?: boolean };
 }> {
-  return handleResponse(await apiFetch(`${API_BASE}/api/memory/profile`));
+  return handleResponse(await apiFetch(`${API_BASE}/api/memory/profile${memoryScope(sessionId)}`));
 }
 
 export async function updateMemoryProfile(payload: {
+  expectedUserId?: string;
   path: string;
   value?: unknown;
   operation?: 'add' | 'update' | 'remove' | 'merge';
   reason?: string;
-}): Promise<{ profile: UserProfile; event: UserProfileEvent }> {
+}, sessionId?: number | null): Promise<{ profile: UserProfile; event: UserProfileEvent }> {
   return handleResponse(
-    await apiFetch(`${API_BASE}/api/memory/profile`, {
+    await apiFetch(`${API_BASE}/api/memory/profile${memoryScope(sessionId)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -315,9 +320,9 @@ export async function updateMemoryProfile(payload: {
   );
 }
 
-export async function fetchMemoryEvents(limit = 50): Promise<UserProfileEvent[]> {
+export async function fetchMemoryEvents(limit = 50, sessionId?: number | null): Promise<UserProfileEvent[]> {
   const payload = await handleResponse<{ items: UserProfileEvent[] }>(
-    await apiFetch(`${API_BASE}/api/memory/events?limit=${encodeURIComponent(String(limit))}`),
+    await apiFetch(`${API_BASE}/api/memory/events?limit=${encodeURIComponent(String(limit))}${sessionId == null ? '' : '&sessionId=' + sessionId}`),
   );
   return payload.items;
 }
@@ -844,10 +849,12 @@ export async function restoreChatSession(sessionId: number): Promise<void> {
 }
 
 export async function fetchPendingMemoryUpdates(params?: {
+  sessionId?: number | null;
   evidence?: string;
   sourceType?: string;
 }): Promise<PendingMemoryUpdate[]> {
   const qs = new URLSearchParams();
+  if (params?.sessionId != null) qs.set('sessionId', String(params.sessionId));
   if (params?.evidence) qs.set('evidence', params.evidence);
   if (params?.sourceType) qs.set('sourceType', params.sourceType);
   const url = `${API_BASE}/api/memory/pending${qs.toString() ? `?${qs}` : ''}`;
@@ -855,23 +862,23 @@ export async function fetchPendingMemoryUpdates(params?: {
   return payload.items;
 }
 
-export async function fetchPendingMemoryUpdate(updateId: number): Promise<PendingMemoryUpdate> {
+export async function fetchPendingMemoryUpdate(updateId: number, sessionId?: number | null): Promise<PendingMemoryUpdate> {
   const payload = await handleResponse<{ item: PendingMemoryUpdate }>(
-    await apiFetch(`${API_BASE}/api/memory/pending/${updateId}`),
+    await apiFetch(`${API_BASE}/api/memory/pending/${updateId}${memoryScope(sessionId)}`),
   );
   return payload.item;
 }
 
-export async function acceptPendingMemoryUpdate(updateId: number): Promise<PendingMemoryUpdate> {
+export async function acceptPendingMemoryUpdate(updateId: number, sessionId?: number | null): Promise<PendingMemoryUpdate> {
   const payload = await handleResponse<{ item: PendingMemoryUpdate }>(
-    await apiFetch(`${API_BASE}/api/memory/pending/${updateId}/accept`, { method: 'POST' }),
+    await apiFetch(`${API_BASE}/api/memory/pending/${updateId}/accept${memoryScope(sessionId)}`, { method: 'POST' }),
   );
   return payload.item;
 }
 
-export async function rejectPendingMemoryUpdate(updateId: number): Promise<PendingMemoryUpdate> {
+export async function rejectPendingMemoryUpdate(updateId: number, sessionId?: number | null): Promise<PendingMemoryUpdate> {
   const payload = await handleResponse<{ item: PendingMemoryUpdate }>(
-    await apiFetch(`${API_BASE}/api/memory/pending/${updateId}/reject`, { method: 'POST' }),
+    await apiFetch(`${API_BASE}/api/memory/pending/${updateId}/reject${memoryScope(sessionId)}`, { method: 'POST' }),
   );
   return payload.item;
 }
