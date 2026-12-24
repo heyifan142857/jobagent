@@ -310,20 +310,25 @@ export async function saveProfileFields(
   expectedUserId: string,
   changes: { path: string; value: unknown; expectedValue: unknown; reason: string }[],
 ): Promise<{ profile: UserProfile; events: UserProfileEvent[] }> {
-  return handleResponse(await apiFetch(`${API_BASE}/api/memory/profile${memoryScope(sessionId)}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ expectedUserId, changes }),
-  }));
+  return handleResponse(
+    await apiFetch(`${API_BASE}/api/memory/profile${memoryScope(sessionId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expectedUserId, changes }),
+    }),
+  );
 }
 
-export async function updateMemoryProfile(payload: {
-  expectedUserId?: string;
-  path: string;
-  value?: unknown;
-  operation?: 'add' | 'update' | 'remove' | 'merge';
-  reason?: string;
-}, sessionId?: number | null): Promise<{ profile: UserProfile; event: UserProfileEvent }> {
+export async function updateMemoryProfile(
+  payload: {
+    expectedUserId?: string;
+    path: string;
+    value?: unknown;
+    operation?: 'add' | 'update' | 'remove' | 'merge';
+    reason?: string;
+  },
+  sessionId?: number | null,
+): Promise<{ profile: UserProfile; event: UserProfileEvent }> {
   return handleResponse(
     await apiFetch(`${API_BASE}/api/memory/profile${memoryScope(sessionId)}`, {
       method: 'PATCH',
@@ -335,7 +340,9 @@ export async function updateMemoryProfile(payload: {
 
 export async function fetchMemoryEvents(limit = 50, sessionId?: number | null): Promise<UserProfileEvent[]> {
   const payload = await handleResponse<{ items: UserProfileEvent[] }>(
-    await apiFetch(`${API_BASE}/api/memory/events?limit=${encodeURIComponent(String(limit))}${sessionId == null ? '' : '&sessionId=' + sessionId}`),
+    await apiFetch(
+      `${API_BASE}/api/memory/events?limit=${encodeURIComponent(String(limit))}${sessionId == null ? '' : '&sessionId=' + sessionId}`,
+    ),
   );
   return payload.items;
 }
@@ -875,21 +882,30 @@ export async function fetchPendingMemoryUpdates(params?: {
   return payload.items;
 }
 
-export async function fetchPendingMemoryUpdate(updateId: number, sessionId?: number | null): Promise<PendingMemoryUpdate> {
+export async function fetchPendingMemoryUpdate(
+  updateId: number,
+  sessionId?: number | null,
+): Promise<PendingMemoryUpdate> {
   const payload = await handleResponse<{ item: PendingMemoryUpdate }>(
     await apiFetch(`${API_BASE}/api/memory/pending/${updateId}${memoryScope(sessionId)}`),
   );
   return payload.item;
 }
 
-export async function acceptPendingMemoryUpdate(updateId: number, sessionId?: number | null): Promise<PendingMemoryUpdate> {
+export async function acceptPendingMemoryUpdate(
+  updateId: number,
+  sessionId?: number | null,
+): Promise<PendingMemoryUpdate> {
   const payload = await handleResponse<{ item: PendingMemoryUpdate }>(
     await apiFetch(`${API_BASE}/api/memory/pending/${updateId}/accept${memoryScope(sessionId)}`, { method: 'POST' }),
   );
   return payload.item;
 }
 
-export async function rejectPendingMemoryUpdate(updateId: number, sessionId?: number | null): Promise<PendingMemoryUpdate> {
+export async function rejectPendingMemoryUpdate(
+  updateId: number,
+  sessionId?: number | null,
+): Promise<PendingMemoryUpdate> {
   const payload = await handleResponse<{ item: PendingMemoryUpdate }>(
     await apiFetch(`${API_BASE}/api/memory/pending/${updateId}/reject${memoryScope(sessionId)}`, { method: 'POST' }),
   );
@@ -914,20 +930,25 @@ export async function abandonChatInterviewSession(sessionId: number): Promise<{ 
 export type MemoryNote = { id: number; content: string; expiresAt: number | null; updatedAt: number };
 
 export async function changeMemoryNote(
-  sessionId: number | null, expectedUserId: string,
+  sessionId: number | null,
+  expectedUserId: string,
   change: { id?: number; content: string; expiresAt: number | null } | { id: number; forget: true },
 ): Promise<{ notes: MemoryNote[] }> {
-  return handleResponse(await apiFetch(`${API_BASE}/api/memory/notes${memoryScope(sessionId)}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ expectedUserId, ...change }),
-  }));
+  return handleResponse(
+    await apiFetch(`${API_BASE}/api/memory/notes${memoryScope(sessionId)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expectedUserId, ...change }),
+    }),
+  );
 }
 
 export async function clearMemory(sessionId: number | null, expectedUserId: string) {
-  return handleResponse(await apiFetch(`${API_BASE}/api/memory/clear${memoryScope(sessionId)}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ expectedUserId, confirm: true }),
-  }));
+  return handleResponse(
+    await apiFetch(`${API_BASE}/api/memory/clear${memoryScope(sessionId)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expectedUserId, confirm: true }),
+    }),
+  );
 }

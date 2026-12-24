@@ -350,8 +350,12 @@ export function PendingUpdateCard({ sessionId, item, onDecided, compact }: Props
             </div>
           </div>
         </div>
-        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-      {detailModal}
+        {error && (
+          <p role="alert" className="text-sm text-red-600">
+            {error}
+          </p>
+        )}
+        {detailModal}
       </>
     );
   }
@@ -425,7 +429,11 @@ export function PendingUpdateCard({ sessionId, item, onDecided, compact }: Props
           </div>
         </div>
       </div>
-      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      {error && (
+        <p role="alert" className="text-sm text-red-600">
+          {error}
+        </p>
+      )}
       {detailModal}
     </>
   );

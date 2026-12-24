@@ -15,6 +15,7 @@ import {
 } from '@/lib/api';
 import { normalizeTargetRole } from '@/lib/targetRole';
 import { useChatContext } from '@/lib/chatContext';
+import { useSettings } from '@/lib/settings';
 import type { MessageMeta } from '@/lib/chatContext';
 import { syncWorkflowStoresFromChatResume } from '@/lib/syncWorkflowStoresFromChatResume';
 import { type ChatAction, type ChatSessionSummary, type ResumeUploadResponse, type TraceStep } from '@/lib/types';
@@ -66,6 +67,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { Archive, Bot, Check, Loader2, Pencil, Pin, Send, Square, Sparkles, Trash2, Upload, X } from 'lucide-react';
 
 export function ChatPage() {
+  const { settings } = useSettings();
   const navigate = useNavigate();
   const location = useLocation();
   const {
@@ -1012,12 +1014,12 @@ export function ChatPage() {
   const lastMessageStreaming = Boolean(lastMessage?.streaming);
 
   useEffect(() => {
-    if (!lastMessageStreaming || !stickToBottom) return;
+    if (!lastMessageStreaming || !stickToBottom || !settings.autoScrollChat) return;
     const container = messageScrollRef.current;
     if (container && typeof container.scrollTo === 'function') {
       container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
     }
-  }, [lastMessageContentLength, lastMessageStreaming, lastMessageTraceLength, stickToBottom]);
+  }, [lastMessageContentLength, lastMessageStreaming, lastMessageTraceLength, settings.autoScrollChat, stickToBottom]);
 
   return (
     <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -1150,6 +1152,7 @@ export function ChatPage() {
                 onNavigate={handleNavigateToFlow}
                 onMessageUpdate={handleBubbleMessageUpdate}
                 onStreamTrace={handleBubbleStreamTrace}
+                autoCollapseTrace={settings.autoCollapseTrace}
               />
             ))}
           </div>
@@ -1322,7 +1325,9 @@ export function ChatPage() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
+                if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                const shouldSend = settings.enterKeyBehavior === 'mod-enter' ? e.ctrlKey || e.metaKey : !e.shiftKey;
+                if (shouldSend) {
                   e.preventDefault();
                   void handleSend();
                 }
@@ -1355,6 +1360,11 @@ export function ChatPage() {
               </Button>
             )}
           </form>
+          <p className="-mt-1 text-right text-[10px] text-slate-400">
+            {settings.enterKeyBehavior === 'mod-enter'
+              ? 'Ctrl / ⌘ + Enter 发送 · Enter 换行'
+              : 'Enter 发送 · Shift + Enter 换行'}
+          </p>
         </CardContent>
       </Card>
 

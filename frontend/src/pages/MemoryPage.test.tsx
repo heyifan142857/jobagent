@@ -7,11 +7,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function parseBody(init?: RequestInit): unknown {
+  return JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as unknown;
+}
+
 it('clears only after confirmation and reloads the current profile', async () => {
   let cleared = false;
-  const fetcher = vi.fn(async (input: string, init?: RequestInit) => {
+  const fetcher = vi.fn((input: string, init?: RequestInit) => {
     if (input.includes('/memory/clear')) {
-      expect(JSON.parse(String(init?.body))).toEqual({ confirm: true, expectedUserId: 'default-user' });
+      expect(parseBody(init)).toEqual({ confirm: true, expectedUserId: 'default-user' });
       cleared = true;
       return Response.json({ cleared: true });
     }
@@ -36,25 +40,33 @@ it('clears only after confirmation and reloads the current profile', async () =>
 
 it('sends one batch and preserves both drafts if another editor changed a field', async () => {
   const patches: unknown[] = [];
-  vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
-    if (init?.method === 'PATCH') {
-      patches.push(JSON.parse(String(init.body)));
-      return Response.json({ detail: '画像已在其他地方修改' }, { status: 409 });
-    }
-    if (input.includes('/memory/profile')) {
-      return Response.json({ profile: { userId: 'person:Lin', basicInfo: { name: 'Lin' }, skills: ['Java'] } });
-    }
-    return Response.json({ items: [] });
-  }));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') {
+        patches.push(parseBody(init));
+        return Response.json({ detail: '画像已在其他地方修改' }, { status: 409 });
+      }
+      if (input.includes('/memory/profile')) {
+        return Response.json({ profile: { userId: 'person:Lin', basicInfo: { name: 'Lin' }, skills: ['Java'] } });
+      }
+      return Response.json({ items: [] });
+    }),
+  );
   render(<MemoryPage />);
   fireEvent.change(await screen.findByDisplayValue('Java'), { target: { value: 'Rust' } });
   fireEvent.change(screen.getByDisplayValue('Lin'), { target: { value: '林' } });
   fireEvent.click(screen.getByRole('button', { name: '保存全部 (2)' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('画像已在其他地方修改');
-  expect(patches).toEqual([{ expectedUserId: 'person:Lin', changes: [
-    expect.objectContaining({ path: 'basicInfo.name', expectedValue: 'Lin', value: '林' }),
-    expect.objectContaining({ path: 'skills', expectedValue: ['Java'], value: ['Rust'] }),
-  ] }]);
+  expect(patches).toEqual([
+    {
+      expectedUserId: 'person:Lin',
+      changes: [
+        expect.objectContaining({ path: 'basicInfo.name', expectedValue: 'Lin', value: '林' }),
+        expect.objectContaining({ path: 'skills', expectedValue: ['Java'], value: ['Rust'] }),
+      ],
+    },
+  ]);
   expect(screen.getByDisplayValue('Rust')).toBeInTheDocument();
   expect(screen.getByDisplayValue('林')).toBeInTheDocument();
 });

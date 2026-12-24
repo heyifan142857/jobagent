@@ -1,7 +1,6 @@
 """Research Agent — retrieves jobs, JDs, knowledge, and web information.
 
-The Research Agent uses an AgentCore instance scoped to RESEARCH_TOOLS.
-The LLM decides which tools to call based on the research goal.
+ResearchSpecialist executes the selected tools within the research scope.
 """
 
 from __future__ import annotations

@@ -21,6 +21,7 @@ class ChatTurn:
         self.session = session
         self.message = message
         self.context = deepcopy(replace(session, logger=None, plan=[], current_iteration=0))
+        self.context.logger = session.logger
         self.context.defer_assistant_messages = True
         for key in self._transient:
             self.context.working_memory.pop(key, None)

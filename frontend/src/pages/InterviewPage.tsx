@@ -320,7 +320,10 @@ export function InterviewPage() {
   useEffect(() => {
     if (sessionId && sessionStatus === 'completed') {
       setPendingLoading(true);
-      fetchPendingMemoryUpdates({ sessionId: resolvedConversationSessionId, evidence: `interview_session:${sessionId}` })
+      fetchPendingMemoryUpdates({
+        sessionId: resolvedConversationSessionId,
+        evidence: `interview_session:${sessionId}`,
+      })
         .then(setPendingUpdates)
         .catch(() => setPendingUpdates([]))
         .finally(() => setPendingLoading(false));
@@ -978,7 +981,7 @@ export function InterviewPage() {
                               onClick={() => setSelectedInterviewType(t.value)}
                               className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors ${
                                 selectedInterviewType === t.value
-                                  ? 'bg-brand-500 text-slate-950 shadow-sm'
+                                  ? 'bg-brand-500 text-[var(--brand-contrast)] shadow-sm'
                                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                               }`}
                             >

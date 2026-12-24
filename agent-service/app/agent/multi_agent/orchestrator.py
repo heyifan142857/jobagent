@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterator
+from time import perf_counter
 from typing import Any
 
 from ...config import get_settings
 from ...llm import NarrativeEngine
 from ...logging_config import request_id_var
 from ...models import ChatAction, ChatResponse, TraceStep
+from ..chat_execution import elapsed_ms
 from ..context import AgentContext
 from ..confirmed_tools import ConfirmedToolRuntime
 from ..execution_logger import AgentExecutionLogger
@@ -111,12 +113,11 @@ class MultiAgentOrchestrator:
     ) -> Iterator[tuple[str, TraceStep | ChatResponse | str]]:
         warnings = list(self.engine.warnings())
 
-        settings = get_settings()
-        context.logger = AgentExecutionLogger(
-            task_id=request_id_var.get(),
-            log_dir=settings.log_dir if settings.agent_execution_log_enabled else None,
-            enabled=settings.agent_execution_log_enabled,
-        )
+        if context.logger is None:
+            settings = get_settings()
+            context.logger = AgentExecutionLogger(
+                task_id=request_id_var.get(), log_dir=settings.log_dir, enabled=settings.agent_execution_log_enabled,
+            )
 
         context_text = context_summary(context, message)
         rag_catalog_text = ""
@@ -199,7 +200,9 @@ class MultiAgentOrchestrator:
                 skipped = TraceStep(
                     step=f"agent.stage.{stage.owner}", status="warning",
                     summary=f"前置任务没有可用结果，已跳过「{stage.goal}」。",
-                    metadata={"taskId": stage.task_id, "stageStatus": "skipped"},
+                    metadata={"taskId": stage.task_id, "taskKind": stage.task_kind, "owner": stage.owner,
+                              "stageStatus": "skipped", "failureCode": "dependency_unavailable",
+                              "durationMs": 0, "toolCount": 0},
                 )
                 yield "trace", skipped
                 all_traces.append(skipped)
@@ -260,12 +263,15 @@ class MultiAgentOrchestrator:
         warnings: list[str], traces: list[TraceStep],
     ) -> Generator[tuple[str, TraceStep], None, StageResult]:
         """Stream progress while keeping each stage's result local to this turn."""
+        started = perf_counter()
         start = len(context.tool_calls)
+        identity = {"taskId": stage.task_id, "taskKind": stage.task_kind, "owner": stage.owner}
         response = None
         outcome = None
         sources = []
         for event, value in self._run_stage(stage, context, message, warnings):
             if event == "trace":
+                value.metadata.update(identity)
                 traces.append(value)
                 yield event, value
             elif event == "result":
@@ -288,9 +294,16 @@ class MultiAgentOrchestrator:
         status = outcome.status
         label = {"success": "已完成", "skipped": "已跳过", "failed": "执行失败",
                  "waiting_confirmation": "等待确认"}[status]
+        diagnostics = {**identity, "stageStatus": status, "durationMs": elapsed_ms(started),
+                       "toolCount": len(outcome.calls)}
+        if status == "failed":
+            diagnostics["failureCode"] = (
+                "tool_error" if any(not c.get("success") for c in outcome.calls)
+                else "missing_artifact" if outcome.calls else "no_tool_executed"
+            )
         terminal = TraceStep(
             step=f"agent.stage.{stage.owner}", status="completed" if status == "success" else "warning",
-            summary=f"{stage.goal}：{label}", metadata={"taskId": stage.task_id, "taskKind": stage.task_kind, "stageStatus": status},
+            summary=f"{stage.goal}：{label}", metadata=diagnostics,
         )
         traces.append(terminal)
         yield "trace", terminal
@@ -299,7 +312,7 @@ class MultiAgentOrchestrator:
     def _run_stage(self, stage: ExecutionStage, context: AgentContext, message: str, warnings: list[str]):
         yield "trace", running_step(
             f"agent.stage.{stage.owner}", stage.goal,
-            metadata={"owner": stage.owner, "taskKind": stage.task_kind, "workflowTool": stage.workflow_tool},
+            metadata={"stageStatus": "running", "workflowTool": stage.workflow_tool},
         )
         if stage.owner == "orchestrator" and stage.task_kind == "match_recall":
             outcome = recall_match(context, message)
@@ -369,6 +382,8 @@ class MultiAgentOrchestrator:
         context: AgentContext,
         message: str,
         confirmed_action: dict[str, Any],
+        *,
+        claim: Callable[[str, str], None] | None = None,
     ) -> Iterator[tuple[str, TraceStep | ChatResponse | str]]:
         """Route confirmed tool execution to the owning specialist."""
         pending = context.pending_tool_confirmation or {}
@@ -397,6 +412,7 @@ class MultiAgentOrchestrator:
             confirmed_action,
             specialist_id=specialist_id,
             preamble_traces=[router_step, specialist_step],
+            claim=claim,
         ):
             if event == "result":
                 turn.commit(payload.message)

@@ -1,6 +1,5 @@
 import logging
 import threading
-import uuid
 from weakref import WeakValueDictionary
 from collections.abc import Iterator
 from typing import Any
@@ -8,10 +7,10 @@ from typing import Any
 from ..agent import AgentContext, get_global_registry
 from ..agent.cross_session_retrieval import attach_cross_session_history
 from ..agent.multi_agent import MultiAgentOrchestrator
-from ..backend_store import get_backend_store
+from ..backend_store import ConversationConflict, get_backend_store
 from ..domain.profile.summary import build_profile_summary
 from ..llm import NarrativeEngine
-from ..logging_config import request_id_var
+from ..agent.chat_execution import ChatExecution
 from ..models import ChatRequest, ChatResponse, TraceStep
 from ..services import get_context_factory, get_interview_chat_bridge
 from ..services.interview_chat_bridge import user_requests_exit_interview
@@ -86,15 +85,6 @@ def _memory_context_trace(context: AgentContext) -> TraceStep:
     )
 
 
-def _ensure_task_id() -> str:
-    current = request_id_var.get(None)
-    if current and current != "no-request":
-        return current
-    new_id = str(uuid.uuid4())
-    request_id_var.set(new_id)
-    return new_id
-
-
 def _iter_direct_chat_response_events(engine: NarrativeEngine, response: ChatResponse) -> Iterator[tuple[str, TraceStep | ChatResponse | str]]:
     for step in response.trace:
         yield "trace", step
@@ -136,7 +126,36 @@ def _confirmed_tool_action(request: ChatRequest) -> dict[str, Any] | None:
 
 
 def iter_chat_events(request: ChatRequest) -> Iterator[tuple[str, TraceStep | ChatResponse | str]]:
-    task_id = _ensure_task_id()
+    # A consumer may stop reading immediately after the final event. Finish the
+    # critical section before handing it that event, including on early replies.
+    execution = ChatExecution()
+    session_lock = None
+    error = None
+    try:
+        session_lock = _acquire_session_lock(request.session_id)
+        execution.acquired()
+        for event, payload in _session_events(request, execution):
+            if event == "result":
+                execution.complete(payload)
+                break
+            if event == "trace":
+                execution.observe(payload)
+            yield event, payload
+        else:
+            raise ValueError("Chat workflow did not produce a result")
+    except Exception as exc:
+        error = exc
+        raise
+    finally:
+        _release_session_lock(session_lock)
+        execution.finish(error)
+    yield event, payload
+
+
+def _session_events(
+    request: ChatRequest, execution: ChatExecution,
+) -> Iterator[tuple[str, TraceStep | ChatResponse | str]]:
+    task_id = execution.log.task_id
     logger.info(
         "workflow.chat.start taskId=%s messageChars=%s historyCount=%s hasCandidate=%s resumeChars=%s targetJobId=%s",
         task_id,
@@ -151,57 +170,43 @@ def iter_chat_events(request: ChatRequest) -> Iterator[tuple[str, TraceStep | Ch
     orchestrator = MultiAgentOrchestrator(engine=engine, registry=registry)
     interview_bridge = get_interview_chat_bridge()
 
-    session_lock = _acquire_session_lock(request.session_id)
-    try:
-        context = _load_or_create_context(request)
-        _apply_chat_preferences(context, request)
-        yield "trace", _memory_context_trace(context)
-        attach_cross_session_history(context, request.message)
-        forced = interview_bridge.try_force_start(request, context)
-        if forced is not None:
+    context = _load_or_create_context(request)
+    context.logger = execution.log
+    _apply_chat_preferences(context, request)
+    yield "trace", _memory_context_trace(context)
+    execution.phase = "execute"
+    attach_cross_session_history(context, request.message)
+    confirmed_tool = _confirmed_tool_action(request)
+    if confirmed_tool is not None:
+        def claim(tool: str, token: str) -> None:
+            if context.session_id is None or context.chat_revision is None:
+                raise ConversationConflict()
+            get_backend_store().claim_confirmation(context.session_id, context.chat_revision, tool, token)
+            context.chat_revision += 1
+
+        events = orchestrator.run_confirmed_tool(context, request.message, confirmed_tool, claim=claim)
+    else:
+        direct = interview_bridge.try_force_start(request, context)
+        if direct is None:
+            direct = interview_bridge.try_reply(request, context)
+        if direct is not None:
+            execution.phase = "save"
             _save_context(context)
-            forced.session_id = context.session_id
-            yield from _iter_direct_chat_response_events(engine, forced)
-            logger.info("workflow.chat.force_interview_start session=%s", context.session_id)
+            execution.phase = "deliver"
+            direct.session_id = context.session_id
+            logger.info("workflow.chat.interview session=%s", context.session_id)
+            yield from _iter_direct_chat_response_events(engine, direct)
             return
+        events = orchestrator.run(context=context, message=request.message)
 
-        confirmed_tool = _confirmed_tool_action(request)
-        if confirmed_tool is not None:
-            pending = context.pending_tool_confirmation or {}
-            token = pending.get("confirmationId")
-            tool = pending.get("tool")
-            if (
-                token and tool and context.session_id is not None and context.chat_revision is not None
-                and confirmed_tool.get("confirmationId") == token
-                and confirmed_tool.get("actionType") == f"confirm_tool:{tool}"
-            ):
-                get_backend_store().claim_confirmation(context.session_id, context.chat_revision, tool, token)
-                context.chat_revision += 1
-            for event, payload in orchestrator.run_confirmed_tool(context, request.message, confirmed_tool):
-                if event == "result" and isinstance(payload, ChatResponse):
-                    _save_context(context)
-                    payload.session_id = context.session_id
-                yield event, payload
-            logger.info("workflow.chat.confirmed_tool session=%s action=%s", context.session_id, confirmed_tool.get("actionType"))
-            return
-
-        early = interview_bridge.try_reply(request, context)
-        if early is not None:
+    for event, payload in events:
+        if event == "result" and isinstance(payload, ChatResponse):
+            execution.phase = "save"
             _save_context(context)
-            early.session_id = context.session_id
-            yield from _iter_direct_chat_response_events(engine, early)
-            logger.info("workflow.chat.interview_reply session=%s interviewBackend=%s", context.session_id, early.interview_session_backend_id)
-            return
-
-        for event, payload in orchestrator.run(context=context, message=request.message):
-            if event == "result" and isinstance(payload, ChatResponse):
-                # save_after_chat may create the first session id.
-                _save_context(context)
-                payload.session_id = context.session_id
-            yield event, payload
-        logger.info("workflow.chat.end taskId=%s mode=%s", task_id, engine.mode)
-    finally:
-        _release_session_lock(session_lock)
+            execution.phase = "deliver"
+            payload.session_id = context.session_id
+            logger.info("workflow.chat.end taskId=%s mode=%s session=%s", task_id, engine.mode, context.session_id)
+        yield event, payload
 
 
 def run_chat(request: ChatRequest) -> ChatResponse:

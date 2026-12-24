@@ -126,7 +126,9 @@ export function FileDropzone({
         <span
           className={cn(
             'mb-3 flex size-10 items-center justify-center rounded-xl transition',
-            isDragging ? 'bg-amber-500 text-slate-950' : 'bg-white text-slate-500 shadow-sm shadow-slate-200',
+            isDragging
+              ? 'bg-amber-500 text-[var(--brand-contrast)]'
+              : 'bg-white text-slate-500 shadow-sm shadow-slate-200 dark:text-slate-300',
           )}
         >
           <FileUp className="size-5" />

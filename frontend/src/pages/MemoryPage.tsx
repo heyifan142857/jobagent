@@ -421,7 +421,7 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
   );
 
   const dirtyFields = useMemo(
-    () => profile ? ALL_FIELDS.filter((f) => drafts[f.path] !== initialDrafts[f.path]) : [],
+    () => (profile ? ALL_FIELDS.filter((f) => drafts[f.path] !== initialDrafts[f.path]) : []),
     [profile, drafts, initialDrafts],
   );
 
@@ -442,11 +442,20 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
     setSavingPaths(new Set(['memorySummary']));
     setError('');
     try {
-      const result = await saveProfileFields(sessionId, profile.userId, [{
-        path: 'memorySummary', expectedValue: profile.memorySummary, value: '', reason: '手动清除长期摘要',
-      }]);
+      const result = await saveProfileFields(sessionId, profile.userId, [
+        {
+          path: 'memorySummary',
+          expectedValue: profile.memorySummary,
+          value: '',
+          reason: '手动清除长期摘要',
+        },
+      ]);
       setProfile(result.profile);
-      setDrafts(Object.fromEntries(ALL_FIELDS.map(field => [field.path, stringifyValue(valueAt(result.profile, field.path))])));
+      setDrafts(
+        Object.fromEntries(
+          ALL_FIELDS.map((field) => [field.path, stringifyValue(valueAt(result.profile, field.path))]),
+        ),
+      );
       await refreshHistory();
     } catch (err) {
       setError(err instanceof Error ? err.message : '清除摘要失败');
@@ -461,7 +470,9 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
     setError('');
     try {
       const { profile: updatedProfile } = await saveProfileFields(
-        sessionId, profile.userId, dirtyFields.map(field => ({
+        sessionId,
+        profile.userId,
+        dirtyFields.map((field) => ({
           path: field.path,
           expectedValue: valueAt(profile, field.path),
           value: parseValue(drafts[field.path] ?? '', field.kind),
@@ -514,14 +525,20 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
           evidence: [],
         };
       });
-      const result = await saveProfileFields(sessionId, profile.userId, [{
-        path: 'interviewWeakPointItems',
-        expectedValue: profile.interviewWeakPointItems ?? [],
-        value: items,
-        reason: '手动编辑面试弱点',
-      }]);
+      const result = await saveProfileFields(sessionId, profile.userId, [
+        {
+          path: 'interviewWeakPointItems',
+          expectedValue: profile.interviewWeakPointItems ?? [],
+          value: items,
+          reason: '手动编辑面试弱点',
+        },
+      ]);
       setProfile(result.profile);
-      setDrafts(Object.fromEntries(ALL_FIELDS.map(field => [field.path, stringifyValue(valueAt(result.profile, field.path))])));
+      setDrafts(
+        Object.fromEntries(
+          ALL_FIELDS.map((field) => [field.path, stringifyValue(valueAt(result.profile, field.path))]),
+        ),
+      );
       setEditingWeakPoints(false);
       await refreshHistory();
     } catch (err) {
@@ -532,9 +549,13 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
   }
 
   async function clearCurrentMemory() {
-    if (!profile || !window.confirm(
-      `确定清空「${profileTitle(profile)}」的全部长期记忆？这会影响使用该画像的所有会话。\n\n将删除画像字段、摘要、面试薄弱点、独立记忆、待确认建议和更新历史。未保存的编辑也会丢失。\n\n简历、聊天和面试原文会保留。清空前的会话和面试不再用于跨会话检索。重新打开旧会话时仍可使用本会话内容和简历。此操作无法撤销。`,
-    )) return;
+    if (
+      !profile ||
+      !window.confirm(
+        `确定清空「${profileTitle(profile)}」的全部长期记忆？这会影响使用该画像的所有会话。\n\n将删除画像字段、摘要、面试薄弱点、独立记忆、待确认建议和更新历史。未保存的编辑也会丢失。\n\n简历、聊天和面试原文会保留。清空前的会话和面试不再用于跨会话检索。重新打开旧会话时仍可使用本会话内容和简历。此操作无法撤销。`,
+      )
+    )
+      return;
     setClearing(true);
     setNotice('');
     try {
@@ -566,12 +587,18 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
         <CardHeader className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
             <CardTitle>记忆管理</CardTitle>
-            <CardDescription>{profileTitle(profile)}
-              {sessionId ? ` · 会话 #${sessionId}` : ' · 未选择会话'}</CardDescription>
+            <CardDescription>
+              {profileTitle(profile)}
+              {sessionId ? ` · 会话 #${sessionId}` : ' · 未选择会话'}
+            </CardDescription>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" className="text-red-600" disabled={!profile || loading || clearing || isSaving()}
-              onClick={() => void clearCurrentMemory()}>
+            <Button
+              variant="outline"
+              className="text-red-600"
+              disabled={!profile || loading || clearing || isSaving()}
+              onClick={() => void clearCurrentMemory()}
+            >
               {clearing ? '正在清空…' : '一键清空记忆'}
             </Button>
             <Button
@@ -586,7 +613,8 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
             <Button
               variant="outline"
               onClick={() => {
-                if ((dirtyFields.length || editingWeakPoints) && !window.confirm('刷新会丢弃未保存的编辑，确定刷新？')) return;
+                if ((dirtyFields.length || editingWeakPoints) && !window.confirm('刷新会丢弃未保存的编辑，确定刷新？'))
+                  return;
                 setEditingWeakPoints(false);
                 void loadAll();
               }}
@@ -637,15 +665,37 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
         </CardContent>
       </Card>
 
-      {notice && <p role="status" className="text-sm text-emerald-700">{notice}</p>}
-      {error && <p role="alert" className="text-sm text-rose-600">{error}</p>}
+      {notice && (
+        <p role="status" className="text-sm text-emerald-700">
+          {notice}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-rose-600">
+          {error}
+        </p>
+      )}
       <div className="flex flex-wrap gap-2" onClick={() => setNotice('')}>
-        <Button variant={view === 'profile' ? 'default' : 'outline'} onClick={() => setView('profile')}>用户画像</Button>
-        <Button variant={view === 'notes' ? 'default' : 'outline'} onClick={() => setView('notes')}>独立记忆</Button>
-        <Button variant={view === 'memory' ? 'default' : 'outline'} onClick={() => setView('memory')}>待确认与历史（{pending.length}）</Button>
+        <Button variant={view === 'profile' ? 'default' : 'outline'} onClick={() => setView('profile')}>
+          用户画像
+        </Button>
+        <Button variant={view === 'notes' ? 'default' : 'outline'} onClick={() => setView('notes')}>
+          独立记忆
+        </Button>
+        <Button variant={view === 'memory' ? 'default' : 'outline'} onClick={() => setView('memory')}>
+          待确认与历史（{pending.length}）
+        </Button>
       </div>
       <div>
-        {view === 'notes' && profile && <MemoryNotes key={profile.userId} owner={profile.userId} sessionId={sessionId} notes={notes} onChange={setNotes} />}
+        {view === 'notes' && profile && (
+          <MemoryNotes
+            key={profile.userId}
+            owner={profile.userId}
+            sessionId={sessionId}
+            notes={notes}
+            onChange={setNotes}
+          />
+        )}
         <Card className={view === 'profile' ? '' : 'hidden'}>
           <CardHeader className="flex flex-row items-center justify-between">
             <div>
@@ -665,7 +715,6 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
             )}
           </CardHeader>
           <CardContent className="grid gap-6">
-
             {SECTIONS.map((section) => {
               const Icon = section.icon;
               return (
@@ -683,9 +732,14 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
                         key={field.path}
                         className="rounded-xl border border-slate-100 bg-slate-50/60 px-4 py-3 transition hover:border-slate-200"
                       >
-                        <Label htmlFor={field.path} className="mb-1.5 flex justify-between text-xs font-medium text-slate-600">
+                        <Label
+                          htmlFor={field.path}
+                          className="mb-1.5 flex justify-between text-xs font-medium text-slate-600"
+                        >
                           {field.label}
-                          <span className="font-normal text-slate-500">{fieldSource(profile?.sourceMap?.[field.path])}</span>
+                          <span className="font-normal text-slate-500">
+                            {fieldSource(profile?.sourceMap?.[field.path])}
+                          </span>
                         </Label>
                         {field.kind === 'list' ? (
                           <Textarea
@@ -811,11 +865,19 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900">长期摘要</h3>
-                  <p className="mt-0.5 text-xs text-slate-500">确认简历或面试复盘中的摘要建议后，这里会显示最新内容。</p>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    确认简历或面试复盘中的摘要建议后，这里会显示最新内容。
+                  </p>
                 </div>
                 {profile?.memorySummary && (
-                  <Button size="sm" variant="outline" disabled={loading || isSaving() || editingWeakPoints || dirtyFields.length > 0}
-                    onClick={() => void forgetSummary()}>清除摘要</Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={loading || isSaving() || editingWeakPoints || dirtyFields.length > 0}
+                    onClick={() => void forgetSummary()}
+                  >
+                    清除摘要
+                  </Button>
                 )}
               </div>
               <p className="mt-3 whitespace-pre-wrap text-sm text-slate-700">
@@ -864,7 +926,10 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
                   <div key={event.id} className="rounded-xl border border-slate-100 bg-white p-3 text-sm">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-medium text-slate-800">{fieldLabel(event.path)}</span>
-                      <Badge variant="secondary">{{ update: '修改', merge: '合并', add: '新增', remove: '移除' }[event.operation] ?? event.operation}</Badge>
+                      <Badge variant="secondary">
+                        {{ update: '修改', merge: '合并', add: '新增', remove: '移除' }[event.operation] ??
+                          event.operation}
+                      </Badge>
                     </div>
                     <p className="mt-2 flex items-center gap-1 text-xs text-slate-400">
                       <Clock3 className="size-3" />

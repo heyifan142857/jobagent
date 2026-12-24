@@ -1954,7 +1954,13 @@ def test_failed_match_stops_resume_and_does_not_publish_old_job(monkeypatch, fai
     assert seen == ["job_match"]
     last = ctx.working_memory["lastStageResult"]
     assert last["status"] == "failed" and "topMatchedJob" not in last
-    assert any(e == "trace" and v.metadata.get("stageStatus") == "failed" for e, v in events)
+    stages = [v.metadata for e, v in events if e == "trace" and v.step == "agent.stage.workflow"]
+    start, end = stages
+    assert start["taskId"] == end["taskId"]
+    assert (start["stageStatus"], end["stageStatus"]) == ("running", "failed")
+    assert end["durationMs"] >= 0
+    assert end["toolCount"] == int(failure == "tool_error")
+    assert end["failureCode"] == ("tool_error" if failure == "tool_error" else "no_tool_executed")
     assert ctx.history[-1]["content"] == ("匹配失败" if failure == "tool_error" else "请补充目标岗位")
 
 

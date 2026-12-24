@@ -220,6 +220,7 @@ export type AgentTraceBlockProps = {
   durationMs?: number | null;
   startedAt?: number;
   outcome?: TraceOutcome;
+  autoCollapse?: boolean;
 };
 
 export const AgentTraceBlock = memo(function AgentTraceBlock({
@@ -228,6 +229,7 @@ export const AgentTraceBlock = memo(function AgentTraceBlock({
   durationMs,
   startedAt,
   outcome = 'completed',
+  autoCollapse = true,
 }: AgentTraceBlockProps) {
   const [open, setOpen] = useState(isRunning);
   const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
@@ -246,9 +248,13 @@ export const AgentTraceBlock = memo(function AgentTraceBlock({
       return undefined;
     }
     wasRunningRef.current = false;
+    if (!autoCollapse) {
+      setOpen(true);
+      return undefined;
+    }
     const timeoutId = window.setTimeout(() => setOpen(false), 380);
     return () => window.clearTimeout(timeoutId);
-  }, [isRunning]);
+  }, [autoCollapse, isRunning]);
 
   const activeStep = useMemo(() => latestRunningStep(trace), [trace]);
 

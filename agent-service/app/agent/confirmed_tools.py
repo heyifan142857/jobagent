@@ -1,6 +1,6 @@
 """Resume a pending action without starting a planning loop."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 from ..llm import NarrativeEngine
@@ -19,6 +19,7 @@ class ConfirmedToolRuntime(ChatToolRuntime):
         confirmed_action: dict[str, Any],
         *,
         specialist_id: str | None = None,
+        claim: Callable[[str, str], None] | None = None,
         preamble_traces: list[TraceStep] | None = None,
     ) -> Iterator[tuple[str, TraceStep | ChatResponse | str]]:
         if not context.defer_assistant_messages:
@@ -45,9 +46,16 @@ class ConfirmedToolRuntime(ChatToolRuntime):
             return
 
         arguments = dict(pending.get("arguments") or {})
-        context.pending_tool_confirmation = None
+
+        def consume_confirmation() -> None:
+            if claim is not None:
+                claim(tool_name, pending["confirmationId"])
+            context.pending_tool_confirmation = None
+
         trace_steps = list(preamble_traces or [])
-        events = self.run_tool(tool_name, arguments, context, metadata={}, confirmed=True)
+        events = self.run_tool(
+            tool_name, arguments, context, metadata={}, confirmed=True, before_invoke=consume_confirmation,
+        )
         result = yield from self.collect_traces(events, trace_steps)
         success = self.tool_result_success(result)
         summary = self.summarize_tool_result(tool_name, result)

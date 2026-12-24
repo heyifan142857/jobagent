@@ -760,6 +760,7 @@ export const MessageBubble = memo(function MessageBubble({
   onNavigate,
   onMessageUpdate,
   onStreamTrace,
+  autoCollapseTrace = true,
 }: {
   msg: MessageMeta;
   messageIndex: number;
@@ -771,6 +772,7 @@ export const MessageBubble = memo(function MessageBubble({
   onNavigate: (actionType: string, meta?: MessageMeta, flowExtra?: InterviewFlowExtra) => void;
   onMessageUpdate: (index: number, updater: (msg: MessageMeta) => MessageMeta) => void;
   onStreamTrace: (steps: TraceStep[], messageIndex: number) => void;
+  autoCollapseTrace?: boolean;
 }) {
   const traceSteps = msg.trace ?? [];
   const showTrace =
@@ -896,6 +898,7 @@ export const MessageBubble = memo(function MessageBubble({
             durationMs={msg.traceDurationMs}
             startedAt={msg.traceStartedAt}
             outcome={msg.traceOutcome}
+            autoCollapse={autoCollapseTrace}
           />
         ) : null}
         {msg.streaming && !msg.content ? <span className="sr-only" aria-label="正在生成回复" /> : null}

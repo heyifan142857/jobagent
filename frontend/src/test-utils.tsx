@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, type MemoryRouterProps } from 'react-router-dom';
 import type { ReactElement, ReactNode } from 'react';
 import { ChatProvider } from './lib/chatContext';
+import { SettingsProvider } from './lib/settings';
 
 type RenderWithRouterOptions = Omit<RenderOptions, 'wrapper'> & {
   routerProps?: MemoryRouterProps;
@@ -12,7 +13,9 @@ export function renderWithRouter(ui: ReactElement, { routerProps, ...options }: 
   function Wrapper({ children }: { children: ReactNode }) {
     return (
       <MemoryRouter {...routerProps}>
-        <ChatProvider>{children}</ChatProvider>
+        <SettingsProvider>
+          <ChatProvider>{children}</ChatProvider>
+        </SettingsProvider>
       </MemoryRouter>
     );
   }

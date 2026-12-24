@@ -191,3 +191,143 @@ def test_concurrent_claims_have_one_winner(temp_store):
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(compete, stores)) == [False, True]
     assert temp_store.get_conversation(sid)["chatRevision"] == 1
+
+
+def test_cancel_before_invocation_preserves_confirmation_and_retry_runs_once(temp_store, monkeypatch):
+    from app.agent import ToolRegistry
+    from app.workflows import chat
+
+    pending = {"tool": "match_jobs", "confirmationId": "once", "arguments": {}}
+    sid = temp_store.create_conversation({"pending_tool_confirmation": pending})
+    request = ChatRequest(
+        sessionId=sid, message="确认", crossSessionRetrievalEnabled=False,
+        confirmedAction={"actionType": "confirm_tool:match_jobs", "confirmationId": "once"},
+    )
+    calls = []
+
+    def match(**kwargs):
+        calls.append(temp_store.get_conversation(sid)["context"]["pending_tool_confirmation"])
+        return {"matches": [], "trace": []}
+
+    registry = ToolRegistry()
+    registry.register(name="match_jobs", description="匹配", parameters={}, handler=match, requires_confirmation=True)
+    monkeypatch.setattr(chat, "get_global_registry", lambda: registry)
+    monkeypatch.setattr(chat, "get_context_factory", lambda: ContextFactory(temp_store))
+    monkeypatch.setattr(chat, "get_backend_store", lambda: temp_store)
+    stream = chat.iter_chat_events(request)
+    for event, step in stream:
+        if event == "trace" and step.step == "agent.tool.match_jobs":
+            break
+    else:
+        pytest.fail("missing tool progress")
+    lock = chat._session_locks[sid]
+    assert lock.locked()
+    stream.close()
+    assert not lock.locked()
+    assert not calls
+    assert temp_store.get_conversation(sid)["context"]["pending_tool_confirmation"] == pending
+
+    retry = chat.iter_chat_events(request)
+    for event, response in retry:
+        if event == "result":
+            break
+    assert event == "result" and response.match is not None
+    assert not lock.locked()
+    assert temp_store.get_conversation(sid)["chatRevision"] == 2
+    assert chat.run_chat(request).warnings
+    assert calls == [None]
+
+
+def test_chat_exception_releases_session_lock(monkeypatch):
+    from app.workflows import chat
+
+    def interrupted(request, execution):
+        yield "delta", "partial"
+        raise RuntimeError("interrupted")
+
+    monkeypatch.setattr(chat, "_session_events", interrupted)
+    events = chat.iter_chat_events(ChatRequest(sessionId=42, message="继续"))
+    assert next(events) == ("delta", "partial")
+    lock = chat._session_locks[42]
+    with pytest.raises(RuntimeError, match="interrupted"):
+        next(events)
+    assert not lock.locked()
+
+
+@pytest.mark.parametrize("outcome", ["success", "failed", "cancelled", "waiting_confirmation"])
+def test_chat_diagnostic_lifecycle(tmp_path, monkeypatch, outcome):
+    import json
+    from app.agent import chat_execution
+    from app.config import get_settings
+    from app.logging_config import request_id_var
+    from app.models import ChatResponse, TraceStep
+    from app.workflows import chat
+
+    config = get_settings().model_copy(update={"log_dir": str(tmp_path), "agent_execution_log_enabled": True})
+    monkeypatch.setattr(chat_execution, "get_settings", lambda: config)
+    token = request_id_var.set("test-request")
+    secret = "should-not-appear"
+
+    def events(request, execution):
+        execution.phase = "execute"
+        stage = {"taskId": "task-1", "taskKind": "job_match", "owner": "workflow"}
+        yield "trace", TraceStep(step="agent.stage.workflow", status="running", summary=secret,
+                                 metadata={**stage, "stageStatus": "running", "arguments": secret})
+        terminal = TraceStep(step="agent.stage.workflow", status="completed", summary=secret, metadata={
+            **stage, "durationMs": 42, "toolCount": 1,
+            "stageStatus": "waiting_confirmation" if outcome == "waiting_confirmation" else "success",
+        })
+        yield "trace", terminal
+        execution.phase = "save"
+        if outcome == "failed":
+            raise RuntimeError(secret)
+        yield "result", ChatResponse(message=secret, trace=[terminal])
+
+    monkeypatch.setattr(chat, "_session_events", events)
+    try:
+        stream = chat.iter_chat_events(ChatRequest(message=secret))
+        assert next(stream)[1].metadata["requestId"] == "test-request"
+        if outcome == "cancelled":
+            stream.close()
+        elif outcome == "failed":
+            with pytest.raises(RuntimeError):
+                list(stream)
+        else:
+            response = list(stream)[-1][1]
+            assert response.trace[0].metadata["requestId"] == "test-request"
+    finally:
+        request_id_var.reset(token)
+
+    raw = (tmp_path / "agent-execution.jsonl").read_text()
+    assert secret not in raw
+    entries = [json.loads(line) for line in raw.splitlines()]
+    assert {e["task_id"] for e in entries} == {"test-request"}
+    assert [e["stage"] for e in entries] == [
+        "task_start", "stage_start", *([] if outcome == "cancelled" else ["stage_end"]), "task_end",
+    ]
+    end = entries[-1]["data"]
+    assert end["status"] == outcome
+    assert end["durationMs"] >= end["lockWaitMs"] >= 0
+    if outcome == "cancelled":
+        assert end["activeStage"] == "task-1"
+    else:
+        assert entries[-2]["data"]["durationMs"] == 42
+    if outcome == "failed":
+        assert end["phase"] == "save" and end["failureCode"] == "RuntimeError"
+
+
+def test_confirmed_tool_failure_without_plan_is_logged_as_failure(monkeypatch):
+    from app.agent import chat_execution
+    from app.config import get_settings
+    from app.models import ChatResponse, TraceStep
+
+    config = get_settings().model_copy(update={"log_dir": None, "agent_execution_log_enabled": True})
+    monkeypatch.setattr(chat_execution, "get_settings", lambda: config)
+    execution = chat_execution.ChatExecution()
+    execution.observe(TraceStep(step="agent.tool.match_jobs", status="warning", summary="失败",
+                                metadata={"toolStatus": "failed"}))
+    execution.complete(ChatResponse(message="失败", warnings=["失败"]))
+    execution.finish(None)
+    end = execution.log.get_buffer()[-1].data
+    assert end["status"] == "failed"
+    assert end["failureCode"] == "tool_error"

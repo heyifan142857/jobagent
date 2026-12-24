@@ -84,6 +84,10 @@ class AgentExecutionLogger:
             # 日志写入失败不得影响主流程
             logger.warning("agent.execution.flush_failed message=%s", exc)
 
+    def log_diagnostic(self, stage: str, data: dict[str, Any]) -> None:
+        """Write structured lifecycle fields without duplicating the entire event buffer."""
+        self._write(stage, data)
+
     def log_task_start(
         self,
         user_message: str,

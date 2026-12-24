@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Generator, Iterable
+from collections.abc import Callable, Generator, Iterable
+from time import perf_counter
 from typing import Any
 
 from ..tool_execution import ToolExecutor
 from ..llm import NarrativeEngine
 from ..models import TraceStep
+from .chat_execution import elapsed_ms
 from .context import AgentContext
 from .context_adapter import ChatContextAdapter
 from .intent_gate import extract_first_url, intent_text, is_chat_only_intent
@@ -68,18 +70,24 @@ class ChatToolRuntime(BaseAgentRuntime):
     def run_tool(
         self, tool_name: str, resolved_args: dict, context: AgentContext, *, metadata: dict[str, Any],
         confirmed: bool = False,
+        before_invoke: Callable[[], None] | None = None,
     ) -> Generator[tuple[str, TraceStep], None, Any]:
         """Emit progress and record exactly one tool call and observation."""
-        if context.logger:
-            context.logger.log_tool_call(tool_name, resolved_args)
         yield "trace", TraceStep(
             step=f"agent.tool.{tool_name}", status="running", toolCalls=[tool_name],
             summary=self.tool_running_summary(tool_name),
             metadata={**self._tool_trace_metadata(tool_name, resolved_args, context=context), **metadata},
         )
         streamed = self.registry.get(tool_name).stream_handler is not None
+        if before_invoke is not None:
+            before_invoke()
+        started = perf_counter()
+        if context.logger:
+            context.logger.log_diagnostic("tool_call", {"tool": tool_name})
         result = yield from self.execute_events(tool_name, resolved_args, context, confirmed=confirmed)
+        duration = elapsed_ms(started)
         success = self._tool_result_success(result)
+        status = "waiting_confirmation" if self.tool_requires_confirmation(result) else ("success" if success else "failed")
         summary = self._summarize_tool_result(tool_name, result)
         tool_call_id = context.add_tool_call(
             tool_name,
@@ -90,7 +98,9 @@ class ChatToolRuntime(BaseAgentRuntime):
         )
         context.add_observation(summary, tool_call_id=tool_call_id, data=result if isinstance(result, dict) else {})
         if context.logger:
-            context.logger.log_tool_result(tool_name, summary, success)
+            context.logger.log_diagnostic("tool_result", {
+                "tool": tool_name, "success": success, "durationMs": duration, "toolStatus": status,
+            })
 
         yield "trace", TraceStep(
             step=f"agent.tool.{tool_name}",
@@ -98,7 +108,8 @@ class ChatToolRuntime(BaseAgentRuntime):
             summary=summary,
             toolCalls=[tool_name],
             warnings=self._tool_trace_warnings(tool_name, result, success),
-            metadata=self._tool_trace_metadata(tool_name, resolved_args, result, context),
+            metadata={**self._tool_trace_metadata(tool_name, resolved_args, result, context),
+                      "durationMs": duration, "toolStatus": status},
         )
 
         if not streamed and isinstance(result, dict) and isinstance(result.get("trace"), list):
