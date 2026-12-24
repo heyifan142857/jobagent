@@ -1,19 +1,23 @@
+import { Input } from '@/components/ui/input';
+import { ResumeNotes } from '../components/ResumeNotes';
+import { combineResumeText } from '../lib/profile';
 import { ResumeMatchAnalysisCard } from '@/features/resume/components/ResumeMatchAnalysisCard';
 import { ResumeAssetHistorySection } from '@/features/resume/components/ResumeAssetHistorySection';
 import { FileDropzone } from '@/components/FileDropzone';
 import { SearchableSelect } from '@/components/SearchableSelect';
-import { SkillTagInput } from '@/components/SkillTagInput';
+
 import { ResumeLivePreview } from '@/components/ResumeLivePreview';
 import { TraceTimeline } from '@/components/TraceTimeline';
 import { useChatProfile, useChatResumeSync, useWorkflowResumeSyncTick } from '@/lib/chatContext';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
+
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import {
   archiveResumeAsset,
+  deleteAllResumeAssets,
   exportResume,
   fetchExternalJobs,
   fetchJobs,
@@ -22,16 +26,11 @@ import {
   parseResumeUpload,
   rewriteReviewItem,
   setDefaultResumeAsset,
+  updateChatSessionResume,
 } from '@/lib/api';
 import { readSessionState, useSessionState } from '@/lib/sessionState';
 import { readSessionFile, writeSessionFile } from '@/lib/fileSession';
-import {
-  buildCandidateProfile,
-  buildResumeText,
-  getCompanyOptions,
-  getRoleOptions,
-  getSkillOptions,
-} from '@/lib/profile';
+import { buildCandidateProfile, getCompanyOptions, getRoleOptions } from '@/lib/profile';
 import { normalizeTargetRole } from '@/lib/targetRole';
 import {
   type JobSummary,
@@ -52,7 +51,7 @@ import {
   resumeAssetTitle,
   resumeUploadFileKey,
 } from '@/features/resume/utils';
-import type { GenerateOptions, InputMode } from '@/features/resume/utils';
+import type { GenerateOptions } from '@/features/resume/utils';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -74,7 +73,7 @@ export function ResumePage() {
   } | null;
   const { profile: chatProfile, resumeText: chatResumeText } = useChatProfile();
   const workflowResumeSyncTick = useWorkflowResumeSyncTick();
-  const { getChatSessionId, syncUploadedResume } = useChatResumeSync();
+  const { getChatSessionId, syncUploadedResume, clearChatResume } = useChatResumeSync();
 
   const [jobs, setJobs] = useState<JobSummary[]>([]);
   const [externalJobs, setExternalJobs] = useState<JobSummary[]>([]);
@@ -96,10 +95,7 @@ export function ResumePage() {
   );
   const [uploadedFileName, setUploadedFileName] = useSessionState('jobagent:resume:uploadedFileName', '');
   const [uploadResult, setUploadResult] = useState<ResumeUploadResponse | null>(null);
-  const [inputMode, setInputMode] = useSessionState<InputMode>(
-    'jobagent:resume:inputMode',
-    fromChatState?.resumeText || chatResumeText ? 'manual' : 'upload',
-  );
+  const [notes, setNotes] = useSessionState('jobagent:resume:notes', '');
   const [generated, setGenerated] = useSessionState<ResumeResponse | null>('jobagent:resume:generated', null);
   const [loadingUpload, setLoadingUpload] = useState(false);
   const [loadingGenerate, setLoadingGenerate] = useState(false);
@@ -133,6 +129,8 @@ export function ResumePage() {
   const [reviewSessionId, setReviewSessionId] = useSessionState<string | null>('jobagent:resume:reviewSessionId', null);
   const [rewritingItemId, setRewritingItemId] = useState<string | null>(null);
   const [liveSnapshot, setLiveSnapshot] = useState<ResumeSnapshot | null>(null);
+  const [clearNotice, setClearNotice] = useState('');
+  const [clearAllAssetsLoading, setClearingAllAssets] = useState(false);
 
   useEffect(() => {
     fetchJobs()
@@ -182,14 +180,14 @@ export function ResumePage() {
     setResumeText(text);
     setStructuredResume(sr);
     setUploadedFileName(readSessionState('jobagent:resume:uploadedFileName', ''));
-    setInputMode(readSessionState<InputMode>('jobagent:resume:inputMode', 'manual'));
+
     const tr = readSessionState<string>('jobagent:resume:targetRole', '');
     if (tr.trim()) {
       setTargetRole(normalizeTargetRole(tr));
     }
     setUploadResult(null);
     setSelectedUploadFile(null);
-  }, [setInputMode, setResumeText, setStructuredResume, setTargetRole, setUploadedFileName, workflowResumeSyncTick]);
+  }, [setResumeText, setStructuredResume, setTargetRole, setUploadedFileName, workflowResumeSyncTick]);
 
   // 从 Chat 页面跳入并携带简历结果时，直接展示
   useEffect(() => {
@@ -245,28 +243,7 @@ export function ResumePage() {
   }, [externalJobs, jobs]);
   const roleOptions = useMemo(() => getRoleOptions(selectableJobs), [selectableJobs]);
   const companyOptions = useMemo(() => getCompanyOptions(selectableJobs, targetRole), [selectableJobs, targetRole]);
-  const skillOptions = useMemo(() => getSkillOptions(selectableJobs, targetRole), [selectableJobs, targetRole]);
-  const projectExperienceText = useMemo(
-    () => uniqueValues([...(structuredResume.projects ?? []), ...(structuredResume.experience ?? [])]).join('\n'),
-    [structuredResume.experience, structuredResume.projects],
-  );
-  const resumeInputText = useMemo(() => buildResumeText(resumeText, structuredResume), [resumeText, structuredResume]);
-
-  function updateStructured<K extends keyof StructuredResume>(key: K, value: StructuredResume[K]) {
-    setStructuredResume((current) => ({ ...current, [key]: value }));
-  }
-
-  function updateProjectExperience(value: string) {
-    const nextItems = value
-      .split('\n')
-      .map((item) => item.trim())
-      .filter(Boolean);
-    setStructuredResume((current) => ({
-      ...current,
-      projects: nextItems,
-      experience: [],
-    }));
-  }
+  const resumeInputText = combineResumeText(resumeText, notes);
 
   function handleUpload(file: File) {
     setError(null);
@@ -286,19 +263,83 @@ export function ResumePage() {
       return;
     }
     setError(null);
-    setInputMode('manual');
+    writeSessionFile(resumeUploadFileKey, null);
+    setStructuredResume(asset.structuredContent ?? emptyStructuredResume);
     setSelectedUploadFile(null);
     setUploadedFileName(asset.fileName || resumeAssetTitle(asset));
     setResumeText(body);
-    if (asset.structuredContent) {
-      setStructuredResume(asset.structuredContent);
-    }
+
     const role = normalizeTargetRole(asset.targetRole || targetRole);
     if (role) {
       setTargetRole(role);
     }
     setUploadResult(null);
     setSelectedResumeAssetId(asset.id);
+  }
+
+  function resetResumeEditorState() {
+    setNotes('');
+    setResumeText('');
+    setStructuredResume(emptyStructuredResume);
+    setUploadedFileName('');
+    setSelectedUploadFile(null);
+    writeSessionFile(resumeUploadFileKey, null);
+    setUploadResult(null);
+    setSelectedResumeAssetId(null);
+    setGenerated(null);
+    setEditedMarkdown('');
+    setReviewSessionId(null);
+    setReviewDecisions({});
+    setSupplementTexts({});
+    setMissingProjectData({});
+    setStreamTrace([]);
+    setLiveSnapshot(null);
+    setDurationMs(null);
+    setIsEditing(false);
+    setSelectedVariant('base');
+    setRewritingItemId(null);
+    setError(null);
+    setFinalizeStatusMessage(null);
+    finalizeStartedRef.current = false;
+    setTargetRoleQuery('');
+    setTargetCompanyQuery('');
+  }
+
+  function showClearNotice(text: string) {
+    setClearNotice(text);
+    window.setTimeout(() => {
+      setClearNotice('');
+    }, 3000);
+  }
+
+  async function handleClearAllResumeLibrary() {
+    if (loadingUpload || loadingGenerate || clearAllAssetsLoading || resumeAssets.length === 0) {
+      return;
+    }
+    const confirmed = window.confirm(
+      `确定清空简历库中的全部 ${resumeAssets.length} 份简历吗？这会移除历史简历列表中的所有简历（含已归档项，页面不可恢复），同时清空当前简历草稿并解绑当前对话已绑定的简历。`,
+    );
+    if (!confirmed) {
+      return;
+    }
+
+    setClearingAllAssets(true);
+    setError(null);
+    try {
+      const result = await deleteAllResumeAssets();
+      const activeChatSessionId = getChatSessionId();
+      if (activeChatSessionId) {
+        await updateChatSessionResume(activeChatSessionId, { mode: 'none' }).catch(() => undefined);
+      }
+      clearChatResume();
+      resetResumeEditorState();
+      await refreshResumeAssets();
+      showClearNotice(`已清空全部简历库资产（移除 ${result.deletedCount} 份）与当前简历草稿。`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '清空全部简历失败，请稍后重试。');
+    } finally {
+      setClearingAllAssets(false);
+    }
   }
 
   async function handleSetDefaultAsset(assetId: number) {
@@ -335,16 +376,8 @@ export function ResumePage() {
       setError('请选择目标岗位。');
       return;
     }
-    if (inputMode === 'upload' && !selectedUploadFile) {
-      setError('请先上传简历文件。');
-      return;
-    }
-    if (inputMode === 'manual' && !resumeInputText.trim()) {
-      setError(
-        inputMode === 'manual'
-          ? '请至少填写标题、摘要、教育、技能、项目或实习经历中的一项。'
-          : '请先上传简历，或切换到手动填写补充简历内容。',
-      );
+    if (!selectedUploadFile && !resumeInputText.trim()) {
+      setError('请上传简历或填写简历内容。');
       return;
     }
 
@@ -361,9 +394,9 @@ export function ResumePage() {
 
     try {
       let nextResumeText = options.resumeTextOverride ?? resumeInputText;
-      const nextStructured = options.structuredOverride ?? structuredResume;
+      const nextStructured = options.structuredOverride ?? emptyStructuredResume;
       let nextAssetId = selectedResumeAssetId;
-      if (inputMode === 'upload' && selectedUploadFile) {
+      if (selectedUploadFile && !options.resumeTextOverride) {
         setLoadingUpload(true);
         const uploadResponse = await parseResumeUpload(selectedUploadFile, targetRole, getChatSessionId());
         setUploadResult(uploadResponse);
@@ -371,7 +404,7 @@ export function ResumePage() {
         setSelectedResumeAssetId(uploadResponse.assetId);
         syncUploadedResume(uploadResponse, selectedUploadFile.name);
         nextAssetId = uploadResponse.assetId;
-        nextResumeText = uploadResponse.extractedText;
+        nextResumeText = combineResumeText(uploadResponse.extractedText, notes);
       }
       const response = await generateResumeStream(
         {
@@ -381,8 +414,8 @@ export function ResumePage() {
             resumeText: nextResumeText,
             skills: nextStructured.skills,
           }),
-          structuredResume: inputMode === 'manual' || options.structuredOverride ? nextStructured : null,
-          structuredResumeEdited: inputMode === 'manual' || Boolean(options.structuredOverride),
+          structuredResume: options.structuredOverride ?? null,
+          structuredResumeEdited: Boolean(options.structuredOverride),
           resumeAssetId: nextAssetId ?? undefined,
           userSupplements: options.userSupplements ?? undefined,
           targetJobId: targetCompany ? null : targetJobId || null,
@@ -460,7 +493,7 @@ export function ResumePage() {
             resumeText: resumeInputText,
             skills: structuredResume.skills,
           }),
-          structuredResume: inputMode === 'manual' ? structuredResume : null,
+          structuredResume: null,
           resumeAssetId: selectedResumeAssetId ?? undefined,
           targetJobId: targetCompany ? null : targetJobId || null,
           targetCompany: targetCompany || null,
@@ -663,7 +696,7 @@ export function ResumePage() {
     };
     const nextResumeText = [resumeInputText, projectLine].filter(Boolean).join('\n');
     setStructuredResume(nextStructured);
-    setResumeText(nextResumeText);
+    setNotes([notes, projectLine].filter(Boolean).join('\n'));
     await handleGenerate({
       structuredOverride: nextStructured,
       resumeTextOverride: nextResumeText,
@@ -754,7 +787,7 @@ export function ResumePage() {
         <Card>
           <CardHeader>
             <CardTitle>简历优化</CardTitle>
-            <CardDescription>上传简历自动提取，或直接手动填写关键内容，再生成一版可投递的优化简历。</CardDescription>
+            <CardDescription>可以直接填写简历，也可以上传文件后补充经历或优化要求。</CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
             <div className="grid gap-5 md:grid-cols-2">
@@ -795,53 +828,35 @@ export function ResumePage() {
               </div>
             </div>
 
-            <div className="space-y-3">
-              <Label>填写方式</Label>
-              <div className="flex w-fit flex-wrap rounded-lg bg-slate-100 p-1">
-                <button
-                  type="button"
-                  className={
-                    inputMode === 'upload'
-                      ? 'rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 shadow-sm'
-                      : 'rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900'
-                  }
-                  onClick={() => {
-                    setInputMode('upload');
-                    setError(null);
-                  }}
-                >
-                  上传简历
-                </button>
-                <button
-                  type="button"
-                  className={
-                    inputMode === 'manual'
-                      ? 'rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 shadow-sm'
-                      : 'rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900'
-                  }
-                  onClick={() => {
-                    setInputMode('manual');
-                    setError(null);
-                  }}
-                >
-                  手动填写
-                </button>
-              </div>
-            </div>
-
-            {inputMode === 'upload' ? (
-              <FileDropzone
-                id="resume-upload"
-                label="上传简历"
-                fileName={uploadedFileName}
-                loading={loadingUpload}
-                helperText={undefined}
-                onFile={(file) => {
-                  handleUpload(file);
-                }}
-                onError={setError}
-              />
-            ) : null}
+            <FileDropzone
+              id="resume-upload"
+              label="上传简历"
+              fileName={uploadedFileName || (resumeText ? '已关联简历' : '')}
+              loading={loadingUpload}
+              helperText={undefined}
+              onFile={(file) => {
+                handleUpload(file);
+              }}
+              onError={setError}
+            />
+            <ResumeNotes
+              value={notes}
+              onChange={setNotes}
+              onRemove={
+                selectedUploadFile || resumeText
+                  ? () => {
+                      setError(null);
+                      setUploadedFileName('');
+                      setSelectedUploadFile(null);
+                      writeSessionFile(resumeUploadFileKey, null);
+                      setUploadResult(null);
+                      setResumeText('');
+                      setSelectedResumeAssetId(null);
+                      setStructuredResume(emptyStructuredResume);
+                    }
+                  : undefined
+              }
+            />
 
             {error ? <div className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div> : null}
 
@@ -850,85 +865,13 @@ export function ResumePage() {
               assetActionId={assetActionId}
               assetsLoading={assetsLoading}
               handleArchiveAsset={handleArchiveAsset}
+              handleClearAllAssets={handleClearAllResumeLibrary}
               handleSetDefaultAsset={handleSetDefaultAsset}
               refreshResumeAssets={refreshResumeAssets}
               resumeAssets={resumeAssets}
               selectedResumeAssetId={selectedResumeAssetId}
+              clearAllAssetsLoading={clearAllAssetsLoading}
             />
-
-            {inputMode === 'manual' ? (
-              <>
-                <div className="grid gap-5 md:grid-cols-2">
-                  <div className="space-y-3">
-                    <Label htmlFor="resume-headline">标题</Label>
-                    <Input
-                      id="resume-headline"
-                      placeholder="例如：前端开发 / AI 应用方向学生"
-                      value={structuredResume.headline}
-                      onChange={(event) => updateStructured('headline', event.target.value)}
-                    />
-                  </div>
-
-                  <div className="space-y-3">
-                    <Label htmlFor="resume-education">教育背景</Label>
-                    <Input
-                      id="resume-education"
-                      placeholder="例如：软件工程本科在读"
-                      value={structuredResume.education[0] ?? ''}
-                      onChange={(event) =>
-                        updateStructured('education', event.target.value ? [event.target.value] : [])
-                      }
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-3">
-                  <Label htmlFor="resume-summary">摘要</Label>
-                  <Textarea
-                    id="resume-summary"
-                    placeholder="你最想在简历开头突出什么？"
-                    value={structuredResume.summary}
-                    onChange={(event) => updateStructured('summary', event.target.value)}
-                  />
-                </div>
-
-                <SkillTagInput
-                  label="技能标签"
-                  hint="手动填写时也可以直接添加技能标签"
-                  value={structuredResume.skills}
-                  suggestions={skillOptions}
-                  onChange={(nextValue) => updateStructured('skills', nextValue)}
-                />
-
-                <div className="space-y-3">
-                  <Label htmlFor="resume-projects">项目经历与亮点</Label>
-                  <Textarea
-                    id="resume-projects"
-                    placeholder="每行写一个项目、职责、成果或亮点，例如：面试助手原型，负责接口实现和工具调用。"
-                    value={projectExperienceText}
-                    onChange={(event) => updateProjectExperience(event.target.value)}
-                  />
-                </div>
-
-                <div className="space-y-3">
-                  <Label htmlFor="resume-internships">实习经历</Label>
-                  <Textarea
-                    id="resume-internships"
-                    placeholder="每行写一段实习经历，例如：在某公司参与后台管理系统开发，负责接口联调与页面优化。"
-                    value={(structuredResume.internships ?? []).join('\n')}
-                    onChange={(event) =>
-                      updateStructured(
-                        'internships',
-                        event.target.value
-                          .split('\n')
-                          .map((item) => item.trim())
-                          .filter(Boolean),
-                      )
-                    }
-                  />
-                </div>
-              </>
-            ) : null}
 
             {uploadResult?.warnings.length ? (
               <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -936,12 +879,17 @@ export function ResumePage() {
               </div>
             ) : null}
 
-            <div className="flex flex-wrap gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <Button size="lg" onClick={() => void handleGenerate()} disabled={loadingUpload || loadingGenerate}>
                 <Sparkles className="size-4" />
                 {loadingGenerate ? '正在生成简历…' : '生成优化简历'}
               </Button>
             </div>
+            {clearNotice ? (
+              <p role="status" className="ja-detail-in text-xs text-emerald-600 dark:text-emerald-400">
+                {clearNotice}
+              </p>
+            ) : null}
           </CardContent>
         </Card>
 
@@ -1294,7 +1242,7 @@ export function ResumePage() {
             </>
           ) : (
             <div className="flex min-h-[520px] min-w-0 items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-8 text-center text-sm leading-6 text-slate-500">
-              上传简历或手动填写目标方向后，这里会展示优化后的完整简历和修改说明。
+              上传简历或填写简历内容后，这里会展示优化后的完整简历和修改说明。
             </div>
           )}
         </CardContent>

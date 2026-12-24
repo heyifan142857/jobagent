@@ -323,6 +323,7 @@ export function useChatSessionId(): number | null {
 export function useChatResumeSync(): {
   getChatSessionId: () => number | null;
   syncUploadedResume: (result: ResumeUploadResponse, fileName: string) => void;
+  clearChatResume: () => void;
 } {
   const store = useChatStoreApi();
   return useMemo(
@@ -336,6 +337,16 @@ export function useChatResumeSync(): {
             ...s.profile,
             uploadFileName: fileName,
             resumeUploaded: true,
+          },
+        }));
+      },
+      clearChatResume: () => {
+        store.setState((s) => ({
+          resumeText: null,
+          profile: {
+            ...s.profile,
+            uploadFileName: undefined,
+            resumeUploaded: false,
           },
         }));
       },

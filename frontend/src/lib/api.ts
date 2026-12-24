@@ -637,6 +637,10 @@ export async function fetchResumeAssets(options?: {
   return handleResponse(await apiFetch(`${API_BASE}/api/resumes?${params.toString()}`));
 }
 
+export async function deleteAllResumeAssets(): Promise<{ deletedCount: number }> {
+  return handleResponse(await apiFetch(`${API_BASE}/api/resumes`, { method: 'DELETE' }));
+}
+
 export async function fetchResumeAsset(assetId: number): Promise<ResumeAsset> {
   return handleResponse(await apiFetch(`${API_BASE}/api/resumes/${assetId}`));
 }

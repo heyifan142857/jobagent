@@ -55,6 +55,10 @@ describe('ResumePage', () => {
     clearSessionFiles();
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('uploads resume and generates optimized resume', async () => {
     let uploadCalls = 0;
     const generatePayloads: Array<{
@@ -281,6 +285,8 @@ describe('ResumePage', () => {
     renderWithRouter(<ResumePage />);
 
     await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
+    const notes = screen.getByLabelText('简历内容或补充说明');
+    await userEvent.type(notes, '新增项目成果');
     await userEvent.upload(
       screen.getByLabelText('上传简历'),
       new File(['resume'], 'resume.txt', { type: 'text/plain' }),
@@ -295,6 +301,14 @@ describe('ResumePage', () => {
     await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
 
     await waitFor(() => expect(screen.getByText('待审阅')).toBeInTheDocument());
+    const submitted = fetchMock.mock.calls.find(([input]) =>
+      requestUrl(input).includes('/api/resumes/generate/stream'),
+    );
+    expect(requestBody<{ resumeText: string }>(submitted?.[1]).resumeText).toBe(
+      '我用 Python 和 FastAPI 做过面试助手原型。\n\n【用户补充】\n新增项目成果',
+    );
+    expect(notes).toHaveValue('新增项目成果');
+
     expect(uploadCalls).toBe(1);
     expect(generatePayloads[0].resumeAssetId).toBe(3);
     expect(generatePayloads[0].phase).toBe('draft');
@@ -325,7 +339,7 @@ describe('ResumePage', () => {
     expect(screen.getByRole('button', { name: '优化版' })).toBeInTheDocument();
   });
 
-  it('generates optimized resume from manual fields', async () => {
+  it('generates optimized resume from text alone', async () => {
     let generateResumeText = '';
 
     fetchMock.mockImplementation((input, init) => {
@@ -372,11 +386,10 @@ describe('ResumePage', () => {
     renderWithRouter(<ResumePage />);
 
     await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
-    await userEvent.click(screen.getByRole('button', { name: '手动填写' }));
-    await userEvent.type(screen.getByLabelText('标题'), 'AI 应用方向学生');
-    await userEvent.type(screen.getByLabelText('摘要'), '做过校园问答机器人。');
-    await userEvent.type(screen.getByLabelText('项目经历与亮点'), '面试助手原型');
-    await userEvent.type(screen.getByLabelText('实习经历'), '智序科技 AI 应用开发实习');
+    await userEvent.type(screen.getByLabelText('简历内容或补充说明'), 'AI 应用方向学生');
+    await userEvent.type(screen.getByLabelText('简历内容或补充说明'), '做过校园问答机器人。');
+    await userEvent.type(screen.getByLabelText('简历内容或补充说明'), '面试助手原型');
+    await userEvent.type(screen.getByLabelText('简历内容或补充说明'), '智序科技 AI 应用开发实习');
 
     await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
 
@@ -384,6 +397,20 @@ describe('ResumePage', () => {
     expect(generateResumeText).toContain('面试助手原型');
     expect(generateResumeText).toContain('智序科技');
     expect(generateResumeText).toContain('实习');
+  });
+
+  it('keeps notes when removing a selected file', async () => {
+    renderWithRouter(<ResumePage />);
+    const notes = screen.getByLabelText('简历内容或补充说明');
+    await userEvent.upload(
+      screen.getByLabelText('上传简历'),
+      new File(['resume'], 'draft.txt', { type: 'text/plain' }),
+    );
+    expect(notes).toHaveValue('');
+    await userEvent.type(notes, '独立完成接口设计');
+    await userEvent.click(screen.getByRole('button', { name: '移除简历' }));
+    expect(screen.queryByText('draft.txt')).not.toBeInTheDocument();
+    expect(notes).toHaveValue('独立完成接口设计');
   });
 
   it('keeps uploaded file after remounting the page', async () => {
@@ -529,8 +556,7 @@ describe('ResumePage', () => {
     renderWithRouter(<ResumePage />);
 
     await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
-    await userEvent.click(screen.getByRole('button', { name: '手动填写' }));
-    await userEvent.type(screen.getByLabelText('标题'), 'AI 应用方向学生');
+    await userEvent.type(screen.getByLabelText('简历内容或补充说明'), 'AI 应用方向学生');
     await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
 
     await waitFor(() => expect(screen.getByText('待审阅')).toBeInTheDocument());
@@ -890,8 +916,7 @@ describe('ResumePage', () => {
     renderWithRouter(<ResumePage />);
 
     await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
-    await userEvent.click(screen.getByRole('button', { name: '手动填写' }));
-    await userEvent.type(screen.getByLabelText('标题'), 'AI 应用方向学生');
+    await userEvent.type(screen.getByLabelText('简历内容或补充说明'), 'AI 应用方向学生');
     await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
 
     await waitFor(() => expect(screen.getByText('待审阅')).toBeInTheDocument());
@@ -1004,5 +1029,74 @@ describe('ResumePage', () => {
       expect(saved.profile?.resumeUploaded).toBe(true);
       expect(saved.profile?.uploadFileName).toBe('sync.txt');
     });
+  });
+
+  it('clears the entire resume library and unbinds active chat resume after confirmation', async () => {
+    sessionStorage.setItem(
+      'jobagent_chat_state',
+      JSON.stringify({
+        sessionId: 7,
+        resumeText: '会话原有简历正文',
+        profile: { name: '', targetRole: '', skills: [], resumeUploaded: true, uploadFileName: 'a.pdf' },
+      }),
+    );
+    let library = [
+      { id: 1, title: '简历甲', fileName: 'a.pdf', sourceType: 'UPLOAD', isDefault: true, createdAt: '' },
+      { id: 2, title: '简历乙', fileName: 'b.pdf', sourceType: 'UPLOAD', isDefault: false, createdAt: '' },
+    ];
+    let deleteCalls = 0;
+    const bindingBodies: Array<{ mode: string }> = [];
+
+    fetchMock.mockImplementation((input, init) => {
+      const url = requestUrl(input);
+      if (url.includes('/api/jobs/search')) return jsonResponse(jobsPayload);
+      if (url.includes('/api/jobs/external-search')) return jsonResponse({ jobs: [] });
+      if (url === '/api/resumes' && init?.method === 'DELETE') {
+        deleteCalls += 1;
+        library = [];
+        return jsonResponse({ deletedCount: 2 });
+      }
+      if (url.includes('/api/chat/sessions/7/resume') && init?.method === 'PUT') {
+        const body = requestBody<{ mode: string }>(init);
+        bindingBodies.push(body);
+        return jsonResponse({
+          id: 7,
+          sessionId: 7,
+          messages: [],
+          completedWorkflows: [],
+          resumeText: null,
+          activeResumeAssetId: null,
+          resumeBindingMode: body.mode,
+          displayProfile: {
+            name: '',
+            targetRole: '',
+            skills: [],
+            resumeUploaded: false,
+            uploadFileName: null,
+            memorySummary: '',
+          },
+        });
+      }
+      if (url.includes('/api/resumes')) return jsonResponse(library);
+      return jsonResponse([]);
+    });
+
+    renderWithRouter(<ResumePage />);
+    expect(await screen.findByText('简历甲')).toBeInTheDocument();
+    expect(screen.getByText('简历乙')).toBeInTheDocument();
+
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const clearAllButton = screen.getByRole('button', { name: '清空全部简历' });
+    await userEvent.click(clearAllButton);
+    expect(deleteCalls).toBe(0);
+    expect(screen.getByText('简历甲')).toBeInTheDocument();
+
+    await userEvent.click(clearAllButton);
+    await waitFor(() => expect(deleteCalls).toBe(1));
+    await waitFor(() => expect(bindingBodies).toEqual([{ mode: 'none' }]));
+    expect(await screen.findByText('暂无历史简历')).toBeInTheDocument();
+    expect(screen.queryByText('简历甲')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('已清空全部简历库资产（移除 2 份）');
+    expect(confirmSpy).toHaveBeenCalledTimes(2);
   });
 });

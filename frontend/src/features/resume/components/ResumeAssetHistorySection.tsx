@@ -3,17 +3,19 @@ import { Button } from '@/components/ui/button';
 import type { ResumeAsset } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { resumeAssetTitle } from '@/features/resume/utils';
-import { Archive, CheckCircle2, RefreshCcw } from 'lucide-react';
+import { Archive, CheckCircle2, RefreshCcw, Trash2 } from 'lucide-react';
 
 type ResumeAssetHistorySectionProps = {
   applyResumeAsset: (asset: ResumeAsset) => void;
   assetActionId: number | null;
   assetsLoading: boolean;
   handleArchiveAsset: (assetId: number) => Promise<void>;
+  handleClearAllAssets: () => Promise<void>;
   handleSetDefaultAsset: (assetId: number) => Promise<void>;
   refreshResumeAssets: () => Promise<void>;
   resumeAssets: ResumeAsset[];
   selectedResumeAssetId: number | null;
+  clearAllAssetsLoading?: boolean;
 };
 
 export function ResumeAssetHistorySection({
@@ -21,10 +23,12 @@ export function ResumeAssetHistorySection({
   assetActionId,
   assetsLoading,
   handleArchiveAsset,
+  handleClearAllAssets,
   handleSetDefaultAsset,
   refreshResumeAssets,
   resumeAssets,
   selectedResumeAssetId,
+  clearAllAssetsLoading = false,
 }: ResumeAssetHistorySectionProps) {
   return (
     <section className="rounded-xl border border-slate-200 bg-slate-50/80 p-4">
@@ -33,16 +37,30 @@ export function ResumeAssetHistorySection({
           <p className="text-sm font-semibold text-slate-950">历史简历</p>
           <p className="mt-1 text-xs text-slate-500">可载入已上传或已生成的简历版本。</p>
         </div>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() => void refreshResumeAssets()}
-          disabled={assetsLoading}
-        >
-          <RefreshCcw className="size-4" />
-          {assetsLoading ? '刷新中' : '刷新'}
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="gap-1.5 text-rose-600 hover:border-rose-200 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-500/10"
+            onClick={() => void handleClearAllAssets()}
+            disabled={!resumeAssets.length || assetsLoading || clearAllAssetsLoading}
+            title="清空简历库中的全部简历"
+          >
+            <Trash2 className="size-3.5" />
+            {clearAllAssetsLoading ? '清空中…' : '清空全部简历'}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => void refreshResumeAssets()}
+            disabled={assetsLoading || clearAllAssetsLoading}
+          >
+            <RefreshCcw className="size-4" />
+            {assetsLoading ? '刷新中' : '刷新'}
+          </Button>
+        </div>
       </div>
       <div className="mt-4 grid max-h-80 gap-2 overflow-y-auto pr-1">
         {resumeAssets.length ? (
