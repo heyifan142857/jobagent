@@ -40,6 +40,7 @@ class AgentContext:
     plan: list[PlanStep] = field(default_factory=list)
     current_iteration: int = 0
     session_id: int | None = None
+    chat_revision: int | None = field(default=None, init=False, repr=False)
     portrait: dict | None = None
     user_profile: dict | None = None
     profile_user_id: str | None = None
@@ -98,6 +99,7 @@ class AgentContext:
 
     # Turn-local ownership flag, deliberately excluded from persisted context.
     defer_assistant_messages: bool = field(default=False, init=False, repr=False)
+    aggregate_workflow_results: bool = field(default=False, init=False, repr=False)
 
     def add_assistant_message(self, content: str) -> None:
         if self.defer_assistant_messages:

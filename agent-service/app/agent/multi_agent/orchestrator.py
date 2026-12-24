@@ -5,17 +5,18 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Generator, Iterator
-from dataclasses import dataclass, field, replace
-from typing import Any, Literal
+from typing import Any
 
 from ...config import get_settings
 from ...llm import NarrativeEngine
 from ...logging_config import request_id_var
-from ...models import ChatResponse, MatchResponse, TraceStep
+from ...models import ChatAction, ChatResponse, MatchResponse, TraceStep
 from ..context import AgentContext
 from ..core import AgentCore
 from ..execution_logger import AgentExecutionLogger
-from ..intent_gate import IntentGateResult
+from ..response_composer import ResponseComposer
+from ..turn import ChatTurn
+from ..stage_result import StageResult
 from ..intent_planner import IntentPlan, plan_intent
 from ..match_recall import (
     format_match_recall_reply,
@@ -38,12 +39,12 @@ from ..research_agent import apply_research_to_context, extract_research_result_
 from ..source_links import ensure_source_links
 from ..tracing import completed_step, running_step
 from ..workflow_executor import WorkflowExecutor
+from .execution_plan import ExecutionStage, InvalidPlan, build_execution_plan
 from .handoff import record_active_specialist
 from .router import SPECIALIST_LABELS, SpecialistId
 
 logger = logging.getLogger(__name__)
 
-StageOwner = Literal["memory", "research", "workflow", "orchestrator", "answer"]
 
 
 _RESEARCH_INTERNAL_TRACE_STEPS = {
@@ -61,11 +62,6 @@ def _should_expose_research_trace(step: TraceStep) -> bool:
     return True
 
 
-def _has_tool_result(context: AgentContext, tool_name: str) -> bool:
-    tool_results = getattr(context, "tool_results", {}) or {}
-    return tool_name in tool_results
-
-
 def _classify_research_tools(message: str, rag_catalog_text: str | None = None) -> list[str]:
     """Compatibility wrapper — delegates to research_planner."""
     from ..research_planner import plan_research_tools
@@ -73,86 +69,6 @@ def _classify_research_tools(message: str, rag_catalog_text: str | None = None) 
     plan = plan_research_tools(message=message, rag_catalog_text=rag_catalog_text)
     return plan.tools
 
-
-@dataclass
-class ExecutionStage:
-    owner: StageOwner
-    goal: str
-    task_kind: str
-    allowed_tools: list[str] = field(default_factory=list)
-    workflow_tool: str | None = None
-    requires_confirmation: bool = False
-    research_tools: list[str] = field(default_factory=list)
-    tool_constraint_source: str = ""
-    inputs: dict[str, Any] = field(default_factory=dict)
-
-
-@dataclass
-class StageResult:
-    status: Literal["success", "failed", "waiting_confirmation", "skipped"]
-    response: ChatResponse | None
-    calls: list[dict[str, Any]]
-    sources: list[dict] = field(default_factory=list)
-
-    @property
-    def stops_plan(self) -> bool:
-        return self.status in {"failed", "waiting_confirmation"}
-
-
-_TASK_TO_STAGE: dict[str, ExecutionStage] = {
-    "memory_context": ExecutionStage(
-        owner="memory",
-        goal="读取上下文和画像信息",
-        task_kind="memory_context",
-        allowed_tools=["read_portrait", "read_user_profile", "list_artifacts", "read_artifact"],
-    ),
-    "research": ExecutionStage(
-        owner="research",
-        goal="检索岗位、JD、知识和面试题",
-        task_kind="research",
-        allowed_tools=[
-            "search_jobs", "search_external_jobs", "get_job_detail", "fetch_job_jd",
-            "search_knowledge", "search_interview_knowledge",
-            "search_interview_questions", "search_interview_experiences",
-            "web_search", "fetch_webpage",
-        ],
-    ),
-    "job_match": ExecutionStage(
-        owner="workflow",
-        goal="执行岗位匹配",
-        task_kind="job_match",
-        workflow_tool="match_jobs",
-    ),
-    "resume_optimize": ExecutionStage(
-        owner="workflow",
-        goal="优化简历",
-        task_kind="resume_optimize",
-        workflow_tool="generate_resume",
-    ),
-    "interview_start": ExecutionStage(
-        owner="workflow",
-        goal="准备模拟面试配置",
-        task_kind="interview_start",
-        workflow_tool="start_interview",
-        requires_confirmation=True,
-    ),
-    "profile_update": ExecutionStage(
-        owner="memory",
-        goal="建议画像更新",
-        task_kind="profile_update",
-        allowed_tools=["propose_profile_update"],
-    ),
-    "match_recall": ExecutionStage(
-        owner="orchestrator",
-        goal="回顾本会话已有匹配结果",
-        task_kind="match_recall",
-    ),
-    "direct_reply": ExecutionStage(
-        owner="answer",
-        goal="直接回答用户",
-        task_kind="direct_reply",
-    ),
-}
 
 _TASK_KIND_TO_ALLOWED_ACTIONS: dict[str, set[str]] = {
     "job_match": {"match_jobs"},
@@ -611,15 +527,11 @@ def _active_jobs_from_context(context: AgentContext, *, limit: int = 3) -> list[
     return jobs[:limit]
 
 
-def _active_job_from_context(context: AgentContext) -> dict[str, Any]:
-    jobs = _active_jobs_from_context(context, limit=1)
-    return jobs[0] if jobs else {}
-
-
 def _compact_stage_result(stage: ExecutionStage, outcome: StageResult) -> dict[str, Any]:
     payload = outcome.response
     tools = {c["tool"]: c.get("result") for c in outcome.calls if c.get("success")}
     result: dict[str, Any] = {
+        "taskId": stage.task_id,
         "taskKind": stage.task_kind,
         "owner": stage.owner,
         "goal": stage.goal,
@@ -744,34 +656,6 @@ def _record_stage_result(stage: ExecutionStage, context: AgentContext, outcome: 
             context.working_memory["activeJobId"] = top["jobId"]
 
 
-def build_execution_plan(intent_plan: IntentPlan) -> list[ExecutionStage]:
-    stages: list[ExecutionStage] = []
-    seen_kinds: set[str] = set()
-
-    for task in intent_plan.tasks:
-        kind = task.kind
-        if kind in seen_kinds:
-            continue
-        seen_kinds.add(kind)
-        base = _TASK_TO_STAGE.get(kind)
-        if base is None:
-            continue
-        stage = replace(base)
-        if getattr(task, "requires_confirmation", False):
-            stage.requires_confirmation = True
-        if kind == "research":
-            stage.research_tools = list(getattr(task, "research_tools", []) or [])
-            stage.tool_constraint_source = str(getattr(task, "tool_constraint_source", "") or "")
-        stage.inputs = dict(getattr(task, "inputs", {}) or {})
-        stages.append(stage)
-
-    has_workflow = any(s.owner == "workflow" for s in stages)
-    has_research = any(s.owner == "research" for s in stages)
-    has_memory_context = any(s.task_kind == "memory_context" for s in stages)
-    if (has_workflow or has_research) and not has_memory_context:
-        stages.insert(0, replace(_TASK_TO_STAGE["memory_context"]))
-    return stages
-
 _SPECIALIST_TOOLS: dict[str, frozenset[str]] = {
     "match": MATCH_AGENT_TOOL_NAMES,
     "resume": RESUME_AGENT_TOOL_NAMES,
@@ -834,27 +718,18 @@ class MultiAgentOrchestrator:
         self, context: AgentContext, message: str
     ) -> Iterator[tuple[str, TraceStep | ChatResponse | str]]:
         """Commit only the public answer, before the caller persists the turn."""
-        context.defer_assistant_messages = True
-        try:
-            for event, payload in self._execute_plan(context, message):
-                if event == "result" and isinstance(payload, ChatResponse):
-                    context.defer_assistant_messages = False
-                    context.add_assistant_message(payload.message)
-                    yield event, payload
-                    return
+        turn = ChatTurn(context, message)
+        for event, payload in self._execute_plan(turn.context, message):
+            if event == "result" and isinstance(payload, ChatResponse):
+                turn.commit(payload.message)
                 yield event, payload
-        finally:
-            context.defer_assistant_messages = False
+                return
+            yield event, payload
 
     def _execute_plan(
         self, context: AgentContext, message: str
     ) -> Iterator[tuple[str, TraceStep | ChatResponse | str]]:
-        context.add_user_message(message)
         warnings = list(self.engine.warnings())
-
-        # Clear transient research fields from previous round to prevent cross-round leakage
-        for key in ("researchSources", "researchEvidence", "currentResearchSources"):
-            context.working_memory.pop(key, None)
 
         settings = get_settings()
         context.logger = AgentExecutionLogger(
@@ -877,6 +752,13 @@ class MultiAgentOrchestrator:
             engine=self.engine,
             rag_catalog_text=rag_catalog_text,
         )
+        try:
+            stages = build_execution_plan(intent_plan)
+        except InvalidPlan as exc:
+            reply = f"无法确定执行顺序（{exc}）。请说明要先完成哪一步。"
+            yield "delta", reply
+            yield "result", ChatResponse(sessionId=context.session_id, message=reply, warnings=[str(exc)])
+            return
         session_role = self._apply_session_target_from_plan(context, message, intent_plan)
         if session_role:
             logger.info("multi_agent.session_target_role role=%s session=%s source=%s", session_role, context.session_id, intent_plan.source)
@@ -896,14 +778,8 @@ class MultiAgentOrchestrator:
             },
         )
 
-        # ── Direct reply path ────────────────────────────────────────
-        if not intent_plan.should_call_tool and intent_plan.tasks:
-            yield from self._final_reply(context, message, warnings, intent_plan.primary_goal)
-            return
-
-        stages = build_execution_plan(intent_plan)
-        if not stages:
-            yield from self._final_reply(context, message, warnings, intent_plan.primary_goal)
+        if not intent_plan.should_call_tool or not any(s.owner != "answer" for s in stages):
+            yield from self._compose_reply(context, message, warnings)
             return
 
         planned_kinds = {t.kind for t in intent_plan.tasks}
@@ -914,7 +790,11 @@ class MultiAgentOrchestrator:
             summary="Execution plan: " + str(len(stages)) + " stages",
             metadata={
                 "stageCount": len(stages),
-                "stages": [{"owner": s.owner, "taskKind": s.task_kind, "goal": s.goal} for s in stages],
+                "stages": [
+                    {"id": s.task_id, "dependsOn": list(s.depends_on), "owner": s.owner,
+                     "taskKind": s.task_kind, "goal": s.goal}
+                    for s in stages
+                ],
             },
         )
 
@@ -928,13 +808,36 @@ class MultiAgentOrchestrator:
 
         workflow_reply = None
         substantive = [s for s in stages if s.task_kind not in {"memory_context", "direct_reply"}]
+        context.aggregate_workflow_results = len(substantive) > 1
+        summaries = []
+        available = set()
         for stage in stages:
             if stage.owner == "answer":
                 continue
-            outcome = yield from self._collect_stage(stage, context, message, warnings, all_traces)
+            if not available.issuperset(stage.depends_on):
+                outcome = StageResult("skipped")
+                skipped = TraceStep(
+                    step=f"agent.stage.{stage.owner}", status="warning",
+                    summary=f"前置任务没有可用结果，已跳过「{stage.goal}」。",
+                    metadata={"taskId": stage.task_id, "stageStatus": "skipped"},
+                )
+                yield "trace", skipped
+                all_traces.append(skipped)
+                summaries.append(skipped.summary)
+            else:
+                outcome = yield from self._collect_stage(stage, context, message, warnings, all_traces)
             _record_stage_result(stage, context, outcome)
+            if outcome.status == "success" and not (
+                stage.task_kind == "job_match" and outcome.response and outcome.response.match
+                and not outcome.response.match.matches
+            ):
+                available.add(stage.task_id)
             current_research_sources = _merge_sources(current_research_sources, outcome.sources) or []
             response = outcome.response
+            if response and response.message:
+                summaries.append(response.message)
+            else:
+                summaries.extend(c["summary"] for c in outcome.calls if c.get("success") and c.get("summary"))
             if response:
                 accumulated_actions = _merge_actions(accumulated_actions, response.actions)
                 accumulated_match = response.match or accumulated_match
@@ -965,38 +868,12 @@ class MultiAgentOrchestrator:
             yield "result", workflow_reply
             return
 
-        # ── Generate and merge final reply ───────────────────────────
-        final_stage = replace(
-            _TASK_TO_STAGE["direct_reply"],
-            goal="基于已完成结果生成回答",
+        yield from self._compose_reply(
+            context, message, warnings, summaries=summaries, traces=all_traces,
+            sources=current_research_sources or None,
+            actions=_filter_actions_for_plan(accumulated_actions, planned_kinds),
+            artifacts={"match": accumulated_match, "resume": accumulated_resume, "interview": accumulated_interview},
         )
-        for event, payload in self._final_reply_stage(
-            final_stage, context, message, warnings, all_traces, current_research_sources
-        ):
-            if event == "result" and isinstance(payload, ChatResponse):
-                merged_actions = _merge_actions(accumulated_actions, payload.actions)
-                filtered_actions = _filter_actions_for_plan(merged_actions, planned_kinds)
-                merged_sources = _merge_sources(payload.sources, current_research_sources)
-                message = ensure_source_links(payload.message, merged_sources)
-                merged = ChatResponse(
-                    sessionId=context.session_id,
-                    message=message,
-                    actions=filtered_actions,
-                    match=accumulated_match or payload.match,
-                    resume=accumulated_resume or payload.resume,
-                    interview=accumulated_interview or payload.interview,
-                    activeSpecialist="orchestrator",
-                    trace=all_traces + list(payload.trace),
-                    warnings=payload.warnings,
-                    sources=merged_sources,
-                )
-                record_active_specialist(context, "orchestrator")
-                yield "result", merged
-            elif event == "trace":
-                all_traces.append(payload)
-                yield event, payload
-            else:
-                yield event, payload
 
     def _collect_stage(
         self, stage: ExecutionStage, context: AgentContext, message: str,
@@ -1005,6 +882,7 @@ class MultiAgentOrchestrator:
         """Stream progress while keeping each stage's result local to this turn."""
         start = len(context.tool_calls)
         response = None
+        outcome = None
         sources = []
         for event, value in self._run_stage(stage, context, message, warnings):
             if event == "trace":
@@ -1012,35 +890,27 @@ class MultiAgentOrchestrator:
                 yield event, value
             elif event == "result":
                 response = value
+            elif event == "stage_result":
+                outcome = value
             elif event == "research_sources":
                 sources = _merge_sources(sources, value) or []
 
-        calls = context.tool_calls[start:]
-        status = "success"
-        if response and any(
-            a.action_type.startswith("confirm_tool:")
-            or (stage.task_kind == "interview_start" and a.action_type == "start_interview")
-            for a in response.actions
-        ):
-            status = "waiting_confirmation"
-        elif stage.owner == "workflow":
-            # A clarification or an unrelated successful tool is not the requested artifact.
-            artifact = {
-                "job_match": "match", "resume_optimize": "resume", "interview_start": "interview",
-            }.get(stage.task_kind)
-            if response is None or (artifact and getattr(response, artifact) is None):
-                status = "failed"
-        elif calls and not any(c.get("success") for c in calls):
-            status = "failed"
-        elif not calls and not response and not sources and stage.task_kind != "memory_context":
-            status = "skipped"
-
-        outcome = StageResult(status, response, calls, sources)
+        if outcome is None:
+            # Legacy stage streams may still emit ChatResponse directly.
+            calls = context.tool_calls[start:]
+            if stage.workflow_tool:
+                outcome = StageResult.workflow(stage.workflow_tool, response, calls)
+            elif response:
+                outcome = StageResult("success", response, calls)
+            else:
+                outcome = StageResult.tools(calls, sources)
+        outcome.sources = _merge_sources(outcome.sources, sources) or []
+        status = outcome.status
         label = {"success": "已完成", "skipped": "已跳过", "failed": "执行失败",
                  "waiting_confirmation": "等待确认"}[status]
         terminal = TraceStep(
             step=f"agent.stage.{stage.owner}", status="completed" if status == "success" else "warning",
-            summary=f"{stage.goal}：{label}", metadata={"taskKind": stage.task_kind, "stageStatus": status},
+            summary=f"{stage.goal}：{label}", metadata={"taskId": stage.task_id, "taskKind": stage.task_kind, "stageStatus": status},
         )
         traces.append(terminal)
         yield "trace", terminal
@@ -1071,7 +941,7 @@ class MultiAgentOrchestrator:
         context: AgentContext,
         message: str,
         warnings: list[str],
-    ) -> Iterator[tuple[str, TraceStep | ChatResponse | str]]:
+    ) -> Iterator[tuple[str, TraceStep | StageResult | list[dict]]]:
         # Deterministic pre-read: fetch portrait/profile/artifact into packet
         packet = fetch_memory_context(context)
         apply_memory_context(context, packet)
@@ -1087,8 +957,13 @@ class MultiAgentOrchestrator:
         )
 
         # Profile update: only when profile_write is enabled and task is profile_update
-        if stage.task_kind == "profile_update" and packet.profile_write_enabled:
-            yield from self._run_profile_update_stage(context, message)
+        if stage.task_kind == "profile_update":
+            start = len(context.tool_calls)
+            if packet.profile_write_enabled:
+                yield from self._run_profile_update_stage(context, message)
+            yield "stage_result", StageResult.tools(context.tool_calls[start:])
+        else:
+            yield "stage_result", StageResult("success")
 
     def _run_profile_update_stage(
         self,
@@ -1209,8 +1084,10 @@ class MultiAgentOrchestrator:
         context: AgentContext,
         message: str,
         warnings: list[str],
-    ) -> Iterator[tuple[str, TraceStep | ChatResponse | str]]:
+    ) -> Iterator[tuple[str, TraceStep | StageResult | list[dict]]]:
         from ..tool_scopes import RESEARCH_TOOL_NAMES
+
+        start = len(context.tool_calls)
 
         tools = [
             t for t in (stage.research_tools or [])
@@ -1218,6 +1095,9 @@ class MultiAgentOrchestrator:
         ]
         planned_arguments: dict[str, dict[str, Any]] = {}
 
+        query = stage.inputs.get("query")
+        if query:
+            message = query
         if not tools:
             from ..research_planner import plan_research_tools
 
@@ -1299,6 +1179,11 @@ class MultiAgentOrchestrator:
             else:
                 argument_source = "llm_empty"
 
+        if query:
+            for tool in tools:
+                if specialist and specialist.registry.has(tool) and _tool_requires_query(specialist, tool):
+                    planned_arguments.setdefault(tool, {})["query"] = query
+
         tool_results = getattr(context, "tool_results", None)
         if isinstance(tool_results, dict):
             for tool in tools:
@@ -1322,6 +1207,7 @@ class MultiAgentOrchestrator:
                 "No research tools determined; skipping research stage",
                 metadata={"tools": [], "forced": False, "constraintSource": "fallback"},
             )
+            yield "stage_result", StageResult("skipped")
             return
 
         if specialist is None:
@@ -1343,21 +1229,6 @@ class MultiAgentOrchestrator:
                 message,
                 planned_arguments.get(tool),
             )
-
-        for tool in tools:
-            if not _has_tool_result(context, tool) and specialist.registry.has(tool):
-                yield "trace", completed_step(
-                    f"agent.stage.research.{tool}.fallback",
-                    f"Research tool {tool} was selected but not executed; running it directly.",
-                    metadata={"tool": tool},
-                )
-                yield from self._run_research_tool_direct(
-                    specialist,
-                    tool,
-                    context,
-                    message,
-                    planned_arguments.get(tool),
-                )
 
         tool_results = getattr(context, "tool_results", {}) or {}
         for tool in tools:
@@ -1386,6 +1257,8 @@ class MultiAgentOrchestrator:
                     "sourceCount": len(result.sources),
                 },
             )
+
+        yield "stage_result", StageResult.tools(context.tool_calls[start:], result.sources if result else None)
 
     def _run_research_tool_direct(
         self,
@@ -1538,120 +1411,48 @@ class MultiAgentOrchestrator:
         context: AgentContext,
         message: str,
         warnings: list[str],
-    ) -> Iterator[tuple[str, TraceStep | ChatResponse | str]]:
+    ) -> Iterator[tuple[str, TraceStep | StageResult | list[dict]]]:
         tool_name = stage.workflow_tool
         if not tool_name:
             return
         executor = WorkflowExecutor(self.engine, self.registry)
-        yield from executor.run(
+        yield from executor.run_stage(
             tool_name=tool_name,
             context=context,
             message=message,
             goal=stage.goal,
         )
 
-    def _final_reply(
-        self,
-        context: AgentContext,
-        message: str,
-        warnings: list[str],
-        goal: str = "",
-    ) -> Iterator[tuple[str, TraceStep | ChatResponse | str]]:
-        reply_specialist = self._make_specialist("chat")
-        record_active_specialist(context, "chat")
-        dummy_intent = TraceStep(step="agent.reply", status="completed", summary=goal or "Direct reply")
-        for event, payload in reply_specialist.run_tail(
-            context,
-            message,
-            intent_gate=IntentGateResult(
-                intent="chat",
-                confidence=1.0,
-                should_call_tool=False,
-                reasoning=goal or "Final reply.",
-            ),
-            intent_step=dummy_intent,
-            forced_plan=[],
-            warnings=warnings,
-            specialist_id="chat",
-        ):
-            if event == "result" and isinstance(payload, ChatResponse):
-                merged_sources = payload.sources
-                msg = ensure_source_links(payload.message, merged_sources)
-                merged = ChatResponse(
-                    sessionId=context.session_id,
-                    message=msg,
-                    actions=payload.actions,
-                    match=payload.match,
-                    resume=payload.resume,
-                    interview=payload.interview,
-                    activeSpecialist="chat",
-                    trace=payload.trace,
-                    warnings=payload.warnings,
-                    sources=merged_sources,
-                )
-                yield "result", merged
-            else:
-                yield event, payload
+    def _compose_reply(
+        self, context: AgentContext, message: str, warnings: list[str], *,
+        summaries: list[str] | None = None, traces: list[TraceStep] | None = None,
+        sources: list[dict] | None = None, actions: list[ChatAction] | None = None,
+        artifacts: dict[str, Any] | None = None,
+    ):
+        specialist = "chat" if summaries is None else "orchestrator"
+        record_active_specialist(context, specialist)
+        if sources:
+            context.working_memory["currentResearchSources"] = sources
+        if actions is None:
+            tools = self._scoped_registry("chat").all_tools()
+            actions = [ChatAction(actionType=t.name, description=t.label()) for t in tools if t.category == "workflow"][:3]
 
-    def _final_reply_stage(
-        self,
-        stage: ExecutionStage,
-        context: AgentContext,
-        message: str,
-        warnings: list[str],
-        all_traces: list[TraceStep],
-        current_research_sources: list[dict] | None = None,
-    ) -> Iterator[tuple[str, TraceStep | ChatResponse | str]]:
-        stage_step = running_step(
-            "agent.stage.answer",
-            f"[answer] {stage.goal}",
-            metadata={"owner": "answer", "taskKind": stage.task_kind},
+        trace = list(traces or [])
+        trace.append(running_step("agent.answer", "正在组织回答…"))
+        yield "trace", trace[-1]
+        parts = []
+        for chunk in ResponseComposer(self.engine).chunks(context, message, summaries):
+            if chunk:
+                parts.append(chunk)
+                yield "delta", chunk
+        text = ensure_source_links("".join(parts), sources)
+        trace.append(completed_step("agent.answer", "回答已生成。"))
+        yield "trace", trace[-1]
+        yield "result", ChatResponse(
+            sessionId=context.session_id, message=text, actions=actions, trace=trace,
+            activeSpecialist=specialist, sources=sources, **(artifacts or {}),
+            warnings=[w for w in self.engine.warnings() if w not in warnings],
         )
-        yield "trace", stage_step
-        all_traces.append(stage_step)
-
-        empty_registry = self.registry.subset(frozenset())
-        reply_specialist = AgentCore(
-            engine=self.engine,
-            registry=empty_registry,
-            allowed_tools=frozenset(),
-        )
-        record_active_specialist(context, "orchestrator")
-        dummy_intent = TraceStep(step="agent.reply", status="completed", summary=stage.goal)
-        try:
-            if current_research_sources:
-                context.working_memory["currentResearchSources"] = current_research_sources
-            for event, payload in reply_specialist.run_tail(
-                context,
-                message,
-                intent_gate=IntentGateResult(
-                    intent="chat",
-                    confidence=1.0,
-                    should_call_tool=False,
-                    reasoning=stage.goal,
-                ),
-                intent_step=dummy_intent,
-                forced_plan=[],
-                warnings=warnings,
-                specialist_id="orchestrator",
-            ):
-                if event == "trace" and isinstance(payload, TraceStep) and payload.step == "agent.plan":
-                    payload = TraceStep(
-                        step=payload.step,
-                        status=payload.status,
-                        summary="基于已完成的信息组织最终回答。",
-                        toolCalls=payload.tool_calls,
-                        warnings=payload.warnings,
-                        metadata=payload.metadata,
-                    )
-                yield event, payload
-        finally:
-            context.working_memory.pop("currentResearchSources", None)
-
-        all_traces.append(completed_step(
-            "agent.stage.answer",
-            f"[answer] {stage.goal} complete",
-        ))
 
     def _context_summary(self, context: AgentContext, message: str) -> str:
         try:
@@ -1686,13 +1487,16 @@ class MultiAgentOrchestrator:
         yield "trace", specialist_step
 
         specialist = self._make_specialist(specialist_id)
+        turn = ChatTurn(context, message)
         for event, payload in specialist.run_confirmed_tool(
-            context,
+            turn.context,
             message,
             confirmed_action,
             specialist_id=specialist_id,
             preamble_traces=[router_step, specialist_step],
         ):
+            if event == "result":
+                turn.commit(payload.message)
             yield event, payload
 
     def _handle_match_recall(

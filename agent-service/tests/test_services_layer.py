@@ -19,7 +19,7 @@ from app.services.profile_service import ProfileService
 def temp_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     from app.config import get_settings
 
-    settings = get_settings()
+    settings = get_settings().model_copy(update={"log_dir": str(tmp_path / "logs")})
     monkeypatch.setattr(backend_store_module, "get_settings", lambda: settings)
     monkeypatch.setattr("app.config.get_settings", lambda: settings)
     backend_store_module._store = None
@@ -114,3 +114,80 @@ def test_upload_service_persist_with_response_trace(temp_store):
     assert result["assetId"] is not None
     assert any(step.get("step") == "resume.parse_upload" for step in result["trace"])
     assert any(step.get("step") == "profile_update_committed" for step in result["trace"])
+
+
+def test_chat_rejects_stale_or_deleted_session_across_stores(temp_store):
+    first = ContextFactory(temp_store)
+    second = ContextFactory(backend_store_module.BackendStore())
+    sid = temp_store.create_conversation({})
+    request = ChatRequest(message="你好", session_id=sid)
+    winner = first.load_for_chat(request)
+    stale = second.load_for_chat(request)
+    winner.add_user_message("先提交")
+    stale.add_user_message("旧副本")
+    first.save_after_chat(winner)
+    with pytest.raises(backend_store_module.ConversationConflict):
+        second.save_after_chat(stale)
+    assert temp_store.get_conversation(sid)["context"]["history"][-1]["content"] == "先提交"
+    temp_store.delete_conversation(sid)
+    with pytest.raises(backend_store_module.ConversationConflict):
+        second.load_for_chat(request)
+    with pytest.raises(backend_store_module.ConversationConflict):
+        first.save_after_chat(winner)
+    assert temp_store.get_conversation(sid) is None
+
+
+def test_chat_transaction_rolls_back_on_portrait_failure(temp_store, monkeypatch):
+    factory = ContextFactory(temp_store)
+    ctx = factory.load_or_create(None)
+    before = temp_store.get_conversation(ctx.session_id)
+    ctx.add_user_message("不会保存")
+    ctx.user_profile = {"basicInfo": {"name": "Alice"}, "skills": ["Scala"]}
+
+    def fail(**kwargs):
+        raise RuntimeError("portrait failed")
+
+    monkeypatch.setattr(temp_store, "update_portrait", fail)
+    with pytest.raises(RuntimeError, match="portrait failed"):
+        factory.save_after_chat(ctx)
+    assert temp_store.get_conversation(ctx.session_id) == before
+    assert "Scala" not in temp_store.read_user_profile()["skills"]
+    assert ctx.chat_revision is None
+
+
+def test_confirmation_claim_is_durable_and_single_use(temp_store):
+    pending = {"tool": "apply", "confirmationId": "one"}
+    sid = temp_store.create_conversation({"pending_tool_confirmation": pending})
+    other = backend_store_module.BackendStore()
+    with pytest.raises(backend_store_module.ConversationConflict):
+        other.claim_confirmation(sid, 0, "apply", "wrong")
+    temp_store.claim_confirmation(sid, 0, "apply", "one")
+    saved = other.get_conversation(sid)
+    assert saved["chatRevision"] == 1
+    assert saved["context"]["pending_tool_confirmation"] is None
+    for revision in (0, 1):
+        with pytest.raises(backend_store_module.ConversationConflict):
+            other.claim_confirmation(sid, revision, "apply", "one")
+
+
+def test_concurrent_claims_have_one_winner(temp_store):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    stores = [temp_store, backend_store_module.BackendStore()]
+    sid = temp_store.create_conversation({
+        "pending_tool_confirmation": {"tool": "apply", "confirmationId": "only-once"},
+    })
+    barrier = Barrier(2)
+
+    def compete(store):
+        barrier.wait(timeout=5)
+        try:
+            store.claim_confirmation(sid, 0, "apply", "only-once")
+            return True
+        except backend_store_module.ConversationConflict:
+            return False
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(compete, stores)) == [False, True]
+    assert temp_store.get_conversation(sid)["chatRevision"] == 1

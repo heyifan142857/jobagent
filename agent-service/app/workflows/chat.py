@@ -167,6 +167,16 @@ def iter_chat_events(request: ChatRequest) -> Iterator[tuple[str, TraceStep | Ch
 
         confirmed_tool = _confirmed_tool_action(request)
         if confirmed_tool is not None:
+            pending = context.pending_tool_confirmation or {}
+            token = pending.get("confirmationId")
+            tool = pending.get("tool")
+            if (
+                token and tool and context.session_id is not None and context.chat_revision is not None
+                and confirmed_tool.get("confirmationId") == token
+                and confirmed_tool.get("actionType") == f"confirm_tool:{tool}"
+            ):
+                get_backend_store().claim_confirmation(context.session_id, context.chat_revision, tool, token)
+                context.chat_revision += 1
             for event, payload in orchestrator.run_confirmed_tool(context, request.message, confirmed_tool):
                 if event == "result" and isinstance(payload, ChatResponse):
                     _save_context(context)

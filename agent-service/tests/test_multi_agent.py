@@ -1998,3 +1998,161 @@ def test_failed_match_stops_resume_and_does_not_publish_old_job(monkeypatch, fai
     assert last["status"] == "failed" and "topMatchedJob" not in last
     assert any(e == "trace" and v.metadata.get("stageStatus") == "failed" for e, v in events)
     assert ctx.history[-1]["content"] == ("匹配失败" if failure == "tool_error" else "请补充目标岗位")
+
+
+def test_cancelled_turn_does_not_publish_partial_state(monkeypatch):
+    agent = MultiAgentOrchestrator(llm_module.NarrativeEngine())
+    session = AgentContext(session_id=11, candidate={"skills": ["Python"]})
+
+    def interrupted(context, message):
+        context.candidate["skills"].append("SQL")
+        context.pending_tool_confirmation = {"tool": "test"}
+        yield "delta", "未完成"
+
+    monkeypatch.setattr(agent, "_execute_plan", interrupted)
+    events = agent.run(session, "测试")
+    assert next(events) == ("delta", "未完成")
+    events.close()
+    assert session.history == [] and session.conversation_messages == []
+    assert session.candidate == {"skills": ["Python"]}
+    assert session.pending_tool_confirmation is None
+
+
+def test_turn_only_commits_session_outputs(monkeypatch):
+    agent = MultiAgentOrchestrator(llm_module.NarrativeEngine())
+    session = AgentContext(session_id=11, profile_user_id="original", user_profile={"name": "A"})
+
+    def stage(context, message):
+        context.profile_user_id = "changed"
+        context.user_profile["name"] = "B"
+        context.session_id = 12
+        context.history.clear()
+        context.current_iteration = 17
+        context.working_memory.update({"targetRole": "测试", "_rag_catalog_text": "internal"})
+        yield "result", ChatResponse(message="完成")
+
+    monkeypatch.setattr(agent, "_execute_plan", stage)
+    list(agent.run(session, "开始"))
+    assert session.session_id == 11 and session.profile_user_id == "original"
+    assert session.user_profile == {"name": "A"}
+    assert session.current_iteration == 0
+    assert session.working_memory == {"targetRole": "测试"}
+    assert [m["content"] for m in session.history] == ["开始", "完成"]
+
+
+def test_compound_answer_uses_composer_once_without_extra_agent(monkeypatch):
+    from app.agent.intent_planner import IntentPlan, PlannedTask
+    from app.agent.multi_agent import orchestrator
+    from app.agent.stage_result import StageResult
+
+    plan = IntentPlan("检索后匹配", [PlannedTask("research", "检索"), PlannedTask("job_match", "匹配")])
+    monkeypatch.setattr(orchestrator, "plan_intent", lambda **kwargs: plan)
+    agent = MultiAgentOrchestrator(llm_module.NarrativeEngine())
+    session = AgentContext(session_id=11)
+    rendered = []
+
+    def stage(stage, context, message, warnings):
+        assert context.aggregate_workflow_results
+        if stage.task_kind == "research":
+            yield "stage_result", StageResult.tools([{"tool": "search_jobs", "success": True, "summary": "找到岗位"}])
+        elif stage.task_kind == "job_match":
+            response = ChatResponse(message="匹配完成", match=MatchResponse(matches=[], trace=[]))
+            yield "stage_result", StageResult.workflow("match_jobs", response, [])
+        else:
+            yield "stage_result", StageResult("success")
+
+    def render(self, context, message, summaries):
+        rendered.append(summaries)
+        yield "汇总"
+
+    monkeypatch.setattr(agent, "_run_stage", stage)
+    monkeypatch.setattr(orchestrator.ResponseComposer, "chunks", render)
+    monkeypatch.setattr(orchestrator.AgentCore, "run_tail", lambda *a, **kw: pytest.fail("unexpected agent"))
+    events = list(agent.run(session, "检索后匹配"))
+    assert rendered == [["找到岗位", "匹配完成"]]
+    assert [v for k, v in events if k == "delta"] == ["汇总"]
+    assert [m["content"] for m in session.history] == ["检索后匹配", "汇总"]
+    assert events[-1][1].match is not None
+
+
+def test_execution_plan_preserves_distinct_searches_and_orders_dependencies():
+    from app.agent.intent_planner import _parse_llm_response
+    from app.agent.multi_agent.execution_plan import build_execution_plan
+
+    plan = _parse_llm_response("""{"tasks":[
+        {"kind":"job_match","id":"rank","depends_on":["bj","sh"]},
+        {"kind":"research","id":"bj","inputs":{"query":"北京 Java","session_id":99}},
+        {"kind":"research","id":"sh","inputs":{"query":"上海 Python"}}
+    ]}""")
+    stages = build_execution_plan(plan)
+    assert [s.task_id for s in stages] == ["__memory__", "bj", "sh", "rank"]
+    assert [s.inputs for s in stages[1:3]] == [{"query": "北京 Java"}, {"query": "上海 Python"}]
+
+
+@pytest.mark.parametrize("dependency", ["missing", "a", "b"])
+def test_invalid_dependencies_never_execute(monkeypatch, dependency):
+    from app.agent.intent_planner import IntentPlan, PlannedTask
+    from app.agent.multi_agent import orchestrator
+
+    plan = IntentPlan("循环", [
+        PlannedTask("research", "检索", task_id="a", depends_on=[dependency]),
+        PlannedTask("job_match", "匹配", task_id="b", depends_on=["a"]),
+    ])
+    agent = MultiAgentOrchestrator(llm_module.NarrativeEngine())
+    monkeypatch.setattr(orchestrator, "plan_intent", lambda **kwargs: plan)
+    monkeypatch.setattr(agent, "_run_stage", lambda *args: pytest.fail("invalid stage executed"))
+    events = list(agent.run(AgentContext(), "检索后匹配"))
+    assert events[-1][0] == "result"
+    assert "无法确定执行顺序" in events[-1][1].message
+
+
+def test_empty_match_skips_dependent_resume(monkeypatch):
+    from app.agent.intent_planner import IntentPlan, PlannedTask
+    from app.agent.multi_agent import orchestrator
+    from app.agent.stage_result import StageResult
+
+    plan = IntentPlan("匹配后优化", [
+        PlannedTask("job_match", "匹配", task_id="match"),
+        PlannedTask("resume_optimize", "优化简历", depends_on=["match"]),
+    ])
+    agent = MultiAgentOrchestrator(llm_module.NarrativeEngine())
+    monkeypatch.setattr(orchestrator, "plan_intent", lambda **kwargs: plan)
+
+    def workflow(stage, context, message, warnings):
+        assert stage.workflow_tool == "match_jobs"
+        response = ChatResponse(message="没有匹配结果", match=MatchResponse(matches=[], trace=[]))
+        yield "stage_result", StageResult.workflow("match_jobs", response, [])
+
+    monkeypatch.setattr(agent, "_run_workflow_stage", workflow)
+    ctx = AgentContext()
+    events = list(agent.run(ctx, "根据第一名岗位改简历"))
+    assert ctx.working_memory["lastStageResult"]["status"] == "skipped"
+    assert "已跳过" in events[-1][1].message
+
+
+def test_two_research_queries_execute_once_each_and_merge_sources(monkeypatch):
+    from app.agent.intent_planner import IntentPlan, PlannedTask
+    from app.agent.multi_agent import orchestrator
+
+    queries = ["北京 Java", "上海 Python"]
+    plan = IntentPlan("对比", [
+        PlannedTask("research", query, inputs={"query": query}, research_tools=["web_search"])
+        for query in queries
+    ])
+    monkeypatch.setattr(orchestrator, "plan_intent", lambda **kwargs: plan)
+    calls = []
+
+    def search(**args):
+        calls.append(args["query"])
+        return {"results": [{"title": args["query"], "url": f"https://example.org/{len(calls)}", "snippet": "岗位"}]}
+
+    registry = ToolRegistry()
+    registry.register(
+        name="web_search", description="Search",
+        parameters={"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+        handler=search, summary_handler=lambda result: result["results"][0]["title"],
+    )
+    agent = MultiAgentOrchestrator(llm_module.NarrativeEngine(), registry)
+    events = list(agent.run(AgentContext(), "分别检索北京 Java 和上海 Python"))
+    assert calls == queries
+    assert [item["title"] for item in events[-1][1].sources] == queries

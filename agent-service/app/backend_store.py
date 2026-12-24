@@ -4,6 +4,7 @@ import json
 import logging
 import sqlite3
 import threading
+from contextlib import contextmanager, nullcontext
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,12 +16,18 @@ from .config import get_settings
 logger = logging.getLogger(__name__)
 
 
+class ConversationConflict(RuntimeError):
+    def __init__(self):
+        super().__init__("会话已变更或被删除，请刷新后重试。")
+
+
 class BackendStore:
     def __init__(self) -> None:
         settings = get_settings()
         self.db_path = Path(settings.log_dir).resolve().parent / "jobagent-python.db"
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._write_lock = threading.RLock()
+        self._chat_transaction = threading.local()
         self._init_schema()
 
     def _connect(self) -> sqlite3.Connection:
@@ -28,6 +35,56 @@ class BackendStore:
         connection.row_factory = sqlite3.Row
         connection.execute("pragma busy_timeout = 5000")
         return connection
+
+    def _chat_connection(self):
+        # The synchronous save path must never yield while this connection is bound.
+        current = getattr(self._chat_transaction, "connection", None)
+        return nullcontext(current) if current is not None else self._connect()
+
+    @contextmanager
+    def chat_transaction(self, session_id: int | None, revision: int | None):
+        """Serialize the short commit only, never the model or tool calls."""
+        with self._write_lock, self._connect() as db:
+            db.execute("begin immediate")
+            if session_id is not None:
+                changed = db.execute(
+                    "update conversation_session set chat_revision = chat_revision + 1 "
+                    "where id = ? and chat_revision = ?",
+                    (session_id, revision),
+                )
+                if changed.rowcount != 1:
+                    raise ConversationConflict()
+            self._chat_transaction.connection = db
+            try:
+                yield db
+            finally:
+                del self._chat_transaction.connection
+
+    def update_chat_context(self, session_id: int, payload: dict[str, Any]) -> None:
+        """Preserve interview state written by the interview service during this turn."""
+        with self._chat_connection() as db:
+            row = db.execute("select context_json from conversation_session where id = ?", (session_id,)).fetchone()
+            if not row:
+                raise ConversationConflict()
+            current = json.loads(row["context_json"])
+            if "interview_state" in current:
+                payload["interview_state"] = current["interview_state"]
+            key = "interview_opening_question_history"
+            if current.get(key):
+                payload[key] = list(dict.fromkeys([*(payload.get(key) or []), *current[key]]))[-12:]
+            self.update_conversation(session_id, payload)
+
+    def claim_confirmation(self, session_id: int, revision: int, tool: str, token: str) -> None:
+        """Consume a specific confirmation durably before invoking a side-effecting tool."""
+        with self.chat_transaction(session_id, revision) as db:
+            row = db.execute("select context_json from conversation_session where id = ?", (session_id,)).fetchone()
+            payload = json.loads(row["context_json"])
+            pending = payload.get("pending_tool_confirmation") or {}
+            if not token or pending.get("confirmationId") != token or pending.get("tool") != tool:
+                raise ConversationConflict()
+            payload["pending_tool_confirmation"] = None
+            db.execute("update conversation_session set context_json = ? where id = ?",
+                       (json.dumps(payload, ensure_ascii=False), session_id))
 
     def _init_schema(self) -> None:
         with self._write_lock, self._connect() as connection:
@@ -225,6 +282,9 @@ class BackendStore:
                 );
                 """
             )
+            # Recheck migrations under SQLite's writer lock when workers start together.
+            if not connection.in_transaction:
+                connection.execute("begin immediate")
             self._ensure_column(connection, "resume_asset", "session_id", "integer")
             self._ensure_column(connection, "resume_asset", "title", "text")
             self._ensure_column(connection, "resume_asset", "target_role", "text")
@@ -240,6 +300,7 @@ class BackendStore:
             self._ensure_column(connection, "interview_session", "tags_json", "text")
             self._ensure_column(connection, "interview_session", "metadata_json", "text")
             self._ensure_column(connection, "match_report", "job_snapshot_json", "text")
+            self._ensure_column(connection, "conversation_session", "chat_revision", "integer not null default 0")
             self._ensure_column(connection, "conversation_session", "archived_at", "text")
             self._ensure_column(connection, "conversation_session", "pinned_at", "text")
             self._ensure_column(connection, "conversation_session", "stage", "text")
@@ -981,7 +1042,7 @@ class BackendStore:
     def create_conversation(self, context: dict[str, Any], candidate_id: int | None = None, title: str | None = None) -> int:
         context_payload = dict(context)
         summary = self._conversation_summary(context_payload)
-        with self._write_lock, self._connect() as connection:
+        with self._write_lock, self._chat_connection() as connection:
             cursor = connection.execute(
                 """
                 insert into conversation_session(candidate_profile_id, title, summary, context_json)
@@ -1004,7 +1065,7 @@ class BackendStore:
             return session_id
 
     def update_conversation(self, session_id: int, context: dict[str, Any], candidate_id: int | None = None) -> None:
-        with self._write_lock, self._connect() as connection:
+        with self._write_lock, self._chat_connection() as connection:
             connection.execute(
                 """
                 update conversation_session
@@ -1030,6 +1091,7 @@ class BackendStore:
         profile_write_enabled: bool | None = None,
     ) -> dict[str, Any] | None:
         with self._write_lock, self._connect() as connection:
+            connection.execute("begin immediate")
             row = connection.execute(
                 "select context_json from conversation_session where id = ? and archived_at is null",
                 (session_id,),
@@ -1044,7 +1106,7 @@ class BackendStore:
             connection.execute(
                 """
                 update conversation_session
-                set context_json = ?, updated_at = current_timestamp
+                set context_json = ?, chat_revision = chat_revision + 1, updated_at = current_timestamp
                 where id = ?
                 """,
                 (json.dumps(context, ensure_ascii=False), session_id),
@@ -1102,6 +1164,7 @@ class BackendStore:
             "title": row["title"],
             "summary": row["summary"],
             "context": json.loads(row["context_json"]),
+            "chatRevision": row["chat_revision"],
             "archivedAt": row["archived_at"],
             "pinnedAt": row["pinned_at"],
             "stage": row["stage"],
@@ -1192,7 +1255,7 @@ class BackendStore:
         value = candidate_id if candidate_id is not None else session_id
         if value is None:
             return self._empty_portrait(candidate_id, session_id)
-        with self._connect() as connection:
+        with self._chat_connection() as connection:
             row = connection.execute(
                 f"select * from user_portrait where {clause} order by updated_at desc, id desc limit 1",
                 (value,),
@@ -1327,7 +1390,7 @@ class BackendStore:
 
     def read_user_profile(self, user_id: str = "default-user") -> dict[str, Any]:
         profile = self._default_user_profile(user_id)
-        with self._connect() as connection:
+        with self._chat_connection() as connection:
             row = connection.execute("select profile_json from user_profile where user_id = ?", (user_id,)).fetchone()
         if row is not None:
             try:
@@ -1340,7 +1403,7 @@ class BackendStore:
 
     def save_user_profile(self, profile: dict[str, Any], user_id: str = "default-user") -> dict[str, Any]:
         normalized = self._merge_profile(self._default_user_profile(user_id), profile)
-        with self._write_lock, self._connect() as connection:
+        with self._write_lock, self._chat_connection() as connection:
             connection.execute("delete from user_profile where user_id = ?", (user_id,))
             connection.execute(
                 """
@@ -1736,7 +1799,7 @@ class BackendStore:
             "weakPoints": self._merge_list(existing.get("weakPoints"), weak_points),
             "targetRoles": target_roles if target_roles else (existing.get("targetRoles") or []),
         }
-        with self._write_lock, self._connect() as connection:
+        with self._write_lock, self._chat_connection() as connection:
             connection.execute(
                 """
                 insert into user_portrait(

@@ -281,7 +281,7 @@ def test_save_path_skips_llm_compression(monkeypatch: pytest.MonkeyPatch):
         _fake_semantic,
     )
 
-    ctx = AgentContext(session_id=401)
+    ctx = AgentContext()
     for i in range(10):
         ctx.add_user_message(f"q{i}")
         ctx.add_assistant_message(f"a{i}")

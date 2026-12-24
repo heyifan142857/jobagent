@@ -18,6 +18,7 @@ from ..models import ChatResponse, TraceStep
 from ..logging_config import request_id_var
 from ..config import get_settings
 from .context import AgentContext
+from .stage_result import StageResult
 from .core import AgentCore
 from .execution_logger import AgentExecutionLogger
 from .intent_gate import IntentGateResult
@@ -43,6 +44,17 @@ class WorkflowExecutor:
         self.engine = engine
         self.registry = registry or get_global_registry()
         self._enabled = enabled_agent_tool_names()
+
+    def run_stage(self, tool_name: str, context: AgentContext, message: str, goal: str):
+        """Expose progress and a typed outcome, never an intermediate public answer."""
+        start = len(context.tool_calls)
+        response = None
+        for event, value in self.run(tool_name, context, message, goal):
+            if event == "trace":
+                yield event, value
+            elif event == "result":
+                response = value
+        yield "stage_result", StageResult.workflow(tool_name, response, context.tool_calls[start:])
 
     def run(
         self,

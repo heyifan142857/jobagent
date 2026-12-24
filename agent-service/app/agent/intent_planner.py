@@ -1,13 +1,4 @@
-"""LLM multi-task intent planner.
-
-Produces an IntentPlan that can contain multiple tasks (research,
-memory_context, job_match, resume_optimize, interview_start, etc.)
-instead of the single-intent + flat plan produced by intent_gate.py.
-
-This module is Stage 1 of the architecture refactor.  It is a standalone
-planner that does NOT modify the existing classify_intent() / route_intent()
-pipeline.  The Orchestrator will consume IntentPlan in a later stage.
-"""
+"""Build ordered, dependency-aware tasks for the chat orchestrator."""
 
 from __future__ import annotations
 
@@ -66,6 +57,8 @@ class PlannedTask:
     requires_confirmation: bool = False
     research_tools: list[str] = field(default_factory=list)
     tool_constraint_source: str = ""
+    task_id: str = ""
+    depends_on: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -103,11 +96,11 @@ def _intent_to_task_kind(intent: str) -> str:
 def convert_rules_to_intent_plan(gate: IntentGateResult, rag_catalog_text: str | None = None) -> IntentPlan:
     if gate.intent == "full_workflow":
         tasks = [
-            PlannedTask(kind="job_match", goal="执行岗位匹配", confidence=0.92),
-            PlannedTask(kind="resume_optimize", goal="优化简历", confidence=0.92),
+            PlannedTask(kind="job_match", task_id="match", goal="执行岗位匹配", confidence=0.92),
+            PlannedTask(kind="resume_optimize", task_id="resume", depends_on=["match"], goal="优化简历", confidence=0.92),
             PlannedTask(
                 kind="interview_start",
-                goal="准备模拟面试配置",
+                goal="准备模拟面试配置", task_id="interview", depends_on=["match", "resume"],
                 confidence=0.86,
                 requires_confirmation=True,
             ),
@@ -218,6 +211,10 @@ def _build_llm_prompt(message: str, context_summary: str, rag_catalog_text: str 
         "  \"reasoning\": \"brief reasoning\"\n"
         "}\n\n"
         "Planning rules:\n"
+        "- Give every task a unique string id and a depends_on array of prerequisite task ids. "
+        "Only declare a dependency when the later task needs the earlier output.\n"
+        "- For distinct searches use separate research tasks with specific goals and inputs.query. "
+        "Keep workflow tasks unique per kind.\n"
         "- Chat/greetings/who-are-you → kind=direct_reply, should_call_tool=false\n"
         "- Do NOT use direct_reply when the user asks to perform an action with available tools.\n"
         "  Tool-backed requests must produce task(s), even if the final answer will be natural language.\n"
@@ -306,8 +303,19 @@ def _parse_llm_response(raw: str) -> IntentPlan | None:
         if source not in {"explicit_user", "llm", "rules"}:
             source = "llm" if research_tools else ""
 
+        task_id = item.get("id", "")
+        dependencies = item.get("depends_on", [])
+        if not isinstance(task_id, str) or not isinstance(dependencies, list) or not all(
+            isinstance(dep, str) and dep.strip() for dep in dependencies
+        ):
+            return None
+        # Only accept a search phrase. Tool permissions, URLs and session IDs stay server-owned.
+        inputs = item.get("inputs")
+        query = inputs.get("query") if isinstance(inputs, dict) and kind == "research" else None
         tasks.append(PlannedTask(
             kind=kind, goal=goal, confidence=item_confidence,
+            task_id=task_id.strip(), depends_on=[dep.strip() for dep in dependencies],
+            inputs={"query": query.strip()[:256]} if isinstance(query, str) and query.strip() else {},
             research_tools=research_tools, tool_constraint_source=source,
         ))
 
@@ -520,15 +528,7 @@ def _repair_compound_plan(
         positioned.append((pos, base_index + offset, task))
     positioned.sort(key=lambda item: (item[0] if item[0] >= 0 else 10_000, item[1]))
 
-    repaired_tasks: list[PlannedTask] = []
-    seen: set[str] = set()
-    for _pos, _index, task in positioned:
-        if task.kind in seen:
-            continue
-        seen.add(task.kind)
-        repaired_tasks.append(task)
-
-    plan.tasks = repaired_tasks[:5]
+    plan.tasks = [task for _, _, task in positioned[:5]]
     plan.should_call_tool = True
     plan.reasoning = (plan.reasoning + " " if plan.reasoning else "") + "Compound plan repaired from explicit task cues."
     return plan

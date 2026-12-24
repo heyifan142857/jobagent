@@ -30,6 +30,7 @@ from .models import (
 )
 from .streaming import delta_event, error_event, result_event, trace_event
 from .api.router import router as backend_router
+from .backend_store import ConversationConflict
 from .workflows.chat import iter_chat_events, run_chat
 from .workflows.interview import (
     _count_substantive_candidate_answers,
@@ -64,6 +65,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(backend_router)
+
+
+@app.exception_handler(ConversationConflict)
+async def conversation_conflict_handler(request: Request, exception: ConversationConflict):
+    return JSONResponse(status_code=409, content={"detail": str(exception)})
 
 
 @app.exception_handler(sqlite3.OperationalError)

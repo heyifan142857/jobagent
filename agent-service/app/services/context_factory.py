@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..agent.context import AgentContext
-from ..backend_store import BackendStore, get_backend_store
+from ..backend_store import BackendStore, ConversationConflict, get_backend_store
 from ..domain.profile.summary import build_profile_summary
 from ..domain.resume.snapshot import (
     ActiveResumeSnapshot,
@@ -32,6 +32,7 @@ class ContextFactory:
         conversation = snapshot.get("conversation")
         if conversation:
             context.session_id = conversation["id"]
+            context.chat_revision = conversation.get("chatRevision", 0)
 
         profile = snapshot.get("userProfile") or {}
         if not context.user_profile or not self._store.is_meaningful_profile(context.user_profile):
@@ -69,9 +70,6 @@ class ContextFactory:
         return context
 
     def load_for_chat(self, request: ChatRequest) -> AgentContext:
-        import logging
-        _logger = logging.getLogger(__name__)
-
         # 若用户关闭了跨会话记忆且当前是新会话（无 session_id），
         # 强制用 default-user 加载 snapshot，不通过姓名查找历史 user_profile，
         # 避免在关闭开关时仍自动识别跨会话身份。
@@ -87,10 +85,7 @@ class ContextFactory:
             context.session_id = snapshot["conversation"]["id"]
         else:
             if request.session_id is not None:
-                _logger.warning(
-                    "context_factory.load_for_chat session_not_found session_id=%s — creating new session",
-                    request.session_id,
-                )
+                raise ConversationConflict()
             context = AgentContext()
 
         resume = self._apply_snapshot_shell(context, snapshot)
@@ -150,27 +145,32 @@ class ContextFactory:
         self._store.update_conversation(context.session_id, context.to_dict(), candidate_id=candidate_id)
 
     def save_after_chat(self, context: AgentContext) -> None:
-        """Persist chat turn: profile, session summary, conversation, and portrait."""
-        self._profiles.save_context_profile(context)
+        """Save dialogue, profile and portrait together, or leave all three untouched."""
+        from ..domain_tools.resume import clean_skill_list
+
         context.maybe_update_session_summary(use_llm=False)
         payload = context.to_dict()
-        dialogue = payload.get("conversation_messages") or payload.get("history") or []
-        if not dialogue and context.session_id is None:
+        if not (payload.get("conversation_messages") or payload.get("history")):
             return
-        if context.session_id is None:
-            context.session_id = self._store.create_conversation(payload)
-            payload["session_id"] = context.session_id
-        if not dialogue and context.session_id is not None:
-            return
-        self._store.update_conversation(context.session_id, payload)
+        session_id = context.session_id
+        revision = context.chat_revision or 0
         candidate = context.candidate or {}
-        from ..domain_tools.resume import clean_skill_list
-        self._store.update_portrait(
-            session_id=context.session_id,
-            summary=context.context_summary(),
-            skills=clean_skill_list(candidate.get("skills") or []),
-            target_roles=[candidate.get("targetRole")] if candidate.get("targetRole") else [],
-        )
+        with self._store.chat_transaction(session_id, revision):
+            if session_id is None:
+                session_id = self._store.create_conversation(payload)
+                next_revision = 0
+            else:
+                self._store.update_chat_context(session_id, payload)
+                next_revision = revision + 1
+            self._profiles.save_context_profile(context)
+            self._store.update_portrait(
+                session_id=session_id,
+                summary=context.context_summary(),
+                skills=clean_skill_list(candidate.get("skills") or []),
+                target_roles=[candidate.get("targetRole")] if candidate.get("targetRole") else [],
+            )
+        context.session_id = session_id
+        context.chat_revision = next_revision
 
     @staticmethod
     def _overlay_candidate(base: dict[str, Any], overlay: dict[str, Any]) -> dict[str, Any]:
