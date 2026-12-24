@@ -22,3 +22,6 @@ router.get("/memory/pending/{update_id}")(handlers.get_pending_memory_update)
 router.get("/memory/profile")(handlers.get_memory_profile)
 router.patch("/memory/profile")(handlers.update_memory_profile)
 router.get("/memory/events")(handlers.list_memory_events)
+
+router.post("/memory/notes")(handlers.change_memory_note)
+router.post("/memory/clear")(handlers.clear_memory)

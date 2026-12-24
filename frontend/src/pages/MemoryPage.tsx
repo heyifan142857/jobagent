@@ -20,6 +20,8 @@ import {
 
 import {
   archiveResumeAsset,
+  clearMemory,
+  type MemoryNote,
   fetchResumeAsset,
   fetchResumeAssets,
   fetchMemoryEvents,
@@ -39,6 +41,7 @@ import type {
   UserProfileEvent,
 } from '../lib/types';
 import { useChatSessionId } from '../lib/chatContext';
+import { MemoryNotes } from '../components/MemoryNotes';
 import { PendingUpdateCard } from '../components/PendingUpdateCard';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -255,8 +258,11 @@ export function MemoryPage() {
 }
 
 function SessionMemory({ sessionId }: { sessionId: number | null }) {
-  const [view, setView] = useState<'profile' | 'memory'>('profile');
+  const [view, setView] = useState<'profile' | 'notes' | 'memory'>('profile');
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [notes, setNotes] = useState<MemoryNote[]>([]);
+  const [clearing, setClearing] = useState(false);
+  const [notice, setNotice] = useState('');
   const [pending, setPending] = useState<PendingMemoryUpdate[]>([]);
   const [events, setEvents] = useState<UserProfileEvent[]>([]);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -285,6 +291,7 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
         fetchMemoryEvents(80, sessionId),
       ]);
       setProfile(profilePayload.profile);
+      setNotes(profilePayload.notes ?? []);
       setPending(pendingItems);
       setEvents(eventItems);
       setDrafts(
@@ -503,6 +510,30 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
     }
   }
 
+  async function clearCurrentMemory() {
+    if (!profile || !window.confirm(
+      `确定清空「${profileTitle(profile)}」的全部长期记忆？这会影响使用该画像的所有会话。\n\n将删除画像字段、摘要、面试薄弱点、独立记忆、待确认建议和更新历史。未保存的编辑也会丢失。\n\n简历、聊天记录和面试记录会保留，仍可能作为上下文使用。此操作无法撤销。`,
+    )) return;
+    setClearing(true);
+    setNotice('');
+    try {
+      await clearMemory(sessionId, profile.userId);
+      setProfile(null);
+      setNotes([]);
+      setDrafts({});
+      setPending([]);
+      setEvents([]);
+      setWeakPointDraft('');
+      setEditingWeakPoints(false);
+      setNotice('已清空当前画像的长期记忆。');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '清空失败，请重试');
+    } finally {
+      setClearing(false);
+    }
+  }
+
   function isSaving(path?: string): boolean {
     if (!path) return savingPaths.size > 0;
     return savingPaths.has(path);
@@ -518,6 +549,10 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
               {sessionId ? ` · 会话 #${sessionId}` : ' · 未选择会话'}</CardDescription>
           </div>
           <div className="flex flex-wrap gap-2">
+            <Button variant="outline" className="text-red-600" disabled={!profile || loading || clearing || isSaving()}
+              onClick={() => void clearCurrentMemory()}>
+              {clearing ? '正在清空…' : '一键清空记忆'}
+            </Button>
             <Button
               variant="outline"
               onClick={() => {
@@ -579,11 +614,15 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
         </CardContent>
       </Card>
 
-      <div className="flex gap-2">
+      {notice && <p role="status" className="text-sm text-emerald-700">{notice}</p>}
+      {error && <p role="alert" className="text-sm text-rose-600">{error}</p>}
+      <div className="flex flex-wrap gap-2" onClick={() => setNotice('')}>
         <Button variant={view === 'profile' ? 'default' : 'outline'} onClick={() => setView('profile')}>用户画像</Button>
+        <Button variant={view === 'notes' ? 'default' : 'outline'} onClick={() => setView('notes')}>独立记忆</Button>
         <Button variant={view === 'memory' ? 'default' : 'outline'} onClick={() => setView('memory')}>待确认与历史（{pending.length}）</Button>
       </div>
       <div>
+        {view === 'notes' && profile && <MemoryNotes key={profile.userId} owner={profile.userId} sessionId={sessionId} notes={notes} onChange={setNotes} />}
         <Card className={view === 'profile' ? '' : 'hidden'}>
           <CardHeader className="flex flex-row items-center justify-between">
             <div>
@@ -603,7 +642,6 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
             )}
           </CardHeader>
           <CardContent className="grid gap-6">
-            {error && <div className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div>}
 
             {SECTIONS.map((section) => {
               const Icon = section.icon;

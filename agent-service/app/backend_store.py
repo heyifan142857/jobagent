@@ -192,6 +192,15 @@ class BackendStore:
                     updated_at text default current_timestamp
                 );
 
+                create table if not exists memory_note (
+                    id integer primary key autoincrement,
+                    user_id text not null,
+                    content text not null,
+                    expires_at integer,
+                    updated_at integer not null
+                );
+                create index if not exists memory_note_owner on memory_note(user_id, expires_at);
+
                 create table if not exists user_profile (
                     id integer primary key autoincrement,
                     user_id text not null unique,
@@ -1391,6 +1400,55 @@ class BackendStore:
         if payload is not None:
             trace["payload"] = payload
         return [trace]
+
+    def memory_notes(self, user_id: str) -> list[dict[str, Any]]:
+        with self._chat_connection() as db:
+            rows = db.execute(
+                """select id, content, expires_at as expiresAt, updated_at as updatedAt
+                   from memory_note where user_id = ? and
+                   (expires_at is null or expires_at > cast(strftime('%s','now') as integer))
+                   order by updated_at desc, id desc""", (user_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def change_memory_note(self, user_id: str, note_id: int | None, content: str | None,
+                           expires_at: int | None) -> None:
+        now = int(datetime.now(timezone.utc).timestamp())
+        with self._write_lock, self._connect() as db:
+            db.execute("delete from memory_note where user_id=? and expires_at<=?", (user_id, now))
+            if note_id is None and content:
+                db.execute("insert into memory_note(user_id,content,expires_at,updated_at) values(?,?,?,?)",
+                           (user_id, content, expires_at, now))
+                return
+            if content is None:
+                changed = db.execute("delete from memory_note where id=? and user_id=?", (note_id, user_id))
+            else:
+                changed = db.execute(
+                    "update memory_note set content=?, expires_at=?, updated_at=? where id=? and user_id=?",
+                    (content, expires_at, now, note_id, user_id),
+                )
+            if not changed.rowcount:
+                raise ProfileConflict("记忆已失效，请刷新后重试")
+
+    def clear_long_term_memory(self, user_id: str) -> None:
+        """Keep original chats, files, interviews, identity bindings and preferences."""
+        with self.chat_transaction(None, None) as db:
+            for table in ("memory_note", "pending_profile_update", "user_profile_event", "user_profile"):
+                db.execute(f"delete from {table} where user_id=?", (user_id,))
+            # Invalidate cached profile data and in-flight saves for the same owner.
+            from .profile_identity import resolve_profile_user_id
+
+            for row in db.execute("select id, context_json from conversation_session"):
+                ctx = json.loads(row["context_json"])
+                if resolve_profile_user_id(context=ctx, candidate=ctx.get("candidate")) != user_id:
+                    continue
+                ctx.pop("user_profile", None)
+                ctx.pop("profile_summary", None)
+                wm = ctx.get("working_memory") or {}
+                for key in ("memorySummary", "weakPointItems", "candidateStrengths", "candidateSkills"):
+                    wm.pop(key, None)
+                db.execute("update conversation_session set context_json=?, chat_revision=chat_revision+1 where id=?",
+                           (json.dumps(ctx, ensure_ascii=False), row["id"]))
 
     def read_user_profile(self, user_id: str = "default-user") -> dict[str, Any]:
         profile = self._default_user_profile(user_id)

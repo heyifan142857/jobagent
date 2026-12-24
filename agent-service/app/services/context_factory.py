@@ -119,6 +119,7 @@ class ContextFactory:
         if request.candidate:
             context.candidate = self._overlay_candidate(context.candidate or {}, request.candidate.model_dump(by_alias=True, exclude_none=True))
 
+        apply_resume_skills_to_candidate(context, resume)
         # Explicit profile edits, including a cleared list, supersede cached resume fields.
         profile = context.user_profile or {}
         sources = profile.get("sourceMap") or {}
@@ -137,7 +138,6 @@ class ContextFactory:
                 context.history.append({"role": msg.role, "content": msg.content})
 
         context.resume_text = context.resume_text or context.active_resume_text()
-        apply_resume_skills_to_candidate(context, resume)
         context.profile_summary = build_profile_summary(context.user_profile, fallback="")
 
         if context.session_id is not None and context.active_interview_session_id is None:
@@ -145,6 +145,10 @@ class ContextFactory:
             if recovered is not None:
                 context.active_interview_session_id = recovered
 
+        if context.memory_sharing_enabled and not cross_session_disabled:
+            context.memory_notes = [
+                note["content"] for note in self._store.memory_notes(snapshot["userId"])
+            ]
         context.refresh_working_memory()
         return context
 

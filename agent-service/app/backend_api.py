@@ -1145,11 +1145,54 @@ def get_pending_memory_update(update_id: int, sessionId: int | None = None) -> d
     return {"item": item}
 
 
+def _checked_memory_owner(session_id: int | None, payload: dict[str, Any]) -> str:
+    owner = _memory_owner(session_id)
+    if payload.get("expectedUserId") != owner:
+        raise HTTPException(status_code=409, detail="画像已切换，请刷新后重试")
+    return owner
+
+
+def clear_memory(payload: dict[str, Any], sessionId: int | None = None) -> dict[str, bool]:
+    owner = _checked_memory_owner(sessionId, payload)
+    if payload.get("confirm") is not True:
+        raise HTTPException(status_code=400, detail="请确认清空当前画像的长期记忆")
+    get_backend_store().clear_long_term_memory(owner)
+    return {"cleared": True}
+
+
+def change_memory_note(payload: dict[str, Any], sessionId: int | None = None) -> dict[str, Any]:
+    from datetime import datetime, timezone
+    from .backend_store import ProfileConflict
+
+    owner = _checked_memory_owner(sessionId, payload)
+    note_id = payload.get("id")
+    if note_id is not None and (type(note_id) is not int or not 0 < note_id < 2**63):
+        raise HTTPException(status_code=400, detail="无效的记忆编号")
+    content = payload.get("content")
+    expires = payload.get("expiresAt")
+    if payload.get("forget") is True and note_id is not None:
+        content, expires = None, None
+    else:
+        if not isinstance(content, str) or not 1 <= len(content.strip()) <= 300:
+            raise HTTPException(status_code=400, detail="请输入 1 至 300 个字符")
+        content = content.strip()
+        if expires is not None and (type(expires) is not int or not datetime.now(timezone.utc).timestamp() < expires < 253402300800):
+            raise HTTPException(status_code=400, detail="请选择未来的到期时间")
+    store = get_backend_store()
+    try:
+        store.change_memory_note(owner, note_id, content, expires)
+    except ProfileConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"notes": store.memory_notes(owner)}
+
+
 def get_memory_profile(sessionId: int | None = None) -> dict[str, Any]:
     store = get_backend_store()
     config = store.get_memory_config()
+    owner = _memory_owner(sessionId)
     return {
-        "profile": store.read_user_profile(_memory_owner(sessionId)),
+        "profile": store.read_user_profile(owner),
+        "notes": store.memory_notes(owner),
         "config": {
             "shared_memory": config.get("shared_memory", True),
             "profile_write": config.get("profile_write", True),

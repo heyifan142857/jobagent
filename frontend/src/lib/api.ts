@@ -298,6 +298,7 @@ function memoryScope(sessionId?: number | null) {
 }
 
 export async function fetchMemoryProfile(sessionId?: number | null): Promise<{
+  notes: MemoryNote[];
   profile: UserProfile;
   config: { shared_memory?: boolean; profile_write?: boolean };
 }> {
@@ -896,4 +897,25 @@ export async function abandonChatInterviewSession(sessionId: number): Promise<{ 
       body: '{}',
     }),
   );
+}
+
+export type MemoryNote = { id: number; content: string; expiresAt: number | null; updatedAt: number };
+
+export async function changeMemoryNote(
+  sessionId: number | null, expectedUserId: string,
+  change: { id?: number; content: string; expiresAt: number | null } | { id: number; forget: true },
+): Promise<{ notes: MemoryNote[] }> {
+  return handleResponse(await apiFetch(`${API_BASE}/api/memory/notes${memoryScope(sessionId)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expectedUserId, ...change }),
+  }));
+}
+
+export async function clearMemory(sessionId: number | null, expectedUserId: string) {
+  return handleResponse(await apiFetch(`${API_BASE}/api/memory/clear${memoryScope(sessionId)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ expectedUserId, confirm: true }),
+  }));
 }

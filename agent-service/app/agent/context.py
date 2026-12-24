@@ -44,6 +44,8 @@ class AgentContext:
     portrait: dict | None = None
     user_profile: dict | None = None
     profile_user_id: str | None = None
+    # Loaded per request only. Never copy expiring notes into serialized sessions.
+    memory_notes: list[str] = field(default_factory=list, init=False, repr=False)
     profile_summary: str = ""
     memory_sharing_enabled: bool = True
     profile_write_enabled: bool = True

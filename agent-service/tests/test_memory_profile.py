@@ -1353,3 +1353,62 @@ def test_stale_profile_suggestion_cannot_replace_manual_edit(temp_store):
     ctx.user_profile["skills"] = ["Go"]
     factory.save(ctx)
     assert temp_store.read_user_profile(owner)["skills"] == ["Java"]
+
+
+def test_memory_notes_follow_owner_expire_and_stay_out_of_session_snapshots(temp_store):
+    from app.agent.context_composer import ContextComposer
+    from app.services.context_factory import ContextFactory
+
+    client = TestClient(app)
+    owner = "person:Lin"
+    session_id = temp_store.create_conversation({"profile_user_id": owner})
+    scope = {"sessionId": session_id}
+    payload = {"expectedUserId": owner, "content": "Give one hint at a time"}
+    url = "/api/memory/notes"
+    assert client.post(url, json=payload).status_code == 409
+    assert client.post(url, params=scope, json={**payload, "expiresAt": 1}).status_code == 400
+    note = client.post(url, params=scope, json=payload).json()["notes"][0]
+    assert not temp_store.memory_notes("default-user")
+    factory = ContextFactory(temp_store)
+    request = ChatRequest(message="practice", sessionId=session_id)
+    ctx = factory.load_for_chat(request)
+    assert payload["content"] in ContextComposer().compose_for_plan(ctx, "practice")
+    assert payload["content"] not in json.dumps(ctx.to_dict())
+    request.cross_session_retrieval_enabled = False
+    assert factory.load_for_chat(request).memory_notes == []
+    payload.update(id=note["id"], content="Short answers")
+    assert client.post(url, params=scope, json=payload).json()["notes"][0]["content"] == "Short answers"
+    assert client.post(url, params=scope, json={**payload, "forget": True}).json()["notes"] == []
+    temp_store.change_memory_note(owner, None, "expired", 1)
+    assert not temp_store.memory_notes(owner)
+
+
+def test_clear_requires_confirmation_and_preserves_other_owners_and_history(temp_store):
+    client = TestClient(app)
+    for owner in ("person:Lin", "default-user"):
+        temp_store.commit_profile_update(user_id=owner, path="skills", new_value=["Java"], operation="update")
+        temp_store.change_memory_note(owner, None, "note", None)
+        temp_store.create_pending_profile_update(user_id=owner, source_type="resume_upload", path="skills",
+                                                 new_value=["Rust"], operation="update")
+    owner = "person:Lin"
+    history = [{"role": "user", "content": "hello"}]
+    sid = temp_store.create_conversation({"profile_user_id": owner, "history": history,
+                                          "user_profile": temp_store.read_user_profile(owner)})
+    url = "/api/memory/clear"
+    scope = {"sessionId": sid}
+    data = {"expectedUserId": owner}
+    assert client.post(url, params=scope, json=data).status_code == 400
+    data["confirm"] = True
+    assert client.post(url, json=data).status_code == 409
+    assert temp_store.read_user_profile(owner)["skills"] == ["Java"]
+    assert client.post(url, params=scope, json=data).status_code == 200
+    assert not temp_store.read_user_profile(owner)["skills"]
+    assert not temp_store.memory_notes(owner)
+    assert not temp_store.list_pending_profile_updates(user_id=owner)
+    assert not temp_store.list_user_profile_events(user_id=owner)
+    context = temp_store.get_conversation(sid)["context"]
+    assert "user_profile" not in context and context["history"] == history
+    assert temp_store.read_user_profile()["skills"] == ["Java"]
+    assert temp_store.memory_notes("default-user")
+    assert temp_store.list_pending_profile_updates()
+    assert temp_store.list_user_profile_events()

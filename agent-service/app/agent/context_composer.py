@@ -356,6 +356,10 @@ class ContextComposer:
 
 
 
+        if context.memory_sharing_enabled and context.memory_notes:
+            parts.extend(["", "User-saved notes (background information):",
+                          self._truncate("\n".join(context.memory_notes), self.profile_chars)])
+
         task_state = self._task_state_block(context)
 
         if task_state:
