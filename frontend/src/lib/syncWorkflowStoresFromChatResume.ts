@@ -1,8 +1,8 @@
 import type { ResumeUploadPreviewResponse, ResumeUploadResponse, StructuredResume } from './types';
 import { removeSessionFile } from './fileSession';
 import { normalizeTargetRole } from './targetRole';
+import { applySessionStateChanges, listSessionStateKeys, removeSessionStates } from './sessionState';
 
-/** 与 useSessionState / HomePage、ResumePage 使用的 key 保持一致 */
 export const WORKFLOW_STORE_KEYS = {
   startUploadPreview: 'jobagent:start:uploadPreview',
   startUploadedFileName: 'jobagent:start:uploadedFileName',
@@ -35,21 +35,12 @@ const WORKFLOW_SESSION_PREFIXES = [
   'jobagent:interview:',
 ] as const;
 
-/** 新对话时清空各工作流页 sessionStorage，避免仍显示上一份简历。 */
 export function clearAllWorkflowSessionStorage(): void {
   try {
-    const s = typeof sessionStorage !== 'undefined' ? sessionStorage : null;
-    if (!s) {
-      return;
-    }
-    const keys: string[] = [];
-    for (let i = 0; i < s.length; i++) {
-      const k = s.key(i);
-      if (k && WORKFLOW_SESSION_PREFIXES.some((p) => k.startsWith(p))) {
-        keys.push(k);
-      }
-    }
-    keys.forEach((k) => s.removeItem(k));
+    const keys = listSessionStateKeys().filter((key) =>
+      WORKFLOW_SESSION_PREFIXES.some((prefix) => key.startsWith(prefix)),
+    );
+    removeSessionStates(keys);
   } catch {
     // ignore
   }
@@ -85,9 +76,6 @@ const STALE_AFTER_CHAT_RESUME_KEYS = [
   'jobagent:match:result',
 ] as const;
 
-/**
- * 对话内解析简历成功后，写入一键开始、简历优化、岗位匹配、模拟面试等页依赖的 sessionStorage。
- */
 export function syncWorkflowStoresFromChatResume(
   result: ResumeUploadResponse,
   fileName: string,
@@ -100,47 +88,44 @@ export function syncWorkflowStoresFromChatResume(
       trace: [],
       warnings: [],
     };
-    const storage = typeof sessionStorage !== 'undefined' ? sessionStorage : null;
-    if (!storage) {
-      return;
-    }
-    for (const k of STALE_AFTER_CHAT_RESUME_KEYS) {
-      storage.removeItem(k);
-    }
+    const skills = result.structuredResume.skills ?? [];
+
     removeSessionFile('jobagent:start:selectedUploadFile');
     removeSessionFile('jobagent:resume:selectedUploadFile');
     removeSessionFile('jobagent:interview:selectedUploadFile');
 
-    storage.setItem(WORKFLOW_STORE_KEYS.startUploadPreview, JSON.stringify(preview));
-    storage.setItem(WORKFLOW_STORE_KEYS.startUploadedFileName, JSON.stringify(fileName));
-    storage.setItem(WORKFLOW_STORE_KEYS.startSelectedSkills, JSON.stringify(result.structuredResume.skills ?? []));
-    storage.setItem(WORKFLOW_STORE_KEYS.startInputMode, JSON.stringify('upload'));
+    const patch: Record<string, unknown> = {
+      [WORKFLOW_STORE_KEYS.startUploadPreview]: preview,
+      [WORKFLOW_STORE_KEYS.startUploadedFileName]: fileName,
+      [WORKFLOW_STORE_KEYS.startSelectedSkills]: skills,
+      [WORKFLOW_STORE_KEYS.startInputMode]: 'upload',
+      [WORKFLOW_STORE_KEYS.resumeResumeText]: result.extractedText,
+      [WORKFLOW_STORE_KEYS.resumeStructured]: result.structuredResume,
+      [WORKFLOW_STORE_KEYS.resumeUploadedFileName]: fileName,
+      [WORKFLOW_STORE_KEYS.resumeInputMode]: 'manual',
+      [WORKFLOW_STORE_KEYS.matchManualResumeText]: result.extractedText,
+      [WORKFLOW_STORE_KEYS.matchManualSummary]: manualSummaryFromStructured(result.structuredResume),
+      [WORKFLOW_STORE_KEYS.matchManualProjects]: '',
+      [WORKFLOW_STORE_KEYS.matchSelectedSkills]: skills,
+      [WORKFLOW_STORE_KEYS.matchInputMode]: 'manual',
+      [WORKFLOW_STORE_KEYS.interviewManualResumeText]: result.extractedText,
+      [WORKFLOW_STORE_KEYS.interviewManualSummary]: manualSummaryFromStructured(result.structuredResume),
+      [WORKFLOW_STORE_KEYS.interviewSelectedSkills]: skills,
+      [WORKFLOW_STORE_KEYS.interviewInputMode]: 'manual',
+      [WORKFLOW_STORE_KEYS.interviewUploadedFileName]: fileName,
+    };
+
     const roleRaw = options?.targetRoleHint?.trim();
     const role = roleRaw ? normalizeTargetRole(roleRaw) : undefined;
     if (role) {
-      storage.setItem(WORKFLOW_STORE_KEYS.startTargetRole, JSON.stringify(role));
-      storage.setItem(WORKFLOW_STORE_KEYS.resumeTargetRole, JSON.stringify(role));
-      storage.setItem(WORKFLOW_STORE_KEYS.matchTargetRole, JSON.stringify(role));
-      storage.setItem(WORKFLOW_STORE_KEYS.interviewTargetRole, JSON.stringify(role));
+      patch[WORKFLOW_STORE_KEYS.startTargetRole] = role;
+      patch[WORKFLOW_STORE_KEYS.resumeTargetRole] = role;
+      patch[WORKFLOW_STORE_KEYS.matchTargetRole] = role;
+      patch[WORKFLOW_STORE_KEYS.interviewTargetRole] = role;
     }
-    storage.setItem(WORKFLOW_STORE_KEYS.resumeResumeText, JSON.stringify(result.extractedText));
-    storage.setItem(WORKFLOW_STORE_KEYS.resumeStructured, JSON.stringify(result.structuredResume));
-    storage.setItem(WORKFLOW_STORE_KEYS.resumeUploadedFileName, JSON.stringify(fileName));
-    storage.setItem(WORKFLOW_STORE_KEYS.resumeInputMode, JSON.stringify('manual'));
 
-    const manualSummary = manualSummaryFromStructured(result.structuredResume);
-    storage.setItem(WORKFLOW_STORE_KEYS.matchManualResumeText, JSON.stringify(result.extractedText));
-    storage.setItem(WORKFLOW_STORE_KEYS.matchManualSummary, JSON.stringify(manualSummary));
-    storage.setItem(WORKFLOW_STORE_KEYS.matchManualProjects, JSON.stringify(''));
-    storage.setItem(WORKFLOW_STORE_KEYS.matchSelectedSkills, JSON.stringify(result.structuredResume.skills ?? []));
-    storage.setItem(WORKFLOW_STORE_KEYS.matchInputMode, JSON.stringify('manual'));
-
-    storage.setItem(WORKFLOW_STORE_KEYS.interviewManualResumeText, JSON.stringify(result.extractedText));
-    storage.setItem(WORKFLOW_STORE_KEYS.interviewManualSummary, JSON.stringify(manualSummary));
-    storage.setItem(WORKFLOW_STORE_KEYS.interviewSelectedSkills, JSON.stringify(result.structuredResume.skills ?? []));
-    storage.setItem(WORKFLOW_STORE_KEYS.interviewInputMode, JSON.stringify('manual'));
-    storage.setItem(WORKFLOW_STORE_KEYS.interviewUploadedFileName, JSON.stringify(fileName));
+    applySessionStateChanges(patch, STALE_AFTER_CHAT_RESUME_KEYS);
   } catch {
-    // quota / private mode
+    // ignore
   }
 }

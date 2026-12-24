@@ -37,7 +37,7 @@ import {
 } from '../lib/api';
 import { removeSessionFile, readSessionFile, writeSessionFile } from '../lib/fileSession';
 import { appendInterviewOpeningQuestion, readInterviewOpeningHistory } from '../lib/interviewOpeningHistory';
-import { useChatContext, useChatProfile } from '../lib/chatContext';
+import { useChatProfile, useChatSessionId, useWorkflowResumeSyncTick } from '../lib/chatContext';
 import { readSessionState } from '../lib/sessionState';
 import { WORKFLOW_STORE_KEYS } from '../lib/syncWorkflowStoresFromChatResume';
 import { normalizeTargetRole } from '../lib/targetRole';
@@ -143,7 +143,8 @@ export function InterviewPage() {
   const navigate = useNavigate();
   const fromChatState = location.state as ChatInterviewState | null;
   const { profile: chatProfile, resumeText: chatResumeText } = useChatProfile();
-  const { workflowResumeSyncTick, sessionId: assistantChatSessionIdFromContext } = useChatContext();
+  const workflowResumeSyncTick = useWorkflowResumeSyncTick();
+  const assistantChatSessionIdFromContext = useChatSessionId();
 
   const fromChat = fromChatState?.fromChat ?? false;
   const initialChatTargetRole = fromChatState?.targetRole ?? chatProfile.targetRole ?? '';

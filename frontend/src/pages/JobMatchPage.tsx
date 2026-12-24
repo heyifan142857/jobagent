@@ -14,7 +14,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../co
 import { Label } from '../components/ui/label';
 import { Textarea } from '../components/ui/textarea';
 import { extractResumeUploadPreview, fetchJobs, runMatchStream } from '../lib/api';
-import { useChatContext, useChatProfile } from '../lib/chatContext';
+import { useChatProfile, useWorkflowResumeSyncTick } from '../lib/chatContext';
 import { readSessionState } from '../lib/sessionState';
 import { WORKFLOW_STORE_KEYS } from '../lib/syncWorkflowStoresFromChatResume';
 import { buildManualCandidateProfile, buildManualResumeText, getRoleOptions, getSkillOptions } from '../lib/profile';
@@ -38,7 +38,7 @@ export function JobMatchPage() {
     matchResult?: MatchResponse;
   } | null;
   const { profile: chatProfile, resumeText: chatResumeText } = useChatProfile();
-  const { workflowResumeSyncTick } = useChatContext();
+  const workflowResumeSyncTick = useWorkflowResumeSyncTick();
 
   const hasChatResume = !!(fromChatState?.resumeText ?? chatResumeText);
 

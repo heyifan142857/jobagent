@@ -21,7 +21,7 @@ import { SearchableSelect } from '../components/SearchableSelect';
 import { SkillTagInput } from '../components/SkillTagInput';
 import { ResumeLivePreview } from '../components/ResumeLivePreview';
 import { TraceTimeline } from '../components/TraceTimeline';
-import { useChatContext, useChatProfile } from '../lib/chatContext';
+import { useChatProfile, useWorkflowResumeSyncTick } from '../lib/chatContext';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
@@ -657,7 +657,7 @@ export function ResumePage() {
     resumeSupplementTexts?: Record<string, string>;
   } | null;
   const { profile: chatProfile, resumeText: chatResumeText } = useChatProfile();
-  const { workflowResumeSyncTick } = useChatContext();
+  const workflowResumeSyncTick = useWorkflowResumeSyncTick();
 
   const [jobs, setJobs] = useState<JobSummary[]>([]);
   const [externalJobs, setExternalJobs] = useState<JobSummary[]>([]);

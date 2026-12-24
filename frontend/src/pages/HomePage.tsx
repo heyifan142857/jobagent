@@ -23,7 +23,7 @@ import {
 } from '../lib/api';
 import { readSessionFile, writeSessionFile } from '../lib/fileSession';
 import { buildManualCandidateProfile, buildManualResumeText, getRoleOptions, getSkillOptions } from '../lib/profile';
-import { useChatContext, useChatProfile } from '../lib/chatContext';
+import { useChatProfile, useWorkflowResumeSyncTick } from '../lib/chatContext';
 import { WORKFLOW_STORE_KEYS } from '../lib/syncWorkflowStoresFromChatResume';
 import { readSessionState, useSessionState } from '../lib/sessionState';
 import { normalizeTargetRole } from '../lib/targetRole';
@@ -62,7 +62,7 @@ const startUploadFileKey = 'jobagent:start:selectedUploadFile';
 
 export function HomePage() {
   const navigate = useNavigate();
-  const { workflowResumeSyncTick } = useChatContext();
+  const workflowResumeSyncTick = useWorkflowResumeSyncTick();
   const { profile: chatProfile, resumeText: chatResumeText } = useChatProfile();
   const [jobs, setJobs] = useState<JobSummary[]>([]);
   const [targetRole, setTargetRole] = useSessionState('jobagent:start:targetRole', '');
