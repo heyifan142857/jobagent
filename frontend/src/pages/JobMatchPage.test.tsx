@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 
 import { JobMatchPage } from './JobMatchPage';
-import { chooseSearchableOption, renderWithRouter } from '../test-utils';
+import { chooseSearchableOption, renderWithRouter, requestUrl } from '../test-utils';
 
 const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
 
@@ -50,7 +50,7 @@ describe('JobMatchPage', () => {
     let previewCalls = 0;
 
     fetchMock.mockImplementation((input) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.includes('/api/jobs/search')) {
         return jsonResponse(jobsPayload);
       }
@@ -144,7 +144,7 @@ describe('JobMatchPage', () => {
     let previewCalls = 0;
 
     fetchMock.mockImplementation((input) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.includes('/api/jobs/search')) {
         return jsonResponse(jobsPayload);
       }
@@ -195,7 +195,7 @@ describe('JobMatchPage', () => {
 
   it('supports manual input instead of uploading a resume', async () => {
     fetchMock.mockImplementation((input) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.includes('/api/jobs/search')) {
         return jsonResponse(jobsPayload);
       }

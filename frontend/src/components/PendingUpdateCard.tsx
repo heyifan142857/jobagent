@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Check, Loader2, X } from 'lucide-react';
 import type { PendingMemoryUpdate } from '../lib/types';
 import { acceptPendingMemoryUpdate, rejectPendingMemoryUpdate } from '../lib/api';
-
+import { toDisplayString } from '../lib/utils';
 function sourceLabel(sourceType: string): string {
   if (sourceType === 'resume_upload') return '简历上传';
   if (sourceType === 'interview_reflection') return '面试复盘';
@@ -26,22 +26,22 @@ function formatValue(value: unknown, maxLen = 120): string {
   if (Array.isArray(value)) {
     const parts = value.map((v) => {
       if (typeof v === 'object' && v !== null && 'label' in (v as Record<string, unknown>)) {
-        return String((v as Record<string, unknown>).label || '?');
+        return toDisplayString((v as Record<string, unknown>).label) || '?';
       }
-      return String(v);
+      return toDisplayString(v);
     });
     const joined = parts.join('、');
     return joined.length > maxLen ? joined.slice(0, maxLen) + '…' : joined;
   }
   if (typeof value === 'object') {
     const v = value as Record<string, unknown>;
-    if (v.rollingSummary && typeof v.rollingSummary === 'string') {
-      return (v.rollingSummary as string).slice(0, maxLen);
+    if (typeof v.rollingSummary === 'string' && v.rollingSummary) {
+      return v.rollingSummary.slice(0, maxLen);
     }
     const s = JSON.stringify(value, null, 2);
     return s.length > maxLen ? s.slice(0, maxLen) + '…' : s;
   }
-  return String(value);
+  return toDisplayString(value);
 }
 
 function formatDetailValue(value: unknown, maxLen = 400): string {
@@ -50,22 +50,26 @@ function formatDetailValue(value: unknown, maxLen = 400): string {
     return value.length > maxLen ? value.slice(0, maxLen) + '…' : value;
   }
   if (Array.isArray(value) && value.length > 0) {
-    const items = value as Array<Record<string, unknown>>;
-    if (typeof items[0] === 'object' && items[0] !== null && 'label' in items[0]) {
+    const items: unknown[] = value;
+    const first = items[0];
+    if (typeof first === 'object' && first !== null && 'label' in first) {
       return items
-        .map((w) => String(w.label || '?'))
+        .map((w) => toDisplayString((w as Record<string, unknown>).label) || '?')
         .join('\n')
         .slice(0, maxLen);
     }
-    if (typeof items[0] === 'string') {
-      return items.join('\n').slice(0, maxLen);
+    if (typeof first === 'string') {
+      return items
+        .map((item) => toDisplayString(item))
+        .join('\n')
+        .slice(0, maxLen);
     }
     return JSON.stringify(value, null, 2).slice(0, maxLen);
   }
   if (typeof value === 'object') {
     const v = value as Record<string, unknown>;
     if (v.rollingSummary && typeof v.rollingSummary === 'string') {
-      const parts: string[] = [v.rollingSummary as string];
+      const parts: string[] = [v.rollingSummary];
       const focus = v.recentFocus as string[] | undefined;
       if (focus && focus.length) parts.push(`近期关注：${focus.join('、')}`);
       const facts = v.stableFacts as string[] | undefined;
@@ -74,15 +78,17 @@ function formatDetailValue(value: unknown, maxLen = 400): string {
     }
     return JSON.stringify(value, null, 2).slice(0, maxLen);
   }
-  return String(value).slice(0, maxLen);
+  return toDisplayString(value).slice(0, maxLen);
 }
 
 function mergeArrayValues(oldValue: unknown, newValue: unknown): unknown[] | null {
   if (!Array.isArray(oldValue) && !Array.isArray(newValue)) return null;
   const merged: unknown[] = [];
   const seen = new Set<string>();
-  for (const value of [...(Array.isArray(oldValue) ? oldValue : []), ...(Array.isArray(newValue) ? newValue : [])]) {
-    const key = typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value);
+  const oldItems: unknown[] = Array.isArray(oldValue) ? (oldValue as unknown[]) : [];
+  const newItems: unknown[] = Array.isArray(newValue) ? (newValue as unknown[]) : [];
+  for (const value of [...oldItems, ...newItems]) {
+    const key = typeof value === 'object' && value !== null ? JSON.stringify(value) : toDisplayString(value);
     if (!key || seen.has(key)) continue;
     seen.add(key);
     merged.push(value);
@@ -155,7 +161,7 @@ function renderStructuredDiff(item: PendingMemoryUpdate): string {
     const v = item.newValue as Record<string, unknown> | undefined;
     if (v && typeof v === 'object') {
       const parts: string[] = [];
-      const rolling = String(v.rollingSummary || '');
+      const rolling = toDisplayString(v.rollingSummary);
       if (rolling) parts.push(rolling);
       const focus = v.recentFocus as string[] | undefined;
       if (focus && focus.length) parts.push(`近期关注：${focus.join('、')}`);

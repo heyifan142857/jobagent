@@ -27,3 +27,24 @@ export async function chooseSearchableOption(label: string, optionName: string) 
   await userEvent.type(input, optionName);
   await userEvent.click(await screen.findByRole('option', { name: optionName }));
 }
+
+export function requestUrl(input: unknown): string {
+  if (typeof input === 'string') return input;
+  if (input instanceof URL) return input.href;
+  if (typeof input === 'object' && input !== null && 'url' in input) {
+    const url = (input as { url?: unknown }).url;
+    if (typeof url === 'string') return url;
+  }
+  return '';
+}
+
+export function requestBody<T = Record<string, unknown>>(init: unknown): T {
+  if (typeof init !== 'object' || init === null || !('body' in init)) {
+    return {} as T;
+  }
+  const body = (init as { body?: unknown }).body;
+  if (typeof body !== 'string' || !body) {
+    return {} as T;
+  }
+  return JSON.parse(body) as T;
+}

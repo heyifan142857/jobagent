@@ -91,7 +91,7 @@ function clampInterviewRounds(value: number) {
   return Math.max(MIN_INTERVIEW_ROUNDS, Math.min(MAX_INTERVIEW_ROUNDS, Math.round(value)));
 }
 import { upsertTraceStep } from '../lib/utils';
-
+import { toDisplayString } from '../lib/utils';
 const interviewUploadFileKey = 'jobagent:interview:selectedUploadFile';
 /** 从助手跳入面试页时缓存 chatSessionId，面试结束后用于清除助手侧「进行中」面试 */
 const CHAT_INTERVIEW_LINK_KEY = 'jobagent:interview:linkedChatSessionId';
@@ -118,10 +118,7 @@ function interviewTitle(item: InterviewSessionSummary | InterviewResponse): stri
 }
 
 function normalizeInterviewStatus(status: unknown): InterviewResponse['status'] {
-  const normalized = String(status ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/-/g, '_');
+  const normalized = toDisplayString(status).trim().toLowerCase().replace(/-/g, '_');
   if (['completed', 'complete', 'finished', 'done'].includes(normalized)) {
     return 'completed';
   }
@@ -405,7 +402,7 @@ export function InterviewPage() {
     }
   }, [sessionId, sessionStatus]);
 
-  async function handleUpload(file: File) {
+  function handleUpload(file: File) {
     setError(null);
     setSelectedUploadFile(file);
     setUploadedFileName(file.name);
@@ -605,7 +602,7 @@ export function InterviewPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fromChat, hasChatContext, shouldConfirmChatInterview, hasExistingInterview, session, loadingAction]);
 
-  async function handleRestartInterview() {
+  function handleRestartInterview() {
     if (isInterviewInProgress(session)) {
       if (!window.confirm('当前面试仍在进行中，确定要结束并重新开始吗？')) {
         return;
@@ -872,7 +869,7 @@ export function InterviewPage() {
                 </CardDescription>
               </div>
               {session ? (
-                <Button type="button" variant="outline" size="sm" onClick={() => void handleRestartInterview()}>
+                <Button type="button" variant="outline" size="sm" onClick={() => handleRestartInterview()}>
                   重新开始
                 </Button>
               ) : null}
@@ -1061,7 +1058,7 @@ export function InterviewPage() {
                     loading={loadingUpload}
                     helperText="上传后先暂存文件，开始面试时才读取全文并交给 agent 解析"
                     onFile={(file) => {
-                      void handleUpload(file);
+                      handleUpload(file);
                     }}
                     onError={setError}
                   />

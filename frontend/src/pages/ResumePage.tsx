@@ -63,7 +63,7 @@ import type {
 } from '../lib/types';
 import { extractResumeSnapshot, uniqueValues, upsertTraceStep } from '../lib/utils';
 import { cn } from '../lib/utils';
-
+import { toDisplayString } from '../lib/utils';
 const emptyStructuredResume: StructuredResume = {
   headline: '',
   summary: '',
@@ -95,8 +95,10 @@ function formatQualityCheck(item: unknown): string {
     const record = item as Record<string, unknown>;
     const detail = record.detail ?? record.message ?? record.text ?? record.summary ?? record.check;
     const type = record.type ?? record.category;
-    if (detail) {
-      return type ? `${String(type)}：${String(detail)}` : String(detail);
+    if (detail !== undefined && detail !== null && detail !== '') {
+      const detailText = toDisplayString(detail);
+      const typeText = toDisplayString(type);
+      return typeText ? `${typeText}：${detailText}` : detailText;
     }
   }
   return '';
@@ -849,7 +851,7 @@ export function ResumePage() {
     }));
   }
 
-  async function handleUpload(file: File) {
+  function handleUpload(file: File) {
     setError(null);
     setSelectedUploadFile(file);
     setUploadedFileName(file.name);
@@ -1198,7 +1200,7 @@ export function ResumePage() {
                 ...item,
                 suggestedSentence: result.reviewItem.suggestedSentence,
                 status: 'pending_review' as const,
-                decision: null as null,
+                decision: null,
                 supplementText,
               }
             : item,
@@ -1417,7 +1419,7 @@ export function ResumePage() {
                 loading={loadingUpload}
                 helperText={undefined}
                 onFile={(file) => {
-                  void handleUpload(file);
+                  handleUpload(file);
                 }}
                 onError={setError}
               />

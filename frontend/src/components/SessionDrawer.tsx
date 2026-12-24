@@ -92,7 +92,7 @@ export function SessionDrawer({ open, onOpenChange }: { open: boolean; onOpenCha
   }, []);
 
   useEffect(() => {
-    if (open) refresh();
+    if (open) void refresh();
   }, [open, refresh]);
 
   useEffect(() => {
@@ -222,7 +222,7 @@ export function SessionDrawer({ open, onOpenChange }: { open: boolean; onOpenCha
 
   function openSession(id: number) {
     onOpenChange(false);
-    navigate(`/chat?sessionId=${id}`);
+    void navigate(`/chat?sessionId=${id}`);
   }
 
   if (!open) return null;

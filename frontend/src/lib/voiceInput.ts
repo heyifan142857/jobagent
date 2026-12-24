@@ -119,7 +119,7 @@ export class VoiceInput {
             resolve();
           };
           this.ws.onmessage = (event) => {
-            this.handleMessage(event.data);
+            this.handleMessage(String(event.data));
           };
           this.ws.onerror = () => {
             if (!this.wsConnected) {
@@ -139,7 +139,7 @@ export class VoiceInput {
 
   private handleMessage(data: string) {
     try {
-      const resp: XfResponse = JSON.parse(data);
+      const resp = JSON.parse(data) as XfResponse;
       if (resp.code !== 0) {
         this.handleError(`讯飞 API 错误 (${resp.code}): ${resp.message}`);
         return;

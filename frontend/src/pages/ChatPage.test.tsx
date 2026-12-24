@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { vi } from 'vitest';
 
 import { ChatPage } from './ChatPage';
-import { renderWithRouter } from '../test-utils';
+import { renderWithRouter, requestUrl, requestBody } from '../test-utils';
 import { ChatProvider } from '../lib/chatContext';
 
 const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
@@ -72,8 +72,8 @@ describe('ChatPage', () => {
     const action = { actionType: 'confirm_tool:match_jobs', confirmationId: 'one-use', description: '确认匹配' };
     const requests: unknown[] = [];
     fetchMock.mockImplementation((input, init) => {
-      if (!String(input).includes('/api/chat/stream')) return jsonResponse([]);
-      requests.push(JSON.parse(String(init?.body)));
+      if (!requestUrl(input).includes('/api/chat/stream')) return jsonResponse([]);
+      requests.push(requestBody(init));
       return ndjsonResponse([
         {
           event: 'result',
@@ -100,7 +100,7 @@ describe('ChatPage', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
     const deletes: string[] = [];
     fetchMock.mockImplementation((input, init) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (init?.method === 'DELETE') {
         deletes.push(new URL(url, window.location.href).pathname);
         return deletes.length === 1 ? jsonResponse({}, 500) : jsonResponse({ deletedCount: 34 });
@@ -137,7 +137,7 @@ describe('ChatPage', () => {
 
   it('renders assistant Markdown instead of plain text', async () => {
     fetchMock.mockImplementation((input) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.includes('/api/chat/sessions')) {
         return jsonResponse([]);
       }
@@ -187,7 +187,7 @@ describe('ChatPage', () => {
   it('renders assistant deltas before replacing them with the final rich message', async () => {
     let stream: ReturnType<typeof controlledNdjsonResponse> | null = null;
     fetchMock.mockImplementation((input) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.includes('/api/chat/sessions')) {
         return jsonResponse([]);
       }
@@ -241,7 +241,7 @@ describe('ChatPage', () => {
 
   it('renders web search sources as clickable links when the answer has no inline links', async () => {
     fetchMock.mockImplementation((input) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.includes('/api/chat/sessions')) {
         return jsonResponse([]);
       }
@@ -285,7 +285,7 @@ describe('ChatPage', () => {
 
   it('does not render the fallback source list when inline citation links are clickable', async () => {
     fetchMock.mockImplementation((input) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.includes('/api/chat/sessions')) {
         return jsonResponse([]);
       }
@@ -331,7 +331,7 @@ describe('ChatPage', () => {
 
   it('keeps the last chat duration after leaving and returning to the chat tab', async () => {
     fetchMock.mockImplementation((input) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.includes('/api/chat/sessions')) {
         return jsonResponse([]);
       }

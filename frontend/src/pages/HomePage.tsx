@@ -181,7 +181,7 @@ export function HomePage() {
     }
   }
 
-  async function buildFlowInput() {
+  function buildFlowInput() {
     const candidate =
       inputMode === 'upload' && uploadPreview
         ? buildManualCandidateProfile({
@@ -251,7 +251,7 @@ export function HomePage() {
     setDurationMs(null);
 
     try {
-      const flowInput = await buildFlowInput();
+      const flowInput = buildFlowInput();
       const response = await runMatchStream(
         {
           candidate: flowInput.candidate,
@@ -285,7 +285,7 @@ export function HomePage() {
     setActiveAction('resume');
 
     try {
-      const flowInput = await buildFlowInput();
+      const flowInput = buildFlowInput();
       const response = await generateResumeStream(
         {
           candidate: flowInput.candidate,
@@ -320,7 +320,7 @@ export function HomePage() {
     setActiveAction('interview');
 
     try {
-      const flowInput = await buildFlowInput();
+      const flowInput = buildFlowInput();
       const response = await startInterviewStream(
         {
           candidate: flowInput.candidate,

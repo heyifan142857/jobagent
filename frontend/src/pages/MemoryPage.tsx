@@ -45,7 +45,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../co
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Textarea } from '../components/ui/textarea';
-
+import { toDisplayString } from '../lib/utils';
 type FieldDef = {
   path: string;
   label: string;
@@ -105,7 +105,7 @@ function valueAt(profile: UserProfile | null, path: string): unknown {
 
 function stringifyValue(value: unknown): string {
   if (Array.isArray(value)) return value.join('\n');
-  return String(value ?? '');
+  return toDisplayString(value);
 }
 
 function parseValue(raw: string, kind: FieldDef['kind']): unknown {
@@ -122,13 +122,13 @@ function formatValue(value: unknown): string {
   if (Array.isArray(value)) {
     if (!value.length) return '空';
     if (typeof value[0] === 'object' && value[0] !== null) {
-      return (value as Array<Record<string, unknown>>).map((v) => String(v.label || v.name || '?')).join('\n');
+      return (value as Array<Record<string, unknown>>).map((v) => toDisplayString(v.label || v.name) || '?').join('\n');
     }
     return value.join('、');
   }
   if (value == null || value === '') return '空';
   if (typeof value === 'object') return JSON.stringify(value);
-  return String(value);
+  return toDisplayString(value);
 }
 
 function statusBadge(status: InterviewWeakPointStatus): { label: string; color: string } {
@@ -468,7 +468,7 @@ export function MemoryPage() {
     const s = (profile?.memorySummaryStructured as Record<string, unknown>) || {};
     setSummaryDraft({
       stableFacts: ((s.stableFacts as string[]) || []).join('\n'),
-      rollingSummary: String(s.rollingSummary || ''),
+      rollingSummary: toDisplayString(s.rollingSummary),
       recentFocus: ((s.recentFocus as string[]) || []).join('\n'),
     });
     setEditingSummary(true);
@@ -496,7 +496,7 @@ export function MemoryPage() {
       const result = await updateMemoryProfile({
         path: 'memorySummaryStructured',
         operation: 'update',
-        value: structured as unknown as string,
+        value: structured,
         reason: '手动编辑长期摘要',
       });
       setProfile(result.profile);
@@ -695,10 +695,10 @@ export function MemoryPage() {
               ) : profile?.interviewWeakPointItems && profile.interviewWeakPointItems.length > 0 ? (
                 <div className="mt-3 grid gap-3">
                   {(() => {
-                    const activeItems = profile.interviewWeakPointItems!.filter(
+                    const activeItems = profile.interviewWeakPointItems.filter(
                       (item) => item.status === 'active' || item.status === 'improving',
                     );
-                    const historyItems = profile.interviewWeakPointItems!.filter(
+                    const historyItems = profile.interviewWeakPointItems.filter(
                       (item) => item.status === 'resolved' || item.status === 'stale' || item.status === 'dismissed',
                     );
                     return (
@@ -805,9 +805,9 @@ export function MemoryPage() {
               ) : profile?.memorySummaryStructured ? (
                 <div className="mt-3 space-y-2 text-sm">
                   {(() => {
-                    const s = profile.memorySummaryStructured as Record<string, unknown>;
+                    const s = profile.memorySummaryStructured;
                     const facts = (s.stableFacts as string[]) || [];
-                    const rolling = String(s.rollingSummary || '');
+                    const rolling = toDisplayString(s.rollingSummary);
                     const focus = (s.recentFocus as string[]) || [];
                     return (
                       <>

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 
 import { ToolManagementPage } from './ToolManagementPage';
-import { renderWithRouter } from '../test-utils';
+import { renderWithRouter, requestUrl, requestBody } from '../test-utils';
 
 const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
 
@@ -14,9 +14,11 @@ function jsonResponse(payload: unknown, status = 200) {
 }
 
 describe('ToolManagementPage', () => {
+  let confirmSpy: ReturnType<typeof vi.spyOn>;
+
   beforeEach(() => {
     fetchMock.mockReset();
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
   });
 
   afterEach(() => {
@@ -25,7 +27,7 @@ describe('ToolManagementPage', () => {
 
   it('renders and toggles RAG database collections', async () => {
     fetchMock.mockImplementation((input, init) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.includes('/api/tools/agent')) {
         return jsonResponse({
           tools: [
@@ -103,7 +105,7 @@ describe('ToolManagementPage', () => {
 
   it('deletes a RAG database collection after confirmation', async () => {
     fetchMock.mockImplementation((input, init) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.includes('/api/tools/agent')) {
         return jsonResponse({ tools: [] });
       }
@@ -144,12 +146,12 @@ describe('ToolManagementPage', () => {
         expect.objectContaining({ method: 'DELETE' }),
       );
     });
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('creference'));
+    expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining('creference'));
   });
 
   it('opens edit mode from the more menu and saves metadata', async () => {
     fetchMock.mockImplementation((input, init) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.includes('/api/tools/agent')) {
         return jsonResponse({ tools: [] });
       }
@@ -214,7 +216,7 @@ describe('ToolManagementPage', () => {
 
   it('shows an empty state when no RAG databases exist', async () => {
     fetchMock.mockImplementation((input) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.includes('/api/tools/agent')) {
         return jsonResponse({ tools: [] });
       }
@@ -234,13 +236,13 @@ describe('ToolManagementPage', () => {
 
   it('submits a URL RAG import from the dialog', async () => {
     fetchMock.mockImplementation((input, init) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.includes('/api/tools/agent')) {
         return jsonResponse({ tools: [] });
       }
       if (url.includes('/api/rag/imports') && init?.method === 'POST') {
         expect(init.headers).toEqual({ 'Content-Type': 'application/json' });
-        expect(JSON.parse(String(init.body))).toEqual({
+        expect(requestBody(init)).toEqual({
           collectionName: 'career_docs',
           description: 'Career pages',
           topics: 'jobs, resume',

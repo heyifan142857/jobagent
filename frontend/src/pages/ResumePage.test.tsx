@@ -5,7 +5,7 @@ import { vi } from 'vitest';
 import { ResumeLivePreview } from '../components/ResumeLivePreview';
 import { ResumePage } from './ResumePage';
 import { clearSessionFiles } from '../lib/fileSession';
-import { chooseSearchableOption, renderWithRouter } from '../test-utils';
+import { chooseSearchableOption, renderWithRouter, requestUrl, requestBody } from '../test-utils';
 
 const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
 
@@ -64,7 +64,7 @@ describe('ResumePage', () => {
     }> = [];
 
     fetchMock.mockImplementation((input, init) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.includes('/api/jobs/search')) {
         return jsonResponse(jobsPayload);
       }
@@ -87,11 +87,11 @@ describe('ResumePage', () => {
         });
       }
       if (url.includes('/api/resumes/generate/stream')) {
-        const payload = JSON.parse(String(init?.body)) as {
+        const payload = requestBody<{
           resumeAssetId?: number;
           phase?: string;
           reviewDecisions?: Array<{ itemId: string; decision: string }>;
-        };
+        }>(init);
         generatePayloads.push(payload);
         if (payload.phase === 'finalize') {
           return ndjsonResponse([
@@ -329,12 +329,12 @@ describe('ResumePage', () => {
     let generateResumeText = '';
 
     fetchMock.mockImplementation((input, init) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.includes('/api/jobs/search')) {
         return jsonResponse(jobsPayload);
       }
       if (url.includes('/api/resumes/generate/stream')) {
-        const payload = JSON.parse(String(init?.body)) as { resumeText?: string };
+        const payload = requestBody<{ resumeText?: string }>(init);
         generateResumeText = payload.resumeText ?? '';
         return ndjsonResponse([
           {
@@ -390,7 +390,7 @@ describe('ResumePage', () => {
     let uploadCalls = 0;
 
     fetchMock.mockImplementation((input) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.includes('/api/jobs/search')) {
         return jsonResponse(jobsPayload);
       }
@@ -462,7 +462,7 @@ describe('ResumePage', () => {
 
   it('renders markdown semantically in draft preview mode', async () => {
     fetchMock.mockImplementation((input) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.includes('/api/jobs/search')) {
         return jsonResponse(jobsPayload);
       }
@@ -550,7 +550,7 @@ describe('ResumePage', () => {
 
   it('counts only current review item decisions in draft progress', async () => {
     fetchMock.mockImplementation((input) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.includes('/api/jobs/search')) {
         return jsonResponse(jobsPayload);
       }
@@ -645,7 +645,7 @@ describe('ResumePage', () => {
 
   it('keeps the restored chat resume result constrained to the historical right column width', async () => {
     fetchMock.mockImplementation((input) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.includes('/api/jobs/search')) {
         return jsonResponse(jobsPayload);
       }
@@ -802,12 +802,12 @@ describe('ResumePage', () => {
     let rewritePayload: { reviewSessionId?: string; itemId?: string; supplementText?: string } | null = null;
 
     fetchMock.mockImplementation((input, init) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.includes('/api/jobs/search')) {
         return jsonResponse(jobsPayload);
       }
       if (url.includes('/api/resumes/review-item/rewrite')) {
-        const body = JSON.parse(String(init?.body));
+        const body = requestBody<{ reviewSessionId?: string; itemId?: string; supplementText?: string }>(init);
         rewritePayload = body;
         return jsonResponse({
           reviewItem: {

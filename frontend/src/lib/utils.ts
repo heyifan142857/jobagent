@@ -6,7 +6,7 @@ import type { ResumeSnapshot, TraceStep } from './types';
 export function extractResumeSnapshot(trace: TraceStep[]): ResumeSnapshot | null {
   // Iterate trace in reverse — return the most recent snapshot found
   for (let i = trace.length - 1; i >= 0; i--) {
-    const meta = trace[i].metadata as Record<string, unknown> | undefined;
+    const meta = trace[i].metadata;
     if (meta?.resumeSnapshot) {
       return meta.resumeSnapshot as ResumeSnapshot;
     }
@@ -83,4 +83,11 @@ export function finalizeTrace(currentTrace: TraceStep[], finalTrace: TraceStep[]
       summary: step.summary.replace(/^正在/, '已'),
     };
   });
+}
+
+export function toDisplayString(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  return JSON.stringify(value) ?? '';
 }

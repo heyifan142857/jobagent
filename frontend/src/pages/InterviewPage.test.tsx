@@ -6,7 +6,7 @@ import { vi } from 'vitest';
 import { InterviewPage } from './InterviewPage';
 import { ChatProvider } from '../lib/chatContext';
 import { clearSessionFiles } from '../lib/fileSession';
-import { chooseSearchableOption, renderWithRouter } from '../test-utils';
+import { chooseSearchableOption, renderWithRouter, requestUrl, requestBody } from '../test-utils';
 
 const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
 
@@ -59,7 +59,7 @@ describe('InterviewPage', () => {
     let uploadCalls = 0;
 
     fetchMock.mockImplementation((input) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.includes('/api/jobs/search')) {
         return jsonResponse(jobsPayload);
       }
@@ -198,7 +198,7 @@ describe('InterviewPage', () => {
 
   it('shows answer box after loading an in-progress history interview', async () => {
     fetchMock.mockImplementation((input) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.includes('/api/jobs/search')) {
         return jsonResponse(jobsPayload);
       }
@@ -251,7 +251,7 @@ describe('InterviewPage', () => {
     sessionStorage.setItem('jobagent:interview:linkedChatSessionId', '9');
 
     fetchMock.mockImplementation((input) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.includes('/api/chat/sessions/9/abandon-interview')) {
         abandonCalls += 1;
         return jsonResponse({ ok: true, sessionId: 9 });
@@ -313,7 +313,7 @@ describe('InterviewPage', () => {
   it.each([false, true])('starts once under StrictMode (confirm first: %s)', async (structured) => {
     let startCalls = 0;
     fetchMock.mockImplementation((input, init) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.includes('/api/jobs/search')) {
         return jsonResponse(jobsPayload);
       }
@@ -325,7 +325,7 @@ describe('InterviewPage', () => {
       }
       if (url.includes('/api/interviews/start/stream')) {
         startCalls += 1;
-        const body = JSON.parse(String(init?.body ?? '{}')) as { metadata?: Record<string, unknown> };
+        const body = requestBody<{ metadata?: Record<string, unknown> }>(init);
         expect(body.metadata?.launchId).toBe('launch-from-chat-1');
         return ndjsonResponse([
           {

@@ -163,7 +163,7 @@ describe('TraceTimeline', () => {
     expect(link).toHaveClass('break-all');
   });
 
-  it('shows a running placeholder before backend trace arrives', async () => {
+  it('shows a running placeholder before backend trace arrives', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(() =>

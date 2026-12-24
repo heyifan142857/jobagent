@@ -133,7 +133,7 @@ export function SearchableSelect({
     <div
       className={cn('w-full', className)}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
           commitDraftValue();
         }
       }}

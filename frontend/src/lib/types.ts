@@ -310,7 +310,7 @@ export type PendingMemoryUpdate = {
   reason: string;
   evidence: string[];
   confidence?: number | null;
-  status: 'pending' | 'accepted' | 'rejected' | string;
+  status: 'pending' | 'accepted' | 'rejected' | (string & {});
   decidedAt?: string | null;
   createdAt: string;
   updatedAt?: string | null;
@@ -465,7 +465,7 @@ export type AgentToolInfo = {
   displayName: string;
   description: string;
   category: string;
-  risk: 'low' | 'medium' | 'high' | string;
+  risk: 'low' | 'medium' | 'high' | (string & {});
   tags: string[];
   llmExposed: boolean;
   requiresConfirmation: boolean;
@@ -486,9 +486,9 @@ export type RagCollectionInfo = {
 
 export type RagImportTask = {
   taskId: string;
-  status: 'queued' | 'running' | 'succeeded' | 'failed' | string;
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | (string & {});
   collectionName: string;
-  sourceType: 'upload' | 'url' | string;
+  sourceType: 'upload' | 'url' | (string & {});
   totalItems: number;
   processedItems: number;
   documentCount: number;
@@ -520,7 +520,7 @@ export type ChatResponse = {
   sessionId?: number | null;
   message: string;
   actions: ChatAction[];
-  activeSpecialist?: 'match' | 'resume' | 'chat' | 'orchestrator' | string | null;
+  activeSpecialist?: 'match' | 'resume' | 'chat' | 'orchestrator' | (string & {}) | null;
   match: MatchResponse | null;
   resume: ResumeResponse | null;
   interview: InterviewResponse | null;

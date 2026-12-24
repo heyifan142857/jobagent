@@ -4,7 +4,7 @@ import { vi } from 'vitest';
 
 import { HomePage } from './HomePage';
 import { clearSessionFiles } from '../lib/fileSession';
-import { chooseSearchableOption, renderWithRouter } from '../test-utils';
+import { chooseSearchableOption, renderWithRouter, requestUrl } from '../test-utils';
 
 const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
 
@@ -57,7 +57,7 @@ describe('HomePage', () => {
     let previewCalls = 0;
 
     fetchMock.mockImplementation((input) => {
-      const url = String(input);
+      const url = requestUrl(input);
       if (url.includes('/api/jobs/search')) {
         return jsonResponse(jobsPayload);
       }

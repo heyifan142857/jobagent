@@ -20,6 +20,7 @@ import {
   Pin,
   RefreshCw,
   Send,
+  Square,
   Sparkles,
   Target,
   ThumbsDown,
@@ -36,17 +37,18 @@ import {
   exportResume,
   fetchChatSession,
   fetchChatSessions,
+  fetchJobs,
   generateResumeStream,
   parseResumeUpload,
   rewriteReviewItem,
   sendChatStream,
   updateChatSession,
   fetchMemoryConfig,
+  isAbortError,
   fetchPendingMemoryUpdates,
   updateMemoryConfig,
 } from '../lib/api';
 import { normalizeTargetRole } from '../lib/targetRole';
-import { fetchJobs } from '../lib/api';
 import { useChatContext, type MessageMeta } from '../lib/chatContext';
 import { syncWorkflowStoresFromChatResume } from '../lib/syncWorkflowStoresFromChatResume';
 import type {
@@ -466,6 +468,7 @@ export function ChatPage() {
   const [profileReady, setProfileReady] = useState(false);
   const [interviewEntryChoice, setInterviewEntryChoice] = useState<InterviewEntryChoice | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const chatStreamAbortRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const roleOptions = useMemo(() => jobs.map((job) => ({ value: job.title, label: job.title })), [jobs]);
 
@@ -644,7 +647,7 @@ export function ChatPage() {
         if (sessionId) {
           // 已有 sessionId：恢复该会话并拉取会话列表
           const [session] = await Promise.all([fetchChatSession(sessionId), refreshSessions()]);
-          await applySession(session, { preserveRichMessages: true, preserveStreamTrace: true });
+          applySession(session, { preserveRichMessages: true, preserveStreamTrace: true });
           void refreshPendingMemoryUpdates();
           return;
         }
@@ -662,7 +665,7 @@ export function ChatPage() {
           return;
         }
         const session = await fetchChatSession(target.id);
-        await applySession(session);
+        applySession(session);
         void refreshPendingMemoryUpdates();
       } catch {
         setProfileReady(true);
@@ -812,6 +815,8 @@ export function ChatPage() {
     setStreamTrace([]);
     setChatDurationMs(null);
     const startedAt = readNowMs();
+    const abortController = new AbortController();
+    chatStreamAbortRef.current = abortController;
     const updateStreamingAssistant = (updater: (message: MessageMeta) => MessageMeta) => {
       setMessages((prev) => {
         const next = [...prev];
@@ -870,6 +875,7 @@ export function ChatPage() {
               content: `${current.content}${delta}`,
             }));
           },
+          signal: abortController.signal,
         },
       );
 
@@ -911,20 +917,31 @@ export function ChatPage() {
       }
       void refreshSessions();
       void refreshPendingMemoryUpdates();
-    } catch {
-      updateStreamingAssistant(() => ({
-        role: 'assistant',
-        content: '抱歉，处理时出现了问题，请稍后再试。',
-        streaming: false,
-      }));
+    } catch (error) {
+      if (abortController.signal.aborted || isAbortError(error)) {
+        updateStreamingAssistant((current) => ({
+          ...current,
+          content: current.content.trim() ? current.content : '已停止生成。',
+          streaming: false,
+        }));
+      } else {
+        updateStreamingAssistant(() => ({
+          role: 'assistant',
+          content: '抱歉，处理时出现了问题，请稍后再试。',
+          streaming: false,
+        }));
+      }
     } finally {
+      if (chatStreamAbortRef.current === abortController) {
+        chatStreamAbortRef.current = null;
+      }
       setChatDurationMs(readNowMs() - startedAt);
       setLoading(false);
       inputRef.current?.focus();
     }
   }
 
-  async function handleNewSession() {
+  function handleNewSession() {
     clearAll();
     setSessionId(null);
     setMessages([]);
@@ -964,7 +981,7 @@ export function ChatPage() {
       setSessionsError('');
       setEditingSessionId(null);
       setInterviewEntryChoice(null);
-      await handleNewSession();
+      handleNewSession();
     } catch {
       setSessionsError('删除所有会话失败，请重试。');
     } finally {
@@ -1104,7 +1121,7 @@ export function ChatPage() {
     if (profile.skills.length) {
       state.skills = profile.skills;
     }
-    const dataSource = msg as ChatResumeReviewMeta | undefined;
+    const dataSource: ChatResumeReviewMeta | undefined = msg;
     if (actionType === 'generate_resume' && dataSource?.resumeData) {
       state.resumeResult = dataSource.resumeData;
       if (dataSource.resumeReviewDecisions) {
@@ -1165,7 +1182,7 @@ export function ChatPage() {
   ) {
     clearFlowSessionState('start_interview');
     const interviewLaunchId = createInterviewLaunchId(sessionId, prompt);
-    navigate('/interview', {
+    void navigate('/interview', {
       state: {
         ...buildFlowState('start_interview', msg, interviewConfig),
         launchMode: 'page_structured',
@@ -1217,7 +1234,7 @@ export function ChatPage() {
     if (actionType === 'start_interview') {
       if (flowExtra?.targetJobId) {
         clearFlowSessionState('start_interview');
-        navigate('/interview', {
+        void navigate('/interview', {
           state: {
             ...buildFlowState('start_interview', msg, undefined, flowExtra),
             launchMode: 'page_structured',
@@ -1234,7 +1251,7 @@ export function ChatPage() {
       return;
     }
     clearFlowSessionState(actionType);
-    navigate(flow.path, { state: buildFlowState(actionType, msg, undefined, flowExtra) });
+    void navigate(flow.path, { state: buildFlowState(actionType, msg, undefined, flowExtra) });
   }
 
   function handleSelectRole(role: string) {
@@ -1552,7 +1569,7 @@ export function ChatPage() {
             className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm transition-colors focus-within:border-brand-400 focus-within:ring-2 focus-within:ring-brand-500/15"
             onSubmit={(event) => {
               event.preventDefault();
-              handleSend();
+              void handleSend();
             }}
           >
             <Button
@@ -1589,22 +1606,36 @@ export function ChatPage() {
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
-                  handleSend();
+                  void handleSend();
                 }
               }}
               className="min-h-10 flex-1 resize-none border-0 bg-transparent px-2 py-2 shadow-none focus:border-transparent focus:ring-0"
               rows={1}
             />
-            <Button
-              type="submit"
-              size="icon"
-              variant="accent"
-              className="size-10 shrink-0 rounded-lg"
-              disabled={loading || !input.trim()}
-              aria-label="发送消息"
-            >
-              <Send className="size-4" />
-            </Button>
+            {loading ? (
+              <Button
+                type="button"
+                size="icon"
+                variant="secondary"
+                className="size-10 shrink-0 rounded-lg"
+                onClick={() => chatStreamAbortRef.current?.abort()}
+                title="停止生成"
+                aria-label="停止生成"
+              >
+                <Square className="size-3.5" />
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                size="icon"
+                variant="accent"
+                className="size-10 shrink-0 rounded-lg"
+                disabled={!input.trim()}
+                aria-label="发送消息"
+              >
+                <Send className="size-4" />
+              </Button>
+            )}
           </form>
         </CardContent>
       </Card>
