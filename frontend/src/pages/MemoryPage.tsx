@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 
 import {
+  acceptAllPendingMemoryUpdates,
   archiveResumeAsset,
   clearMemory,
   type MemoryNote,
@@ -264,6 +265,8 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
   const [clearing, setClearing] = useState(false);
   const [notice, setNotice] = useState('');
   const [pending, setPending] = useState<PendingMemoryUpdate[]>([]);
+  const [acceptingAll, setAcceptingAll] = useState(false);
+  const [autoWriteEnabled, setAutoWriteEnabled] = useState(true);
   const [events, setEvents] = useState<UserProfileEvent[]>([]);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -293,6 +296,7 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
       setProfile(profilePayload.profile);
       setNotes(profilePayload.notes ?? []);
       setPending(pendingItems);
+      setAutoWriteEnabled(profilePayload.config?.profile_write ?? true);
       setEvents(eventItems);
       setDrafts(
         Object.fromEntries(
@@ -402,6 +406,20 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
     }
   }
 
+  async function acceptLegacyPending() {
+    setAcceptingAll(true);
+    setError('');
+    try {
+      const result = await acceptAllPendingMemoryUpdates(sessionId);
+      setNotice(`已自动写入 ${result.acceptedCount} 条历史记忆建议。`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '批量写入失败，请稍后重试。');
+    } finally {
+      setAcceptingAll(false);
+    }
+  }
+
   const summary = useMemo(
     () => ({
       skills: profile?.skills?.length ?? 0,
@@ -410,9 +428,9 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
         profile?.interviewWeakPointItems?.filter((i) => i.status === 'active' || i.status === 'improving').length ??
         profile?.interviewWeakPoints?.length ??
         0,
-      pending: pending.length,
+      historyCount: events.length,
     }),
-    [profile, pending.length],
+    [profile, events.length],
   );
 
   const initialDrafts = useMemo(
@@ -658,8 +676,8 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
               <Clock3 className="size-5" />
             </div>
             <div>
-              <p className="text-xs text-slate-500">待确认</p>
-              <p className="text-xl font-semibold">{summary.pending}</p>
+              <p className="text-xs text-slate-500">更新记录</p>
+              <p className="text-xl font-semibold">{summary.historyCount}</p>
             </div>
           </div>
         </CardContent>
@@ -683,7 +701,7 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
           独立记忆
         </Button>
         <Button variant={view === 'memory' ? 'default' : 'outline'} onClick={() => setView('memory')}>
-          待确认与历史（{pending.length}）
+          更新历史
         </Button>
       </div>
       <div>
@@ -700,7 +718,7 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
           <CardHeader className="flex flex-row items-center justify-between">
             <div>
               <CardTitle>长期画像</CardTitle>
-              <CardDescription>列表字段支持一行一个，也可用英文逗号分隔。</CardDescription>
+              <CardDescription>列表字段支持一行一个，也可用英文逗号分隔。长期记忆自动写入当前{autoWriteEnabled ? '已开启' : '已关闭'}。</CardDescription>
             </div>
             {dirtyFields.length > 0 && (
               <Button
@@ -881,25 +899,38 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
                 )}
               </div>
               <p className="mt-3 whitespace-pre-wrap text-sm text-slate-700">
-                {profile?.memorySummary || '暂无已确认的摘要。'}
+                {profile?.memorySummary || '暂无长期摘要。'}
               </p>
             </div>
           </CardContent>
         </Card>
 
         <div className={view === 'memory' ? 'grid gap-6 lg:grid-cols-2 items-start' : 'hidden'}>
-          <Card>
-            <CardHeader>
-              <CardTitle>待确认更新</CardTitle>
-              <CardDescription>来自简历上传、面试复盘等流程的长期记忆建议。</CardDescription>
-            </CardHeader>
-            <CardContent className="grid gap-3">
-              {dirtyFields.length || editingWeakPoints ? (
-                <p className="text-sm text-amber-700">画像有未保存的编辑，请先返回用户画像保存，再处理建议。</p>
-              ) : pending.length === 0 ? (
-                <p className="text-sm text-slate-500">暂无待确认更新。</p>
-              ) : (
-                pending.map((item) => (
+          {pending.length > 0 && (
+            <Card className="border-brand-200 bg-brand-50/30">
+              <CardHeader>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <CardTitle>此前保存的待确认建议（{pending.length}）</CardTitle>
+                    <CardDescription className="mt-1">
+                      现在开启沉淀即会自动写入；这些是你之前留下的建议，可一键全部写入或逐条忽略。
+                    </CardDescription>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="accent"
+                    disabled={acceptingAll || dirtyFields.length > 0 || editingWeakPoints}
+                    onClick={() => void acceptLegacyPending()}
+                  >
+                    {acceptingAll ? '写入中…' : '一键全部写入'}
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="grid max-h-96 gap-3 overflow-y-auto pr-1">
+                {dirtyFields.length || editingWeakPoints ? (
+                  <p className="text-sm text-amber-700">画像有未保存的编辑，请先返回用户画像保存。</p>
+                ) : null}
+                {pending.map((item) => (
                   <PendingUpdateCard
                     sessionId={sessionId}
                     key={item.id}
@@ -908,15 +939,15 @@ function SessionMemory({ sessionId }: { sessionId: number | null }) {
                       void loadAll();
                     }}
                   />
-                ))
-              )}
-            </CardContent>
-          </Card>
+                ))}
+              </CardContent>
+            </Card>
+          )}
 
-          <Card>
+          <Card className={pending.length ? '' : 'lg:col-span-2'}>
             <CardHeader>
               <CardTitle>更新历史</CardTitle>
-              <CardDescription>最近写入长期画像的操作记录。</CardDescription>
+              <CardDescription>自动与手动写入长期画像的操作记录，均可回到上方画像字段直接修正。</CardDescription>
             </CardHeader>
             <CardContent className="grid max-h-80 gap-3 overflow-y-auto pr-2">
               {events.length === 0 ? (

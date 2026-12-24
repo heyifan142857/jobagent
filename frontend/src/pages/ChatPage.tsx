@@ -7,7 +7,6 @@ import {
   fetchChatSessions,
   fetchJobs,
   fetchMemoryConfig,
-  fetchPendingMemoryUpdates,
   fetchResumeAssets,
   isAbortError,
   parseResumeUpload,
@@ -39,7 +38,6 @@ import { Textarea } from '@/components/ui/textarea';
 import { ResumeLivePreview } from '@/components/ResumeLivePreview';
 import { SearchableSelect } from '@/components/SearchableSelect';
 import { SessionDrawer } from '@/components/SessionDrawer';
-import { PendingUpdateCard } from '@/components/PendingUpdateCard';
 import { VoiceInputButton } from '@/components/VoiceInputButton';
 import { MessageBubble } from '@/features/chat/components/MessageBubble';
 import {
@@ -70,7 +68,6 @@ import type {
   InterviewFlowExtra,
   InterviewRecommendationConfig,
   InterviewRecommendationType,
-  MemoryUpdateItem,
 } from '@/features/chat/utils';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
@@ -120,9 +117,6 @@ export function ChatPage() {
   const [resumeBindingLoading, setResumeBindingLoading] = useState(false);
   const [resumeBindingError, setResumeBindingError] = useState('');
   const [loadingSession, setLoadingSession] = useState(false);
-  const [pendingMemoryUpdates, setPendingMemoryUpdates] = useState<MemoryUpdateItem[]>([]);
-  const [pendingMemoryLoading, setPendingMemoryLoading] = useState(false);
-  const [pendingMemoryError, setPendingMemoryError] = useState('');
   const [memoryConfigEnabled, setMemoryConfigEnabled] = useState(true);
   const [profileWriteEnabled, setProfileWriteEnabled] = useState(true);
   const [memoryConfigLoading, setMemoryConfigLoading] = useState(false);
@@ -136,6 +130,7 @@ export function ChatPage() {
   const roleOptions = useMemo(() => jobs.map((job) => ({ value: job.title, label: job.title })), [jobs]);
 
   const interviewResultInjected = useRef(false);
+  const resumeHandoffInjected = useRef(false);
   const initialSessionLoaded = useRef(false);
 
   const refreshSessions = useCallback(async () => {
@@ -152,40 +147,6 @@ export function ChatPage() {
       setSessionsLoading(false);
     }
   }, []);
-
-  const pendingRequest = useRef(0);
-  const refreshPendingMemoryUpdates = useCallback(async () => {
-    const request = ++pendingRequest.current;
-    setPendingMemoryLoading(true);
-    setPendingMemoryError('');
-    try {
-      const fetched = await fetchPendingMemoryUpdates({ sessionId });
-      if (request !== pendingRequest.current) return;
-      setPendingMemoryUpdates(
-        fetched.map((item) => ({
-          id: item.id,
-          path: item.path,
-          sourceType: item.sourceType,
-          operation: item.operation,
-          reason: item.reason,
-          status: item.status,
-          confidence: item.confidence,
-          newValue: item.newValue,
-          oldValue: item.oldValue,
-          evidence: item.evidence,
-        })),
-      );
-    } catch {
-      setPendingMemoryError('待确认记忆加载失败，请稍后重试。');
-    } finally {
-      if (request === pendingRequest.current) setPendingMemoryLoading(false);
-    }
-  }, [sessionId]);
-
-  useEffect(() => {
-    setPendingMemoryUpdates([]);
-    void refreshPendingMemoryUpdates();
-  }, [refreshPendingMemoryUpdates]);
 
   const refreshMemoryConfig = useCallback(async () => {
     setMemoryConfigLoading(true);
@@ -350,7 +311,6 @@ export function ChatPage() {
           } else {
             applySession(session, { preserveRichMessages: true, preserveStreamTrace: true });
           }
-          void refreshPendingMemoryUpdates();
           return;
         }
         if (messages.length > 0) {
@@ -363,15 +323,12 @@ export function ChatPage() {
         const target = fetched[0];
         if (!target) {
           setProfileReady(true);
-          void refreshPendingMemoryUpdates();
           return;
         }
         const session = await fetchChatSession(target.id);
         applySession(session);
-        void refreshPendingMemoryUpdates();
       } catch {
         setProfileReady(true);
-        void refreshPendingMemoryUpdates();
       }
     }
 
@@ -383,6 +340,7 @@ export function ChatPage() {
   useEffect(() => {
     const state = location.state as {
       fromChat?: boolean;
+      resumeHandoff?: boolean;
       interviewResult?: {
         status: string;
         overallScore: number | null;
@@ -411,10 +369,20 @@ export function ChatPage() {
       setMessages((prev) => [...prev, { role: 'assistant', content: parts.join('\n') }]);
     }
 
-    if (state?.interviewResult) {
+    if (state?.resumeHandoff && !resumeHandoffInjected.current) {
+      resumeHandoffInjected.current = true;
+      setInput('基于当前简历修改：');
+      window.setTimeout(() => {
+        inputRef.current?.focus();
+        const length = inputRef.current?.value.length ?? 0;
+        inputRef.current?.setSelectionRange(length, length);
+      }, 250);
+    }
+
+    if (state?.interviewResult || state?.resumeHandoff) {
       window.history.replaceState({}, '');
     }
-  }, [location.state, setMessages]);
+  }, [location.state, setInput, setMessages]);
 
   const loadJobs = useCallback(async () => {
     if (jobs.length > 0) {
@@ -473,7 +441,6 @@ export function ChatPage() {
         }));
       }
       void refreshSessions();
-      void refreshPendingMemoryUpdates();
       setResumeText(result.extractedText);
       syncWorkflowStoresFromChatResume(result, file.name, {
         targetRoleHint: profile.targetRole?.trim() || undefined,
@@ -483,7 +450,9 @@ export function ChatPage() {
         ...prev,
         {
           role: 'assistant',
-          content: `简历「${file.name}」已上传并解析成功，已更新当前会话画像；涉及长期画像的改动会先进入右侧“待确认记忆更新”，确认后才会写入长期档案。现在你可以告诉我想做什么了！`,
+          content: profileWriteEnabled
+              ? `简历「${file.name}」已上传并解析成功，当前会话简历已更新，相关长期记忆也已按你的设置自动写入，可在「记忆管理」查看或调整。`
+              : `简历「${file.name}」已上传并解析成功，已更新当前会话简历；长期记忆自动写入当前已关闭，本次只影响当前会话。`,
           actions: [
             { actionType: 'match_jobs', description: '帮我匹配适合的岗位' },
             { actionType: 'generate_resume', description: '优化我的简历' },
@@ -650,7 +619,6 @@ export function ChatPage() {
         });
       }
       void refreshSessions();
-      void refreshPendingMemoryUpdates();
     } catch (error) {
       const finishedDurationMs = readNowMs() - startedAt;
       if (abortController.signal.aborted || isAbortError(error)) {
@@ -1159,12 +1127,12 @@ export function ChatPage() {
               disabled={memoryConfigLoading || memoryConfigSaving}
               title={
                 profileWriteEnabled
-                  ? '本会话沉淀长期记忆：已开启，上传简历会生成待确认更新。点击关闭。'
-                  : '本会话沉淀长期记忆：已关闭，上传简历仅影响当前会话。点击开启。'
+                  ? '长期记忆自动写入：已开启，简历与对话中的稳定信息会直接写入长期档案，可在记忆管理中查看或调整。点击关闭。'
+                  : '长期记忆自动写入：已关闭，新信息只保留在当前会话。点击开启。'
               }
             >
               <span className={cn('size-1.5 rounded-full', profileWriteEnabled ? 'bg-emerald-500' : 'bg-slate-300')} />
-              沉淀
+              自动写入
             </button>
           </div>
         </CardHeader>
@@ -1235,6 +1203,14 @@ export function ChatPage() {
                 profile={profile}
                 onAction={handleAction}
                 onNavigate={handleNavigateToFlow}
+                onPrefillInput={(text) => {
+                  setInput(text);
+                  window.setTimeout(() => {
+                    inputRef.current?.focus();
+                    const length = inputRef.current?.value.length ?? 0;
+                    inputRef.current?.setSelectionRange(length, length);
+                  }, 0);
+                }}
                 onMessageUpdate={handleBubbleMessageUpdate}
                 onStreamTrace={handleBubbleStreamTrace}
                 autoCollapseTrace={settings.autoCollapseTrace}
@@ -1647,41 +1623,6 @@ export function ChatPage() {
             </div>
           </CardContent>
         </Card>
-
-        {pendingMemoryUpdates.length > 0 || pendingMemoryError ? (
-          <Card className="min-w-0 border-brand-200 bg-brand-50/40">
-            <CardHeader className="pb-3">
-              <div className="flex items-center justify-between gap-2">
-                <CardTitle className="text-sm">待确认记忆更新</CardTitle>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    void refreshPendingMemoryUpdates();
-                  }}
-                  disabled={pendingMemoryLoading}
-                >
-                  刷新
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent className="min-w-0 space-y-3 text-xs text-slate-600">
-              {pendingMemoryError ? <p className="text-red-500">{pendingMemoryError}</p> : null}
-              {pendingMemoryUpdates.map((item) => (
-                <PendingUpdateCard
-                  sessionId={sessionId}
-                  key={item.id}
-                  item={item as unknown as import('@/lib/types').PendingMemoryUpdate}
-                  compact
-                  onDecided={() => {
-                    void refreshPendingMemoryUpdates();
-                  }}
-                />
-              ))}
-            </CardContent>
-          </Card>
-        ) : null}
 
         <Card>
           <CardHeader>

@@ -1,10 +1,8 @@
-import { exportResume, generateResumeStream, rewriteReviewItem } from '@/lib/api';
+import { exportResume, generateResumeStream } from '@/lib/api';
 import type { MessageMeta } from '@/lib/chatContext';
 import {
   type ChatAction,
   type MatchItem,
-  type ResumeReviewDecision,
-  type ResumeReviewItem,
   type ResumeResponse,
   type TraceStep,
 } from '@/lib/types';
@@ -20,31 +18,25 @@ import {
   actionButtonLabel,
   buildInterviewConfigFromMatch,
 } from '@/features/chat/utils';
-import type { ChatResumeReviewMeta, InterviewFlowExtra } from '@/features/chat/utils';
+import type { InterviewFlowExtra } from '@/features/chat/utils';
 import { AssistantMarkdown } from '@/features/chat/components/AssistantMarkdown';
 import { AgentTraceBlock } from '@/features/chat/components/AgentTraceBlock';
 
-import { reviewEditorReducer, withLocalKeys } from '@/features/chat/reviewEditor';
 
-import { useEffect, useMemo, useState, memo, useReducer } from 'react';
+import { useEffect, useMemo, useState, memo } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import {
   ArrowRight,
   Bot,
   Check,
-  ChevronDown,
-  ChevronUp,
   Download,
   FileText,
   Loader2,
   MessageSquare,
-  RefreshCw,
   Sparkles,
   Target,
-  ThumbsDown,
   User,
-  X,
 } from 'lucide-react';
 
 function MatchResultsBubbleSection({
@@ -150,13 +142,14 @@ function MatchResultsBubbleSection({
   );
 }
 
-function ResumeReviewBubbleSection({
+function ResumeBubbleSection({
   msg,
   messageIndex,
   sessionId,
   resumeText,
   profile,
   onNavigate,
+  onPrefillInput,
   onMessageUpdate,
   onStreamTrace,
 }: {
@@ -166,585 +159,214 @@ function ResumeReviewBubbleSection({
   resumeText: string | null;
   profile: { targetRole: string; skills: string[]; name: string };
   onNavigate: (actionType: string, meta?: MessageMeta) => void;
+  onPrefillInput?: (text: string) => void;
   onMessageUpdate: (index: number, updater: (msg: MessageMeta) => MessageMeta) => void;
   onStreamTrace: (steps: TraceStep[], messageIndex: number) => void;
 }) {
-  const resumeData = msg.resumeData;
-  const reviewItems: ResumeReviewItem[] = useMemo(() => resumeData?.reviewItems ?? [], [resumeData?.reviewItems]);
-  const reviewSessionId = resumeData?.reviewSessionId ?? null;
-
-  // ── Augment items with guaranteed-unique local keys ──
-  // ── Review state (managed by reducer to avoid cascading renders) ──
-  const [editorState, dispatchEditor] = useReducer(reviewEditorReducer, reviewItems, (initial) => ({
-    decisions: {},
-    supplementTexts: {},
-    showSupplementInput: null,
-    items: withLocalKeys(initial),
-  }));
-  const { decisions, supplementTexts, showSupplementInput, items: localItems } = editorState;
-
-  const [rewritingItemId, setRewritingItemId] = useState<string | null>(null);
+  const resumeData = msg.resumeData!;
+  const variant =
+    resumeData.optimizedResume ??
+    resumeData.reviewPreviewResume ??
+    resumeData.targetedResume ??
+    resumeData.baseResume;
+  const modifications = resumeData.modifications ?? [];
+  const [expanded, setExpanded] = useState(false);
+  const [showChanges, setShowChanges] = useState(false);
+  const [exporting, setExporting] = useState<string | null>(null);
   const [finalizing, setFinalizing] = useState(false);
-  const [finalizedResume, setFinalizedResume] = useState<ResumeResponse | null>(null);
-  const [finalizeError, setFinalizeError] = useState('');
-  const [collapsed, setCollapsed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    dispatchEditor({ type: 'itemsSynced', items: withLocalKeys(reviewItems) });
-  }, [reviewItems]);
-
-  const decidedCount = Object.keys(decisions).length;
-  const totalCount = localItems.length;
-  const allDecided =
-    totalCount > 0 &&
-    localItems.every((item) => {
-      const d = decisions[item._localKey];
-      return d === 'accept' || d === 'reject';
-    });
-  const progressPct = totalCount > 0 ? Math.round((decidedCount / totalCount) * 100) : 0;
-
-  function sectionLabel(section: string, reviewType?: string) {
-    if (reviewType === 'enrichment') return 'AI 丰富化';
-    const map: Record<string, string> = {
-      fact_check: '事实核验',
-      project: '项目经历',
-      internship: '实习经验',
-      experience: '工作经历',
-      summary: '个人简介',
-      skill: '技能',
-    };
-    return map[section] ?? section;
-  }
-
-  function riskBadge(riskLevel: string, reviewType?: string) {
-    if (reviewType === 'enrichment') return { cls: 'bg-purple-100 text-purple-700', label: '虚构详情' };
-    if (riskLevel === 'high') return { cls: 'bg-red-100 text-red-700', label: '高风险' };
-    if (riskLevel === 'medium') return { cls: 'bg-amber-100 text-amber-700', label: '中风险' };
-    return { cls: 'bg-slate-100 text-slate-600', label: '低风险' };
-  }
-
-  // ── Decision handlers (use _localKey for local state, item.id for API) ──
-  function handleAccept(localKey: string) {
-    dispatchEditor({ type: 'accept', localKey });
-  }
-
-  function handleReject(localKey: string) {
-    dispatchEditor({ type: 'reject', localKey });
-  }
-
-  function handleSupplementStart(localKey: string) {
-    dispatchEditor({ type: 'supplementStart', localKey });
-  }
-
-  async function handleSupplementSubmit(localKey: string, backendId: string) {
-    const text = (supplementTexts[localKey] ?? '').trim();
-    if (!text || !reviewSessionId) return;
-
-    setRewritingItemId(localKey);
+  async function handleExport(format: 'DOCX' | 'PDF') {
+    if (!variant) return;
+    setExporting(format);
+    setError(null);
     try {
-      const result = await rewriteReviewItem({
-        reviewSessionId,
-        itemId: backendId,
-        supplementText: text,
-      });
-      dispatchEditor({ type: 'supplementApplied', localKey, newItem: result.reviewItem });
-      if (result.trace) {
-        onStreamTrace(result.trace, messageIndex);
-      }
-    } catch (err) {
-      console.error('rewriteReviewItem failed', err);
+      const { blob, fileName } = await exportResume({ title: variant.title, markdown: variant.markdown, format });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = fileName;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      setError('导出失败，请稍后重试。');
     } finally {
-      setRewritingItemId(null);
+      setExporting(null);
     }
   }
 
-  function handleUndoDecision(localKey: string) {
-    dispatchEditor({ type: 'undoDecision', localKey });
-  }
-
-  function handleCancelSupplement(localKey: string) {
-    dispatchEditor({ type: 'supplementCancel', localKey });
-  }
-
-  // ── Finalize handler ──
-  async function handleFinalize() {
+  async function handleAutoFinalizeLegacy() {
+    const reviewSessionId = resumeData.reviewSessionId;
     if (!reviewSessionId || finalizing) return;
-
-    // Build localKey → backendId mapping for sending decisions to API
-    const localToBackend = new Map<string, string>();
-    for (const item of localItems) {
-      localToBackend.set(item._localKey, item.id);
-    }
-
-    const decisionEntries: ResumeReviewDecision[] = Object.entries(decisions)
-      .filter(([, d]) => d === 'accept' || d === 'reject')
-      .map(([localKey, decision]) => ({
-        itemId: localToBackend.get(localKey) ?? localKey,
-        decision: decision as 'accept' | 'reject',
-      }));
-
-    if (decisionEntries.length === 0) return;
-
-    // Build backendId → decision map for carrying decisions across finalize rounds
-    const decisionsByBackendId = new Map<string, 'accept' | 'reject' | 'supplement'>();
-    for (const item of localItems) {
-      const d = decisions[item._localKey];
-      if (d && item.id) {
-        decisionsByBackendId.set(item.id, d);
-      }
-    }
-
     setFinalizing(true);
-    setFinalizeError('');
-
+    setError(null);
     try {
-      const response = await generateResumeStream(
-        {
-          candidate: {
-            name: profile.name || '同学',
-            targetRole: profile.targetRole || '',
-            skills: profile.skills,
-            projects: [],
-            summary: resumeText ? resumeText.slice(0, 4000) : undefined,
+      let response: ResumeResponse = resumeData;
+      let currentSessionId = reviewSessionId;
+      for (let attempt = 0; attempt < 3 && response.status === 'needs_review'; attempt += 1) {
+        const decisions = (response.reviewItems ?? []).map((item) => ({
+          itemId: item.id,
+          decision: item.status === 'needs_evidence' || item.reviewType === 'fact_check' ? ('reject' as const) : ('accept' as const),
+        }));
+        response = await generateResumeStream(
+          {
+            candidate: {
+              name: profile.name || '同学',
+              targetRole: profile.targetRole || '',
+              skills: profile.skills,
+              projects: [],
+              summary: resumeText ? resumeText.slice(0, 4000) : undefined,
+            },
+            resumeText: resumeText ?? '',
+            phase: 'finalize',
+            reviewSessionId: currentSessionId,
+            reviewDecisions: decisions,
+            conversationSessionId: sessionId ?? undefined,
           },
-          resumeText: resumeText ?? '',
-          phase: 'finalize',
-          reviewSessionId,
-          reviewDecisions: decisionEntries,
-          conversationSessionId: sessionId ?? undefined,
-        },
-        {
-          onTraceStep: (step) => onStreamTrace([step], messageIndex),
-        },
-      );
-
-      if (response.status === 'completed') {
-        setFinalizedResume(response);
-        // Update the message with the final resume data
-        onMessageUpdate(messageIndex, (current) => ({
-          ...current,
-          resumeData: response,
-          actions: [...(current.actions ?? []).filter((a) => a.actionType !== 'generate_resume')],
-        }));
-      } else if (response.status === 'needs_review') {
-        // New review items surfaced — carry over decisions by backend item.id
-        const newItems = withLocalKeys(response.reviewItems ?? []);
-        const kept: Record<string, 'accept' | 'reject' | 'supplement'> = {};
-        for (const item of newItems) {
-          const prevDecision = item.id ? decisionsByBackendId.get(item.id) : undefined;
-          if (prevDecision) {
-            kept[item._localKey] = prevDecision;
-          }
-        }
-        dispatchEditor({ type: 'roundUpdated', items: newItems, decisions: kept });
-        // Update the message with new review data
-        onMessageUpdate(messageIndex, (current) => ({
-          ...current,
-          resumeData: response,
-        }));
+          { onTraceStep: (step) => onStreamTrace([step], messageIndex) },
+        );
+        if (response.reviewSessionId) currentSessionId = response.reviewSessionId;
       }
-    } catch (err) {
-      setFinalizeError('终稿生成失败，请稍后重试。');
-      console.error('finalize failed', err);
+      if (response.status === 'completed') {
+        onMessageUpdate(messageIndex, (current) => ({ ...current, resumeData: response }));
+      } else {
+        setError('还有少数表述需要补充事实依据，可以直接在对话里告诉我怎么处理。');
+      }
+    } catch {
+      setError('自动整理失败，请稍后重试。');
     } finally {
       setFinalizing(false);
     }
   }
 
-  // ── Navigate to resume page with current state ──
-  function navigateWithReviewState() {
-    const meta: ChatResumeReviewMeta = {
-      ...msg,
-      resumeReviewDecisions: Object.fromEntries(
-        Object.entries(decisions).filter(([, d]) => d === 'accept' || d === 'reject'),
-      ),
-      resumeSupplementTexts: supplementTexts,
-    };
-    onNavigate('generate_resume', meta);
-  }
-
-  // ── Rendered states ──
-
-  // State: Finalized resume
-  if (finalizedResume?.optimizedResume) {
-    const opt = finalizedResume.optimizedResume;
+  if (resumeData.status === 'needs_input') {
+    const requests = resumeData.needsUserInput ?? [];
     return (
-      <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs">
-        <p className="flex items-center gap-1.5 font-semibold text-emerald-800">
-          <Check className="size-3.5" />
-          简历优化完成
+      <div className="mt-3 rounded-2xl border border-brand-200 bg-brand-50/40 p-4 text-xs dark:border-brand-500/25 dark:bg-brand-500/5">
+        <p className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+          <Sparkles className="size-4 text-brand-600" />
+          补充一点真实经历就能开始改写
         </p>
-        <div className="mt-2 max-h-48 overflow-hidden rounded-lg border border-emerald-100 bg-white p-2">
-          <div className="chat-markdown text-[11px] leading-relaxed">
-            <Markdown remarkPlugins={[remarkGfm]}>
-              {opt.markdown.slice(0, 600) + (opt.markdown.length > 600 ? '\n\n…' : '')}
-            </Markdown>
-          </div>
-        </div>
-        {finalizedResume.suggestions?.length > 0 && (
-          <div className="mt-2 flex flex-wrap gap-1">
-            {finalizedResume.suggestions.slice(0, 3).map((s) => (
-              <Badge key={s} variant="secondary">
-                {s.slice(0, 30)}
-              </Badge>
-            ))}
-          </div>
-        )}
-        <div className="mt-2 flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" className="gap-1 text-xs" onClick={navigateWithReviewState}>
-            <FileText className="size-3" />
-            查看简历详情
+        <ul className="mt-3 list-disc space-y-1.5 pl-5 leading-5 text-slate-600 dark:text-slate-300">
+          {requests.slice(0, 4).map((item, index) => (
+            <li key={item.id || index}>{item.question || item.message}</li>
+          ))}
+        </ul>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button size="sm" variant="accent" onClick={() => onPrefillInput?.('补充项目经历：')}>
+            <MessageSquare className="size-3.5" />
+            在对话里补充
           </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            className="gap-1 text-xs"
-            onClick={() => {
-              void (async () => {
-                try {
-                  const { blob, fileName } = await exportResume({
-                    title: opt.title,
-                    markdown: opt.markdown,
-                    format: 'DOCX',
-                  });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = url;
-                  a.download = fileName;
-                  a.click();
-                  URL.revokeObjectURL(url);
-                } catch {
-                  /* ignore */
-                }
-              })();
-            }}
-          >
-            <Download className="size-3" />
-            导出 DOCX
+          <Button size="sm" variant="outline" onClick={() => onNavigate('generate_resume', msg)}>
+            打开简历优化页
           </Button>
         </div>
       </div>
     );
   }
 
-  // State: No review items (shouldn't happen in needs_review, but handle gracefully)
-  if (totalCount === 0) {
+  if (!variant) return null;
+
+  if (resumeData.status === 'needs_review') {
     return (
-      <div className="mt-3 rounded-xl bg-slate-50 p-3 text-xs">
-        <p className="font-medium text-amber-700">
-          {resumeData?.reviewPhase === 'supplementary' ? '补充核验：部分调整需要再次确认' : '简历草稿已生成'}
+      <div className="mt-3 rounded-2xl border border-slate-200 bg-white/90 p-4 text-xs dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-sm font-semibold text-slate-900 dark:text-white">{variant.title}</p>
+          <span className="rounded-full bg-brand-50 px-2 py-0.5 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">草稿</span>
+        </div>
+        <p className="mt-1.5 leading-5 text-slate-500 dark:text-slate-400">
+          系统会自动保留有依据的表达、回退无证据内容，不需要你逐条点击确认。
         </p>
-        <p className="mt-1 text-slate-500">
-          {resumeData?.targetedResume?.title ?? resumeData?.baseResume?.title ?? ''}
-        </p>
-        <Button size="sm" variant="default" className="mt-2 gap-1.5 text-xs" onClick={navigateWithReviewState}>
-          <FileText className="size-3" />
-          前往查看简历
-        </Button>
+        <div className="chat-markdown mt-3 max-h-48 overflow-y-auto rounded-xl bg-slate-50 p-3 text-xs leading-6 dark:bg-slate-950/60">
+          <Markdown remarkPlugins={[remarkGfm]}>{variant.markdown}</Markdown>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button size="sm" variant="accent" disabled={finalizing} onClick={() => void handleAutoFinalizeLegacy()}>
+            {finalizing ? <Loader2 className="size-3.5 animate-spin" /> : <Check className="size-3.5" />}
+            {finalizing ? '正在整理…' : '自动整理为终稿'}
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => onPrefillInput?.('基于当前简历草稿修改：')}>
+            <MessageSquare className="size-3.5" />
+            继续对话修改
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => onNavigate('generate_resume', msg)}>
+            完整简历
+          </Button>
+        </div>
+        {error ? <p className="mt-2 text-rose-600">{error}</p> : null}
       </div>
     );
   }
 
-  // Main state: Review items
   return (
-    <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <p className="font-semibold text-amber-800">
-            {resumeData?.reviewPhase === 'supplementary'
-              ? '补充核验：部分调整需要再次确认'
-              : '简历草稿已生成，需要审阅'}
-          </p>
-          <p className="mt-0.5 text-amber-600">
-            {resumeData?.targetedResume?.title ?? resumeData?.baseResume?.title ?? ''}
-          </p>
+    <div className="mt-3 rounded-2xl border border-slate-200 bg-white/95 p-4 text-xs shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="flex size-6 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+            <Check className="size-3.5" />
+          </span>
+          <p className="min-w-0 break-words text-sm font-semibold text-slate-900 dark:text-white">{variant.title}</p>
         </div>
+        {resumeData.gapAnalysis?.score != null && (
+          <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+            岗位匹配 {resumeData.gapAnalysis.score}%
+          </span>
+        )}
+      </div>
+
+      <div className={cn('chat-markdown mt-3 rounded-xl bg-slate-50 p-3 text-xs leading-6 dark:bg-slate-950/60', !expanded && 'max-h-56 overflow-y-auto')}>
+        <Markdown remarkPlugins={[remarkGfm]}>{variant.markdown}</Markdown>
+      </div>
+      {variant.markdown.length > 500 && (
         <button
           type="button"
-          className="rounded-md p-1 text-amber-500 transition hover:bg-amber-100"
-          onClick={() => setCollapsed(!collapsed)}
+          className="mt-1.5 text-xs text-brand-700 hover:underline dark:text-brand-300"
+          onClick={() => setExpanded((value) => !value)}
         >
-          {collapsed ? <ChevronDown className="size-4" /> : <ChevronUp className="size-4" />}
+          {expanded ? '收起预览' : '展开全文'}
         </button>
-      </div>
+      )}
 
-      {/* Progress bar */}
-      <div className="mt-2 flex items-center gap-2 text-[11px] text-amber-700">
-        <span>
-          已处理 {decidedCount}/{totalCount} 项
-        </span>
-        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-amber-200">
-          <div
-            className="h-full rounded-full bg-amber-500 transition-[width] duration-500 ease-out"
-            style={{ width: `${progressPct}%` }}
-          />
-        </div>
-        <span>{progressPct}%</span>
-      </div>
-
-      {/* Review item cards (collapsible) */}
-      {!collapsed && (
-        <div className="ja-detail-in mt-2 space-y-2">
-          {localItems.map((item) => {
-            const decision = decisions[item._localKey];
-            const isRewriting = rewritingItemId === item._localKey;
-            const showSuppInput = showSupplementInput === item._localKey;
-            const risk = riskBadge(item.riskLevel ?? 'low', item.reviewType);
-
-            return (
-              <div
-                key={item._localKey}
-                className={cn(
-                  'rounded-lg border p-2.5 transition',
-                  decision === 'accept' && 'border-emerald-200 bg-emerald-50/50',
-                  decision === 'reject' && 'border-slate-200 bg-slate-50/70',
-                  decision === 'supplement' && 'border-blue-200 bg-blue-50/50',
-                  !decision && 'border-amber-200 bg-white',
-                )}
-              >
-                {/* Top row: risk + section + decision status */}
-                <div className="flex items-center gap-1.5">
-                  <span className={cn('rounded px-1 py-0 text-[10px] font-medium', risk.cls)}>{risk.label}</span>
-                  <span className="text-[10px] text-slate-400">{sectionLabel(item.section, item.reviewType)}</span>
-                  {decision === 'accept' && (
-                    <span className="ml-auto flex items-center gap-0.5 text-[10px] font-medium text-emerald-600">
-                      <Check className="size-3" /> 已同意
-                    </span>
-                  )}
-                  {decision === 'reject' && (
-                    <span className="ml-auto flex items-center gap-0.5 text-[10px] font-medium text-slate-500">
-                      <X className="size-3" /> 已拒绝
-                    </span>
-                  )}
-                  {decision === 'supplement' && (
-                    <span className="ml-auto flex items-center gap-0.5 text-[10px] font-medium text-blue-600">
-                      <MessageSquare className="size-3" /> 补充中
-                    </span>
-                  )}
-                </div>
-
-                {/* Original sentence */}
-                {item.reviewType === 'fact_check' ? (
-                  <div className="mt-1.5 text-[11px] leading-relaxed">
-                    <p className="font-medium text-slate-400">你的原文：</p>
-                    <p className="mt-0.5 rounded bg-slate-50 p-1.5 text-slate-600">
-                      {item.originalText || item.originalSentence}
-                    </p>
-                  </div>
-                ) : (
-                  <p className="mt-1.5 text-[11px] leading-relaxed text-slate-500">
-                    <span className="font-medium text-slate-400">原文：</span>
-                    {item.originalSentence}
-                  </p>
-                )}
-
-                {/* Suggested sentence */}
-                <div className="mt-1 rounded bg-white/70 p-1.5 text-[11px] leading-relaxed text-slate-800">
-                  <span
-                    className={cn(
-                      'font-medium',
-                      item.reviewType === 'enrichment'
-                        ? 'text-purple-600'
-                        : item.reviewType === 'fact_check'
-                          ? 'text-amber-600'
-                          : 'text-amber-600',
-                    )}
-                  >
-                    {item.reviewType === 'enrichment'
-                      ? 'AI 丰富化建议（含虚构内容）：'
-                      : item.reviewType === 'fact_check'
-                        ? 'AI 建议新增（需确认）：'
-                        : '建议：'}
-                  </span>
-                  <span className="inline chat-markdown">
-                    <Markdown
-                      remarkPlugins={[remarkGfm]}
-                      components={{
-                        p: ({ children }) => <span>{children}</span>,
-                        strong: ({ children }) => <span className="font-semibold text-brand-700">{children}</span>,
-                        em: ({ children }) => <span className="italic text-blue-600">{children}</span>,
-                      }}
-                    >
-                      {item.suggestedSentence}
-                    </Markdown>
-                  </span>
-                </div>
-
-                {/* Evidence / tags — fact_check gets diff-style tags; reason hidden for fact_check */}
-                {item.reviewType === 'fact_check' ? (
-                  <div className="mt-1 space-y-0.5">
-                    {item.addedClaims && item.addedClaims.length > 0 && (
-                      <div className="flex flex-wrap gap-1">
-                        <span className="text-[10px] text-red-400">✚ 未找到证据：</span>
-                        {item.addedClaims.slice(0, 5).map((c, i) => (
-                          <span key={i} className="rounded bg-red-50 px-1.5 py-0 text-[10px] text-red-600">
-                            {c}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                    {item.evidence && item.evidence.length > 0 && (
-                      <div className="flex flex-wrap gap-1">
-                        <span className="text-[10px] text-emerald-500">✓ 原文证据：</span>
-                        {item.evidence.slice(0, 3).map((ev, i) => (
-                          <span key={i} className="rounded bg-emerald-100 px-1.5 py-0 text-[10px] text-emerald-700">
-                            {ev.length > 40 ? ev.slice(0, 40) + '…' : ev}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ) : item.reviewType === 'enrichment' ? (
-                  <p className="mt-1 text-[10px] leading-relaxed text-slate-400">{item.reason}</p>
-                ) : (
-                  <p className="mt-1 text-[10px] leading-relaxed text-slate-400">{item.reason}</p>
-                )}
-
-                {/* Evidence snippets / fabricated details (non-fact-check) */}
-                {item.reviewType !== 'fact_check' && item.evidence?.length > 0 && (
-                  <div className="mt-1 flex flex-wrap gap-1">
-                    {item.reviewType === 'enrichment' ? (
-                      <span className="text-[10px] text-purple-600">
-                        ⚠ AI 虚构细节：{item.evidence.slice(0, 5).join('；')}
-                      </span>
-                    ) : (
-                      item.evidence.slice(0, 3).map((ev, i) => (
-                        <span key={i} className="rounded bg-emerald-100 px-1.5 py-0 text-[10px] text-emerald-700">
-                          {ev.length > 40 ? ev.slice(0, 40) + '…' : ev}
-                        </span>
-                      ))
-                    )}
-                  </div>
-                )}
-
-                {/* Supplement input */}
-                {showSuppInput && (
-                  <div className="mt-2 rounded border border-blue-200 bg-white p-2">
-                    <textarea
-                      className="w-full resize-none rounded border border-slate-200 p-1.5 text-[11px] text-slate-800 placeholder:text-slate-400"
-                      rows={3}
-                      placeholder={
-                        item.section === 'fact_check'
-                          ? '请提供证据或上下文，帮助验证这条声明…'
-                          : '请补充具体的技术细节、数据或背景…'
-                      }
-                      value={supplementTexts[item._localKey] ?? ''}
-                      onChange={(e) =>
-                        dispatchEditor({ type: 'supplementChange', localKey: item._localKey, text: e.target.value })
-                      }
-                      disabled={isRewriting}
-                    />
-                    <div className="mt-1.5 flex gap-1.5">
-                      <Button
-                        size="sm"
-                        variant="default"
-                        className="h-7 gap-1 text-[10px]"
-                        onClick={() => handleSupplementSubmit(item._localKey, item.id)}
-                        disabled={isRewriting || !(supplementTexts[item._localKey] ?? '').trim()}
-                      >
-                        {isRewriting ? <Loader2 className="size-3 animate-spin" /> : <RefreshCw className="size-3" />}
-                        提交补充
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-7 text-[10px]"
-                        onClick={() => handleCancelSupplement(item._localKey)}
-                        disabled={isRewriting}
-                      >
-                        取消
-                      </Button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Action buttons (only when no decision yet) */}
-                {!decision && !showSuppInput && (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-7 gap-1 border-emerald-200 text-[10px] text-emerald-700 hover:bg-emerald-50"
-                      onClick={() => handleAccept(item._localKey)}
-                      disabled={isRewriting || finalizing}
-                    >
-                      <Check className="size-3" />
-                      同意
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-7 gap-1 border-red-200 text-[10px] text-red-600 hover:bg-red-50"
-                      onClick={() => handleReject(item._localKey)}
-                      disabled={isRewriting || finalizing}
-                    >
-                      <ThumbsDown className="size-3" />
-                      拒绝
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-7 gap-1 border-blue-200 text-[10px] text-blue-600 hover:bg-blue-50"
-                      onClick={() => handleSupplementStart(item._localKey)}
-                      disabled={isRewriting || finalizing}
-                    >
-                      <MessageSquare className="size-3" />
-                      {item.status === 'needs_evidence' ? '补充证据' : '补充说明'}
-                    </Button>
-                  </div>
-                )}
-
-                {/* Undo / change decision (when already decided and not in supplement mode) */}
-                {decision && !showSuppInput && decision !== 'supplement' && (
-                  <div className="mt-1.5 flex gap-1.5">
-                    <button
-                      type="button"
-                      className="text-[10px] text-slate-400 underline transition hover:text-slate-600"
-                      onClick={() => handleUndoDecision(item._localKey)}
-                      disabled={finalizing}
-                    >
-                      撤回决定
-                    </button>
-                    {decision === 'reject' && (
-                      <button
-                        type="button"
-                        className="text-[10px] text-blue-500 underline transition hover:text-blue-700"
-                        onClick={() => handleSupplementStart(item._localKey)}
-                        disabled={finalizing}
-                      >
-                        改为补充说明
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+      {showChanges && modifications.length > 0 && (
+        <div className="ja-detail-in mt-3 space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+          {modifications.slice(0, 8).map((item, index) => (
+            <div key={`${item.original}-${index}`} className="rounded-lg bg-slate-50 p-2.5 leading-5 dark:bg-slate-800/60">
+              {item.original && item.original !== item.optimized ? (
+                <p className="break-words text-slate-400 line-through">{item.original}</p>
+              ) : null}
+              <p className="mt-1 break-words font-medium text-slate-800 dark:text-slate-100">{item.optimized}</p>
+              {item.reason ? <p className="mt-1 text-slate-500 dark:text-slate-400">{item.reason}</p> : null}
+            </div>
+          ))}
         </div>
       )}
 
-      {/* Action footer */}
-      <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-amber-200 pt-2">
-        <Button
-          size="sm"
-          variant="default"
-          className="gap-1.5 text-xs"
-          onClick={handleFinalize}
-          disabled={!allDecided || finalizing}
-        >
-          {finalizing ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
-          完成审阅并生成终稿
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="accent" onClick={() => onPrefillInput?.('基于当前简历修改：')}>
+          <MessageSquare className="size-3.5" />
+          继续对话修改
         </Button>
-        <Button size="sm" variant="outline" className="gap-1 text-xs" onClick={navigateWithReviewState}>
-          <FileText className="size-3" />
-          进入简历优化页
-        </Button>
-        {finalizeError && <p className="text-[10px] text-red-500">{finalizeError}</p>}
-        {!allDecided && totalCount > 0 && (
-          <p className="text-[10px] text-amber-600">请处理全部 {totalCount} 项后生成终稿</p>
+        {modifications.length > 0 && (
+          <Button size="sm" variant="outline" onClick={() => setShowChanges((value) => !value)}>
+            修改对照 ({Math.min(modifications.length, 99)})
+          </Button>
         )}
+        <Button size="sm" variant="outline" disabled={exporting !== null} onClick={() => void handleExport('DOCX')}>
+          <Download className="size-3.5" />
+          {exporting === 'DOCX' ? '导出中…' : 'DOCX'}
+        </Button>
+        <Button size="sm" variant="outline" disabled={exporting !== null} onClick={() => void handleExport('PDF')}>
+          <Download className="size-3.5" />
+          {exporting === 'PDF' ? '导出中…' : 'PDF'}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => onNavigate('generate_resume', msg)}>
+          <FileText className="size-3.5" />
+          完整简历
+        </Button>
       </div>
+      {error ? <p className="mt-2 text-rose-600">{error}</p> : null}
     </div>
   );
 }
@@ -758,6 +380,7 @@ export const MessageBubble = memo(function MessageBubble({
   profile,
   onAction,
   onNavigate,
+  onPrefillInput,
   onMessageUpdate,
   onStreamTrace,
   autoCollapseTrace = true,
@@ -770,6 +393,7 @@ export const MessageBubble = memo(function MessageBubble({
   profile: { targetRole: string; skills: string[]; name: string };
   onAction: (action: ChatAction, meta?: MessageMeta) => void;
   onNavigate: (actionType: string, meta?: MessageMeta, flowExtra?: InterviewFlowExtra) => void;
+  onPrefillInput?: (text: string) => void;
   onMessageUpdate: (index: number, updater: (msg: MessageMeta) => MessageMeta) => void;
   onStreamTrace: (steps: TraceStep[], messageIndex: number) => void;
   autoCollapseTrace?: boolean;
@@ -802,9 +426,9 @@ export const MessageBubble = memo(function MessageBubble({
         </Badge>
       ) : null}
 
-      {msg.actions && msg.actions.length > 0 && (
+      {msg.actions && msg.actions.filter((action) => !(action.actionType === 'generate_resume' && msg.resumeData)).length > 0 && (
         <div className="mt-3 flex flex-wrap gap-2">
-          {msg.actions.map((action) => {
+          {msg.actions.filter((action) => !(action.actionType === 'generate_resume' && msg.resumeData)).map((action) => {
             const flow = FLOW_LABELS[action.actionType];
             return (
               <Button
@@ -827,48 +451,19 @@ export const MessageBubble = memo(function MessageBubble({
         <MatchResultsBubbleSection matches={msg.matchData.matches} msg={msg} onNavigate={onNavigate} />
       ) : null}
 
-      {msg.resumeData &&
-        (msg.resumeData.status === 'needs_review' ? (
-          <ResumeReviewBubbleSection
-            msg={msg}
-            messageIndex={messageIndex}
-            sessionId={sessionId}
-            resumeText={resumeText}
-            profile={profile}
-            onNavigate={onNavigate}
-            onMessageUpdate={onMessageUpdate}
-            onStreamTrace={onStreamTrace}
-          />
-        ) : (
-          <div className="mt-3 rounded-xl bg-slate-50 p-3 text-xs">
-            <>
-              <p className="font-medium text-slate-900">
-                {(msg.resumeData.optimizedResume ?? msg.resumeData.targetedResume).title}
-              </p>
-              <p className="mt-1 text-slate-500 line-clamp-2">
-                {(msg.resumeData.optimizedResume ?? msg.resumeData.targetedResume).markdown.slice(0, 150)}…
-              </p>
-              {msg.resumeData.suggestions.length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {msg.resumeData.suggestions.slice(0, 3).map((s) => (
-                    <Badge key={s} variant="secondary">
-                      {s.slice(0, 20)}
-                    </Badge>
-                  ))}
-                </div>
-              )}
-              <Button
-                size="sm"
-                variant="outline"
-                className="mt-2 gap-1.5 text-xs"
-                onClick={() => onNavigate('generate_resume', msg)}
-              >
-                <FileText className="size-3" />
-                查看简历详情
-              </Button>
-            </>
-          </div>
-        ))}
+      {msg.resumeData ? (
+        <ResumeBubbleSection
+          msg={msg}
+          messageIndex={messageIndex}
+          sessionId={sessionId}
+          resumeText={resumeText}
+          profile={profile}
+          onNavigate={onNavigate}
+          onPrefillInput={onPrefillInput}
+          onMessageUpdate={onMessageUpdate}
+          onStreamTrace={onStreamTrace}
+        />
+      ) : null}
     </>
   );
 

@@ -1,22 +1,20 @@
-import { Input } from '@/components/ui/input';
-import { ResumeNotes } from '../components/ResumeNotes';
-import { combineResumeText } from '../lib/profile';
-import { ResumeMatchAnalysisCard } from '@/features/resume/components/ResumeMatchAnalysisCard';
-import { ResumeAssetHistorySection } from '@/features/resume/components/ResumeAssetHistorySection';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { ArrowLeft, Check, CheckCircle2, ChevronDown, Download, Eye, FileText, Loader2, Maximize2, MessageSquare, Pencil, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import Markdown from 'react-markdown';
+
 import { FileDropzone } from '@/components/FileDropzone';
 import { SearchableSelect } from '@/components/SearchableSelect';
-
-import { ResumeLivePreview } from '@/components/ResumeLivePreview';
-import { TraceTimeline } from '@/components/TraceTimeline';
-import { useChatProfile, useChatResumeSync, useWorkflowResumeSyncTick } from '@/lib/chatContext';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import {
   archiveResumeAsset,
+  continueResumeInChat,
+  createChatSession,
   deleteAllResumeAssets,
   exportResume,
   fetchExternalJobs,
@@ -24,26 +22,32 @@ import {
   fetchResumeAssets,
   generateResumeStream,
   parseResumeUpload,
-  rewriteReviewItem,
   setDefaultResumeAsset,
   updateChatSessionResume,
 } from '@/lib/api';
-import { readSessionState, useSessionState } from '@/lib/sessionState';
+import { useChatContext, useChatProfile, useChatResumeSync, useWorkflowResumeSyncTick } from '@/lib/chatContext';
 import { readSessionFile, writeSessionFile } from '@/lib/fileSession';
 import { buildCandidateProfile, getCompanyOptions, getRoleOptions } from '@/lib/profile';
-import { normalizeTargetRole } from '@/lib/targetRole';
-import {
-  type JobSummary,
-  type ResumeAsset,
-  type ResumeResponse,
-  type ResumeSnapshot,
-  type ResumeUploadResponse,
-  type ResumeVariant,
-  type StructuredResume,
-  type TraceStep,
+import { readSessionState, useSessionState } from '@/lib/sessionState';
+import type {
+  JobSummary,
+  ResumeAsset,
+  ResumeClarification,
+  ResumeResponse,
+  ResumeUploadResponse,
+  ResumeUserInputRequest,
+  StructuredResume,
+  TraceStep,
 } from '@/lib/types';
-import { cn, extractResumeSnapshot, uniqueValues, upsertTraceStep } from '@/lib/utils';
-import { InlineReviewPreview } from '@/features/resume/components/InlineReviewPreview';
+import { normalizeTargetRole } from '@/lib/targetRole';
+import { cn } from '@/lib/utils';
+import { ResumeNotes } from '../components/ResumeNotes';
+import { combineResumeText } from '../lib/profile';
+import { ResumeAssetHistorySection } from '@/features/resume/components/ResumeAssetHistorySection';
+import {
+  ResumeStudioOverlay,
+  type StudioStage,
+} from '@/features/resume/components/ResumeStudioOverlay';
 import {
   emptyStructuredResume,
   normalizeQualityChecks,
@@ -51,12 +55,43 @@ import {
   resumeAssetTitle,
   resumeUploadFileKey,
 } from '@/features/resume/utils';
-import type { GenerateOptions } from '@/features/resume/utils';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Download, Eye, FileText, Loader2, Sparkles } from 'lucide-react';
-import Markdown from 'react-markdown';
+type StudioSessionState = {
+  key: number;
+  stage: StudioStage;
+  plan: string[];
+  questions: ResumeUserInputRequest[];
+  baseMarkdown: string;
+  preview: ResumeResponse | null;
+  finalResult: ResumeResponse | null;
+  error: string | null;
+  progressLabel: string;
+};
+
+type ResultTab = 'resume' | 'changes' | 'advice';
+
+const FIELD_FALLBACK_PLAN: ResumeUserInputRequest = {
+  type: 'plan',
+  message: '简历信息已经足够完整，按计划开始优化？',
+  question: '简历信息已经足够完整，按计划开始优化？',
+  hint: '接下来只做表达优化、事实核验和排版检查。',
+  fields: [],
+  projectKey: 'confirm:plan',
+};
+
+function friendlyProgress(step: TraceStep['step']): string {
+  if (step.includes('fact')) return '正在核对数字、技术与事实依据';
+  if (step.includes('typo') || step.includes('tone')) return '正在打磨语言专业度';
+  if (step.includes('ats') || step.includes('finalize')) return '正在完成 ATS 与最终检查';
+  if (step.includes('rewrite') || step.includes('vague') || step.includes('enrich')) {
+    return '正在按岗位重点改写项目表达';
+  }
+  return '正在整合你确认的经历与证据';
+}
+
+function wait(ms: number) {
+  return new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+}
 
 export function ResumePage() {
   const location = useLocation();
@@ -68,12 +103,11 @@ export function ResumePage() {
     resumeText?: string;
     skills?: string[];
     resumeResult?: ResumeResponse;
-    resumeReviewDecisions?: Record<string, 'accept' | 'reject' | 'supplement'>;
-    resumeSupplementTexts?: Record<string, string>;
   } | null;
   const { profile: chatProfile, resumeText: chatResumeText } = useChatProfile();
   const workflowResumeSyncTick = useWorkflowResumeSyncTick();
   const { getChatSessionId, syncUploadedResume, clearChatResume } = useChatResumeSync();
+  const { setSessionId: setChatSessionId, setResumeText: setChatContextResumeText, setInput: setChatInput } = useChatContext();
 
   const [jobs, setJobs] = useState<JobSummary[]>([]);
   const [externalJobs, setExternalJobs] = useState<JobSummary[]>([]);
@@ -100,9 +134,7 @@ export function ResumePage() {
   const [loadingUpload, setLoadingUpload] = useState(false);
   const [loadingGenerate, setLoadingGenerate] = useState(false);
   const [loadingExport, setLoadingExport] = useState<string | null>(null);
-  const [durationMs, setDurationMs] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [streamTrace, setStreamTrace] = useState<TraceStep[]>([]);
   const [editedMarkdown, setEditedMarkdown] = useSessionState('jobagent:resume:editedMarkdown', '');
   const [isEditing, setIsEditing] = useState(false);
   const [selectedUploadFile, setSelectedUploadFile] = useState<File | null>(() => readSessionFile(resumeUploadFileKey));
@@ -110,27 +142,22 @@ export function ResumePage() {
   const [assetsLoading, setAssetsLoading] = useState(false);
   const [assetActionId, setAssetActionId] = useState<number | null>(null);
   const [selectedResumeAssetId, setSelectedResumeAssetId] = useState<number | null>(null);
-  // ── Review workflow state ──
-  const [selectedVariant, setSelectedVariant] = useState<'base' | 'targeted' | 'optimized'>('optimized');
-  const [reviewDecisions, setReviewDecisions] = useSessionState<Record<string, 'accept' | 'reject' | 'supplement'>>(
-    'jobagent:resume:reviewDecisions',
-    {},
-  );
-  const [supplementTexts, setSupplementTexts] = useSessionState<Record<string, string>>(
-    'jobagent:resume:supplementTexts',
-    {},
-  );
-  const [showSupplementInput, setShowSupplementInput] = useState<string | null>(null);
-  const [missingProjectData, setMissingProjectData] = useState<Record<string, string>>({});
-  const finalizeStartedRef = useRef(false);
-  const handleFinalizeRef = useRef<(() => Promise<void>) | null>(null);
-  const [finalizeStatusMessage, setFinalizeStatusMessage] = useState<string | null>(null);
-  const [finalizeLoading, setFinalizeLoading] = useState(false);
-  const [reviewSessionId, setReviewSessionId] = useSessionState<string | null>('jobagent:resume:reviewSessionId', null);
-  const [rewritingItemId, setRewritingItemId] = useState<string | null>(null);
-  const [liveSnapshot, setLiveSnapshot] = useState<ResumeSnapshot | null>(null);
   const [clearNotice, setClearNotice] = useState('');
   const [clearAllAssetsLoading, setClearingAllAssets] = useState(false);
+  const [resultTab, setResultTab] = useState<ResultTab>('resume');
+  const [inputExpanded, setInputExpanded] = useState(() => !generated);
+  const [compactHistoryOpen, setCompactHistoryOpen] = useState(false);
+  const [focusPreview, setFocusPreview] = useState(false);
+  const [continuingInChat, setContinuingInChat] = useState(false);
+  const [studio, setStudio] = useState<StudioSessionState | null>(null);
+
+  const studioKeyRef = useRef(0);
+  const studioAbortRef = useRef<AbortController | null>(null);
+  const studioPreviewRef = useRef<ResumeResponse | null>(null);
+  const studioResumeInputRef = useRef('');
+  const studioAssetIdRef = useRef<number | null>(null);
+  const studioAutoCloseRef = useRef<number | null>(null);
+  const studioGenerationStartedRef = useRef(false);
 
   useEffect(() => {
     fetchJobs()
@@ -146,7 +173,7 @@ export function ResumePage() {
     }
     const timer = window.setTimeout(() => {
       fetchExternalJobs(query, 12)
-        .then((result) => setExternalJobs(result.jobs))
+        .then((result) => setExternalJobs(Array.isArray(result?.jobs) ? result.jobs : []))
         .catch(() => setExternalJobs([]));
     }, 350);
     return () => window.clearTimeout(timer);
@@ -167,65 +194,62 @@ export function ResumePage() {
     void refreshResumeAssets();
   }, [refreshResumeAssets]);
 
-  /** 对话内上传简历后写入 sessionStorage；已挂载时靠 tick 同步结构化字段 */
   useEffect(() => {
-    if (workflowResumeSyncTick === 0) {
-      return;
-    }
+    return () => {
+      studioAbortRef.current?.abort();
+      if (studioAutoCloseRef.current !== null) window.clearTimeout(studioAutoCloseRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!focusPreview) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setFocusPreview(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [focusPreview]);
+
+  useEffect(() => {
+    if (workflowResumeSyncTick === 0) return;
     const text = readSessionState<string>('jobagent:resume:resumeText', '');
     const sr = readSessionState<StructuredResume>('jobagent:resume:structuredResume', emptyStructuredResume);
-    if (!text.trim() && !sr.skills?.length && !(sr.summary ?? '').trim() && !(sr.headline ?? '').trim()) {
-      return;
-    }
+    if (!text.trim() && !sr.skills?.length && !(sr.summary ?? '').trim() && !(sr.headline ?? '').trim()) return;
     setResumeText(text);
     setStructuredResume(sr);
     setUploadedFileName(readSessionState('jobagent:resume:uploadedFileName', ''));
-
-    const tr = readSessionState<string>('jobagent:resume:targetRole', '');
-    if (tr.trim()) {
-      setTargetRole(normalizeTargetRole(tr));
-    }
+    const role = readSessionState<string>('jobagent:resume:targetRole', '');
+    if (role.trim()) setTargetRole(normalizeTargetRole(role));
     setUploadResult(null);
     setSelectedUploadFile(null);
   }, [setResumeText, setStructuredResume, setTargetRole, setUploadedFileName, workflowResumeSyncTick]);
 
-  // 从 Chat 页面跳入并携带简历结果时，直接展示
   useEffect(() => {
     if (fromChatState?.fromChat && fromChatState.resumeResult) {
-      const r = fromChatState.resumeResult;
-      const restoredDecisions = fromChatState.resumeReviewDecisions ?? {};
-      setGenerated(r);
-      setStreamTrace(r.trace ?? []);
-      setReviewSessionId(r.reviewSessionId ?? null);
-      setSelectedVariant(r.status === 'completed' ? 'optimized' : 'targeted');
-      setReviewDecisions(restoredDecisions);
-      setSupplementTexts(fromChatState.resumeSupplementTexts ?? {});
-      const md = r.optimizedResume?.markdown ?? r.targetedResume?.markdown ?? r.baseResume?.markdown ?? '';
-      setEditedMarkdown(md);
+      const result = fromChatState.resumeResult;
+      setGenerated(result);
+      setInputExpanded(false);
+      setEditedMarkdown(
+        result.optimizedResume?.markdown ??
+          result.reviewPreviewResume?.markdown ??
+          result.targetedResume?.markdown ??
+          result.baseResume?.markdown ??
+          '',
+      );
+      setResultTab('resume');
     }
-  }, [
-    fromChatState?.fromChat,
-    fromChatState?.resumeResult,
-    fromChatState?.resumeReviewDecisions,
-    fromChatState?.resumeSupplementTexts,
-    setEditedMarkdown,
-    setGenerated,
-    setReviewDecisions,
-    setReviewSessionId,
-    setSupplementTexts,
-  ]);
+  }, [fromChatState?.fromChat, fromChatState?.resumeResult, setEditedMarkdown, setGenerated]);
 
-  // 从 Chat 重新跳入时，重置非持久化状态
   useEffect(() => {
     if (fromChatState?.reset) {
       setUploadResult(null);
       setSelectedUploadFile(null);
       setError(null);
-      setStreamTrace([]);
-      setDurationMs(null);
-      setLoadingUpload(false);
-      setLoadingGenerate(false);
-      setLoadingExport(null);
       setIsEditing(false);
     }
   }, [fromChatState?.reset]);
@@ -234,9 +258,7 @@ export function ResumePage() {
     const seen = new Set<string>();
     return [...externalJobs, ...jobs].filter((job) => {
       const key = `${job.company}|${job.title}|${job.city}`;
-      if (seen.has(key)) {
-        return false;
-      }
+      if (seen.has(key)) return false;
       seen.add(key);
       return true;
     });
@@ -244,6 +266,20 @@ export function ResumePage() {
   const roleOptions = useMemo(() => getRoleOptions(selectableJobs), [selectableJobs]);
   const companyOptions = useMemo(() => getCompanyOptions(selectableJobs, targetRole), [selectableJobs, targetRole]);
   const resumeInputText = combineResumeText(resumeText, notes);
+
+  const closeStudio = useCallback(() => {
+    studioAbortRef.current?.abort();
+    studioAbortRef.current = null;
+    if (studioAutoCloseRef.current !== null) {
+      window.clearTimeout(studioAutoCloseRef.current);
+      studioAutoCloseRef.current = null;
+    }
+    studioGenerationStartedRef.current = false;
+    studioPreviewRef.current = null;
+    setStudio(null);
+    setLoadingGenerate(false);
+    setLoadingUpload(false);
+  }, []);
 
   function handleUpload(file: File) {
     setError(null);
@@ -268,11 +304,8 @@ export function ResumePage() {
     setSelectedUploadFile(null);
     setUploadedFileName(asset.fileName || resumeAssetTitle(asset));
     setResumeText(body);
-
     const role = normalizeTargetRole(asset.targetRole || targetRole);
-    if (role) {
-      setTargetRole(role);
-    }
+    if (role) setTargetRole(role);
     setUploadResult(null);
     setSelectedResumeAssetId(asset.id);
   }
@@ -288,41 +321,25 @@ export function ResumePage() {
     setSelectedResumeAssetId(null);
     setGenerated(null);
     setEditedMarkdown('');
-    setReviewSessionId(null);
-    setReviewDecisions({});
-    setSupplementTexts({});
-    setMissingProjectData({});
-    setStreamTrace([]);
-    setLiveSnapshot(null);
-    setDurationMs(null);
     setIsEditing(false);
-    setSelectedVariant('base');
-    setRewritingItemId(null);
     setError(null);
-    setFinalizeStatusMessage(null);
-    finalizeStartedRef.current = false;
+    setResultTab('resume');
+    setInputExpanded(true);
     setTargetRoleQuery('');
     setTargetCompanyQuery('');
   }
 
   function showClearNotice(text: string) {
     setClearNotice(text);
-    window.setTimeout(() => {
-      setClearNotice('');
-    }, 3000);
+    window.setTimeout(() => setClearNotice(''), 3000);
   }
 
   async function handleClearAllResumeLibrary() {
-    if (loadingUpload || loadingGenerate || clearAllAssetsLoading || resumeAssets.length === 0) {
-      return;
-    }
+    if (loadingUpload || loadingGenerate || clearAllAssetsLoading || resumeAssets.length === 0) return;
     const confirmed = window.confirm(
       `确定清空简历库中的全部 ${resumeAssets.length} 份简历吗？这会移除历史简历列表中的所有简历（含已归档项，页面不可恢复），同时清空当前简历草稿并解绑当前对话已绑定的简历。`,
     );
-    if (!confirmed) {
-      return;
-    }
-
+    if (!confirmed) return;
     setClearingAllAssets(true);
     setError(null);
     try {
@@ -360,9 +377,7 @@ export function ResumePage() {
     setError(null);
     try {
       await archiveResumeAsset(assetId);
-      if (selectedResumeAssetId === assetId) {
-        setSelectedResumeAssetId(null);
-      }
+      if (selectedResumeAssetId === assetId) setSelectedResumeAssetId(null);
       await refreshResumeAssets();
     } catch (assetError) {
       setError(assetError instanceof Error ? assetError.message : '归档简历失败。');
@@ -371,7 +386,110 @@ export function ResumePage() {
     }
   }
 
-  async function handleGenerate(options: GenerateOptions = {}) {
+  function completeWithResponse(response: ResumeResponse, autoCloseDelay = 3400) {
+    const markdown =
+      response.optimizedResume?.markdown ??
+      response.reviewPreviewResume?.markdown ??
+      response.targetedResume?.markdown ??
+      response.baseResume?.markdown ??
+      '';
+    const normalized: ResumeResponse =
+      response.status === 'completed'
+        ? response
+        : { ...response, status: 'completed', optimizedResume: response.optimizedResume ?? { title: '优化版简历', markdown } };
+    setGenerated(normalized);
+    setEditedMarkdown(markdown);
+    setStructuredResume(normalized.structuredResume);
+    setIsEditing(false);
+    setResultTab('resume');
+    setInputExpanded(false);
+    setStudio((current) =>
+      current ? { ...current, stage: 'completed', finalResult: normalized, error: null } : current,
+    );
+    void refreshResumeAssets();
+    if (studioAutoCloseRef.current !== null) window.clearTimeout(studioAutoCloseRef.current);
+    studioAutoCloseRef.current = window.setTimeout(() => closeStudio(), autoCloseDelay);
+  }
+
+  async function resolveLegacyReviewIfNeeded(response: ResumeResponse, signal: AbortSignal): Promise<ResumeResponse> {
+    if (response.status !== 'needs_review' || !response.reviewSessionId) return response;
+    const decisions = (response.reviewItems ?? []).map((item) => ({
+      itemId: item.id,
+      decision: item.status === 'needs_evidence' || item.reviewType === 'fact_check' ? ('reject' as const) : ('accept' as const),
+    }));
+    return generateResumeStream(
+      {
+        candidate: buildCandidateProfile({
+          targetRole,
+          structuredResume: response.structuredResume,
+          resumeText: studioResumeInputRef.current,
+          skills: response.structuredResume.skills,
+        }),
+        resumeText: studioResumeInputRef.current,
+        phase: 'finalize',
+        reviewSessionId: response.reviewSessionId,
+        reviewDecisions: decisions,
+      },
+      { signal },
+    );
+  }
+
+  async function runStudioGeneration(preview: ResumeResponse, clarifications: ResumeClarification[]) {
+    if (studioGenerationStartedRef.current) return;
+    studioGenerationStartedRef.current = true;
+    const controller = studioAbortRef.current;
+    const signal = controller?.signal;
+    setStudio((current) =>
+      current ? { ...current, stage: 'generating', progressLabel: '正在整合你确认的经历与证据' } : current,
+    );
+
+    try {
+      const response = await generateResumeStream(
+        {
+          candidate: buildCandidateProfile({
+            targetRole,
+            structuredResume: preview.structuredResume,
+            resumeText: studioResumeInputRef.current,
+            skills: preview.structuredResume.skills,
+          }),
+          structuredResume: preview.structuredResume,
+          structuredResumeEdited: true,
+          resumeAssetId: studioAssetIdRef.current ?? undefined,
+          targetJobId: targetCompany ? null : targetJobId || null,
+          targetCompany: targetCompany || null,
+          resumeText: studioResumeInputRef.current,
+          planMode: 'continue',
+          autoReview: true,
+          clarifications,
+          phase: 'draft',
+        },
+        {
+          signal,
+          onTraceStep: (step) => {
+            const label = friendlyProgress(step.step);
+            setStudio((current) => (current && current.stage === 'generating' ? { ...current, progressLabel: label } : current));
+          },
+        },
+      );
+      const finalResponse = signal?.aborted ? response : await resolveLegacyReviewIfNeeded(response, signal!);
+      if (signal?.aborted) return;
+      completeWithResponse(finalResponse);
+    } catch (generationError) {
+      if (signal?.aborted) return;
+      setStudio((current) =>
+        current
+          ? {
+              ...current,
+              stage: 'error',
+              error: generationError instanceof Error ? generationError.message : '简历生成失败，请稍后重试。',
+            }
+          : current,
+      );
+      setLoadingGenerate(false);
+    }
+  }
+
+  async function handleGenerate() {
     if (!targetRole) {
       setError('请选择目标岗位。');
       return;
@@ -381,22 +499,34 @@ export function ResumePage() {
       return;
     }
 
-    setError(null);
-    setGenerated(null);
-    setStreamTrace([]);
-    setLiveSnapshot(null);
-    setLoadingGenerate(true);
-    setReviewDecisions({});
-    setSupplementTexts({});
-    finalizeStartedRef.current = false;
-    setFinalizeStatusMessage(null);
+    studioAbortRef.current?.abort();
+    if (studioAutoCloseRef.current !== null) window.clearTimeout(studioAutoCloseRef.current);
+    const controller = new AbortController();
+    studioAbortRef.current = controller;
+    studioPreviewRef.current = null;
+    studioGenerationStartedRef.current = false;
+    studioKeyRef.current += 1;
     const startedAt = performance.now();
+    setError(null);
+    setIsEditing(false);
+    setLoadingGenerate(true);
+    setStudio({
+      key: studioKeyRef.current,
+      stage: 'preparing',
+      plan: [],
+      questions: [],
+      baseMarkdown: '',
+      preview: null,
+      finalResult: null,
+      error: null,
+      progressLabel: '',
+    });
 
     try {
-      let nextResumeText = options.resumeTextOverride ?? resumeInputText;
-      const nextStructured = options.structuredOverride ?? emptyStructuredResume;
+      let nextResumeText = resumeInputText;
+      let nextStructured = structuredResume;
       let nextAssetId = selectedResumeAssetId;
-      if (selectedUploadFile && !options.resumeTextOverride) {
+      if (selectedUploadFile) {
         setLoadingUpload(true);
         const uploadResponse = await parseResumeUpload(selectedUploadFile, targetRole, getChatSessionId());
         setUploadResult(uploadResponse);
@@ -404,8 +534,13 @@ export function ResumePage() {
         setSelectedResumeAssetId(uploadResponse.assetId);
         syncUploadedResume(uploadResponse, selectedUploadFile.name);
         nextAssetId = uploadResponse.assetId;
+        nextStructured = uploadResponse.structuredResume ?? nextStructured;
         nextResumeText = combineResumeText(uploadResponse.extractedText, notes);
+        setLoadingUpload(false);
       }
+      studioAssetIdRef.current = nextAssetId;
+      studioResumeInputRef.current = nextResumeText;
+
       const response = await generateResumeStream(
         {
           candidate: buildCandidateProfile({
@@ -414,158 +549,65 @@ export function ResumePage() {
             resumeText: nextResumeText,
             skills: nextStructured.skills,
           }),
-          structuredResume: options.structuredOverride ?? null,
-          structuredResumeEdited: Boolean(options.structuredOverride),
+          structuredResume: null,
+          structuredResumeEdited: false,
           resumeAssetId: nextAssetId ?? undefined,
-          userSupplements: options.userSupplements ?? undefined,
           targetJobId: targetCompany ? null : targetJobId || null,
           targetCompany: targetCompany || null,
           resumeText: nextResumeText,
           phase: 'draft',
+          planMode: 'preview',
         },
-        {
-          onTraceStep: (step) => {
-            setStreamTrace((current) => {
-              const next = upsertTraceStep(current, step);
-              const snapshot = extractResumeSnapshot(next);
-              if (snapshot) setLiveSnapshot(snapshot);
-              return next;
-            });
-          },
-        },
+        { signal: controller.signal },
       );
-      setGenerated(response);
-      setStructuredResume(response.structuredResume);
-      setStreamTrace(response.trace);
-      setDurationMs(performance.now() - startedAt);
-      if (response.reviewSessionId) {
-        setReviewSessionId(response.reviewSessionId);
-      }
-      // In draft phase, use targeted resume for preview (no optimized yet)
-      const md =
-        response.optimizedResume?.markdown ?? response.targetedResume?.markdown ?? response.baseResume?.markdown ?? '';
-      setEditedMarkdown(md);
-      // Default to targeted tab in draft mode (optimized is not available)
-      if (response.status === 'needs_review' || response.status === 'needs_input') {
-        setSelectedVariant('targeted');
-      }
-      void refreshResumeAssets();
-    } catch (resumeError) {
-      setDurationMs(performance.now() - startedAt);
-      setError(resumeError instanceof Error ? resumeError.message : '简历生成失败，请稍后重试。');
-    } finally {
-      setLoadingUpload(false);
-      setLoadingGenerate(false);
-    }
-  }
+      if (controller.signal.aborted) return;
 
-  async function handleFinalize() {
-    if (!reviewSessionId) {
-      setError('缺少草稿会话 ID，请重新生成草稿。');
-      return;
-    }
-    setError(null);
-    setFinalizeLoading(true);
-    setFinalizeStatusMessage('正在调整格式、事实校验与错别字检查…');
-    try {
-      // Only send accept/reject decisions — supplement items have been rewritten
-      // via the rewrite API and should be re-decided by the user
-      const currentItemIds = new Set((generated?.reviewItems ?? []).map((item) => item.id));
-      const decisions: { itemId: string; decision: 'accept' | 'reject' | 'supplement'; supplementText?: string }[] = [];
-      for (const [itemId, decision] of Object.entries(reviewDecisions)) {
-        if (!currentItemIds.has(itemId)) {
-          continue;
-        }
-        if (decision === 'supplement') {
-          // Skip: supplement items should have been rewritten and re-decided
-          continue;
-        }
-        decisions.push({
-          itemId,
-          decision,
+      const remainingTransition = Math.max(0, 1100 - (performance.now() - startedAt));
+      if (remainingTransition > 0) await wait(remainingTransition);
+      if (controller.signal.aborted) return;
+
+      const plan = response.optimizationPlan?.length ? response.optimizationPlan : response.suggestions ?? [];
+      if (response.status === 'needs_input') {
+        const questions = response.needsUserInput?.length ? response.needsUserInput : [FIELD_FALLBACK_PLAN];
+        studioPreviewRef.current = response;
+        setStudio({
+          key: studioKeyRef.current,
+          stage: 'asking',
+          plan,
+          questions,
+          baseMarkdown: response.baseResume?.markdown || nextResumeText,
+          preview: response,
+          finalResult: null,
+          error: null,
+          progressLabel: '',
         });
+        return;
       }
-      const response = await generateResumeStream(
-        {
-          candidate: buildCandidateProfile({
-            targetRole,
-            structuredResume,
-            resumeText: resumeInputText,
-            skills: structuredResume.skills,
-          }),
-          structuredResume: null,
-          resumeAssetId: selectedResumeAssetId ?? undefined,
-          targetJobId: targetCompany ? null : targetJobId || null,
-          targetCompany: targetCompany || null,
-          resumeText: resumeInputText,
-          phase: 'finalize',
-          reviewSessionId,
-          reviewDecisions: decisions,
-        },
-        {
-          onTraceStep: (step) => {
-            setStreamTrace((current) => {
-              const next = upsertTraceStep(current, step);
-              const snapshot = extractResumeSnapshot(next);
-              if (snapshot) setLiveSnapshot(snapshot);
-              return next;
-            });
-          },
-        },
+
+      if (response.status === 'needs_review') {
+        const finalResponse = await resolveLegacyReviewIfNeeded(response, controller.signal);
+        if (!controller.signal.aborted) completeWithResponse(finalResponse);
+        return;
+      }
+      completeWithResponse(response);
+    } catch (generateError) {
+      if (controller.signal.aborted) return;
+      setStudio((current) =>
+        current
+          ? {
+              ...current,
+              stage: 'error',
+              error: generateError instanceof Error ? generateError.message : '简历优化准备失败，请稍后重试。',
+            }
+          : current,
       );
-      setGenerated(response);
-      setStreamTrace(response.trace);
-      if (response.status === 'completed') {
-        setSelectedVariant('optimized');
-        const md = response.optimizedResume?.markdown ?? response.targetedResume?.markdown ?? '';
-        setEditedMarkdown(md);
-        setFinalizeStatusMessage(null);
-      } else if (response.status === 'needs_review') {
-        // New review items returned (e.g. fact check failures) — reset ref so user can process them
-        finalizeStartedRef.current = false;
-        setFinalizeStatusMessage(null);
-        // Keep existing decisions for items that were already processed
-      }
-      void refreshResumeAssets();
-    } catch (finalizeError) {
-      setError(finalizeError instanceof Error ? finalizeError.message : '终稿生成失败，请稍后重试。');
-      finalizeStartedRef.current = false;
-    } finally {
-      setFinalizeLoading(false);
+      setLoadingGenerate(false);
+      setLoadingUpload(false);
     }
   }
 
-  useEffect(() => {
-    handleFinalizeRef.current = handleFinalize;
-  });
-
-  // ── Auto-finalize: when all review items have decisions, trigger finalize ──
-  useEffect(() => {
-    if (!generated || generated.status === 'completed' || generated.status === 'needs_input') return;
-    if (finalizeStartedRef.current) return;
-    const items = generated.reviewItems ?? [];
-    if (items.length === 0) return;
-    const allDecided = items.every((item) => {
-      const decision = reviewDecisions[item.id];
-      return decision === 'accept' || decision === 'reject';
-    });
-    if (allDecided) {
-      finalizeStartedRef.current = true;
-      // Use setTimeout to avoid state update during render
-      const timer = setTimeout(() => {
-        void handleFinalizeRef.current?.();
-      }, 0);
-      return () => clearTimeout(timer);
-    }
-  }, [reviewDecisions, generated]);
-
-  async function handleExport(
-    title: string,
-    markdown: string,
-    format: 'DOCX' | 'PDF',
-    variant: 'base' | 'targeted' | 'optimized',
-  ) {
-    const exportKey = `${variant}-${format}`;
+  async function handleExport(title: string, markdown: string, format: 'DOCX' | 'PDF') {
+    const exportKey = `optimized-${format}`;
     setError(null);
     setLoadingExport(exportKey);
     try {
@@ -585,668 +627,564 @@ export function ResumePage() {
     }
   }
 
-  const gapAnalysis = generated?.gapAnalysis;
+  async function handleContinueInChat() {
+    if (!generated || !currentResume) return;
+    setContinuingInChat(true);
+    setError(null);
+    try {
+      let targetSessionId = getChatSessionId();
+      if (!targetSessionId) {
+        const created = await createChatSession();
+        targetSessionId = created.sessionId;
+      }
+      const detail = await continueResumeInChat(targetSessionId, {
+        markdown: exportMarkdown,
+        title: currentResume.title,
+        targetRole,
+        structuredResume: generated.structuredResume,
+      });
+      setChatSessionId(targetSessionId);
+      setChatContextResumeText(detail.resumeText ?? exportMarkdown);
+      setChatInput('基于当前简历修改：');
+      void navigate('/chat', { state: { fromChat: true, resumeHandoff: true } });
+    } catch (continueError) {
+      setError(continueError instanceof Error ? continueError.message : '带回智能对话失败，请稍后重试。');
+    } finally {
+      setContinuingInChat(false);
+    }
+  }
+
   const modifications = generated?.modifications ?? [];
   const atsKeywords = generated?.atsKeywords ?? [];
   const qualityChecks = useMemo(() => normalizeQualityChecks(generated?.qualityChecks), [generated?.qualityChecks]);
-  const reviewItems = generated?.reviewItems ?? [];
   const factChecks = generated?.factChecks ?? [];
-  const typoChecks = generated?.typoChecks ?? [];
-  const needsUserInput = generated?.needsUserInput ?? [];
-  const scoreBreakdown = generated?.scoreBreakdown ?? null;
+  const blockedFactCount = factChecks.filter((item) => !item.passed).length;
+  const currentResume = generated
+    ? generated.optimizedResume ?? generated.reviewPreviewResume ?? generated.targetedResume ?? generated.baseResume
+    : null;
+  const exportMarkdown = editedMarkdown || currentResume?.markdown || '';
 
-  function currentVariant(): ResumeVariant | null {
-    if (!generated) return null;
-    if (selectedVariant === 'base') return generated.baseResume ?? null;
-    if (selectedVariant === 'targeted') return generated.targetedResume ?? null;
-    return generated.optimizedResume ?? generated.targetedResume ?? generated.baseResume ?? null;
-  }
+  const resultTabClass = (tab: ResultTab) =>
+    `rounded-lg px-3.5 py-1.5 text-xs font-medium transition-all duration-200 sm:text-sm ${
+      resultTab === tab
+        ? 'bg-white text-brand-700 shadow-xs dark:bg-slate-900 dark:text-brand-300'
+        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+    }`;
 
-  const currentResume = currentVariant();
-  const exportMarkdown =
-    selectedVariant === 'optimized'
-      ? editedMarkdown || (currentResume?.markdown ?? '')
-      : (currentResume?.markdown ?? '');
+  const compactInput = Boolean(currentResume) && !inputExpanded;
+  const pageGridClass = compactInput
+    ? 'lg:grid-cols-[300px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)] 2xl:grid-cols-[340px_minmax(0,1fr)]'
+    : currentResume
+      ? 'xl:grid-cols-[minmax(380px,0.85fr)_minmax(0,1.15fr)]'
+      : 'xl:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]';
 
-  const unhandledNeedsEvidence = reviewItems.filter((i) => i.status === 'needs_evidence').length;
+  const assetHistorySection = (
+              <ResumeAssetHistorySection
+                applyResumeAsset={applyResumeAsset}
+                assetActionId={assetActionId}
+                assetsLoading={assetsLoading}
+                handleArchiveAsset={handleArchiveAsset}
+                handleClearAllAssets={handleClearAllResumeLibrary}
+                handleSetDefaultAsset={handleSetDefaultAsset}
+                refreshResumeAssets={refreshResumeAssets}
+                resumeAssets={resumeAssets}
+                selectedResumeAssetId={selectedResumeAssetId}
+                clearAllAssetsLoading={clearAllAssetsLoading}
+              />
+  );
 
-  function handleReviewDecision(itemId: string, decision: 'accept' | 'reject' | 'supplement') {
-    if (decision === 'supplement') {
-      // Supplement opens the input but does NOT set a terminal decision
-      setShowSupplementInput(itemId);
-      return;
-    }
-    setReviewDecisions((prev) => ({ ...prev, [itemId]: decision }));
-    setShowSupplementInput(null);
-  }
-
-  async function handleRewriteSupplement(itemId: string) {
-    if (!reviewSessionId) {
-      setError('缺少草稿会话 ID，请重新生成草稿。');
-      return;
-    }
-    const supplementText = supplementTexts[itemId]?.trim();
-    if (!supplementText) {
-      setError('请填写补充说明。');
-      return;
-    }
-
-    setRewritingItemId(itemId);
-    setError(null);
-    try {
-      const result = await rewriteReviewItem({
-        reviewSessionId,
-        itemId,
-        supplementText,
-      });
-      if (result.trace?.length) {
-        setStreamTrace((current) => result.trace.reduce((next, step) => upsertTraceStep(next, step), current));
-      }
-
-      // Update the review item in the generated response with the new suggestedSentence
-      if (generated?.reviewItems) {
-        const updatedItems = generated.reviewItems.map((item) =>
-          item.id === itemId
-            ? {
-                ...item,
-                suggestedSentence: result.reviewItem.suggestedSentence,
-                status: 'pending_review' as const,
-                decision: null,
-                supplementText,
-              }
-            : item,
-        );
-        setGenerated({ ...generated, reviewItems: updatedItems });
-      }
-
-      // Clear the decision so user must re-decide (accept/reject)
-      setReviewDecisions((prev) => {
-        const next = { ...prev };
-        delete next[itemId];
-        return next;
-      });
-      setShowSupplementInput(null);
-    } catch (rewriteError) {
-      setError(rewriteError instanceof Error ? rewriteError.message : '补充说明改写失败，请稍后重试。');
-    } finally {
-      setRewritingItemId(null);
-    }
-  }
-
-  function handleMissingProjectField(field: string, value: string) {
-    setMissingProjectData((prev) => ({ ...prev, [field]: value }));
-  }
-
-  async function handleMissingProjectSubmit() {
-    const projectLine = [
-      missingProjectData.projectName,
-      missingProjectData.techStack ? `技术栈：${missingProjectData.techStack}` : '',
-      missingProjectData.responsibilities ? `职责：${missingProjectData.responsibilities}` : '',
-      missingProjectData.results ? `结果：${missingProjectData.results}` : '',
-    ]
-      .filter(Boolean)
-      .join('；');
-    if (!projectLine.trim()) {
-      setError('请至少补充项目名称或项目职责。');
-      return;
-    }
-    const nextStructured = {
-      ...structuredResume,
-      projects: uniqueValues([...(structuredResume.projects ?? []), projectLine]),
-    };
-    const nextResumeText = [resumeInputText, projectLine].filter(Boolean).join('\n');
-    setStructuredResume(nextStructured);
-    setNotes([notes, projectLine].filter(Boolean).join('\n'));
-    await handleGenerate({
-      structuredOverride: nextStructured,
-      resumeTextOverride: nextResumeText,
-      userSupplements: [{ type: 'missing_project', ...missingProjectData }],
-    });
-  }
-
-  // ── Needs user input: missing project ──
-  if (generated && needsUserInput.length > 0 && needsUserInput.some((n) => n.type === 'missing_project')) {
-    const missingReq = needsUserInput.find((n) => n.type === 'missing_project')!;
-    // Keep the historical left/right ratio; minmax(0, …) prevents the preview column from being widened by long resume content.
-    return (
-      <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]">
-        <div className="grid min-w-0 gap-6">
+  const inputFormCard = (
           <Card>
             <CardHeader>
-              <CardTitle>简历优化</CardTitle>
-              <CardDescription>{missingReq.message}</CardDescription>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <CardTitle>简历优化</CardTitle>
+                  <CardDescription className="mt-1">先一起确认关键经历，再一次生成能直接投递的优化稿。</CardDescription>
+                </div>
+                {currentResume ? (
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setInputExpanded(false)}>
+                    收起输入栏
+                  </Button>
+                ) : null}
+              </div>
             </CardHeader>
-            <CardContent className="space-y-5">
-              <div className="space-y-3">
-                <Label>项目名称</Label>
-                <Input
-                  placeholder="例如：在线商城系统"
-                  value={missingProjectData.projectName ?? ''}
-                  onChange={(e) => handleMissingProjectField('projectName', e.target.value)}
-                />
+            <CardContent className="space-y-6">
+              <div className="grid gap-5 md:grid-cols-2">
+                <div className="space-y-3">
+                  <Label htmlFor="resume-role">目标岗位</Label>
+                  <SearchableSelect
+                    id="resume-role"
+                    value={targetRole}
+                    options={roleOptions}
+                    placeholder="输入岗位关键词搜索"
+                    emptyMessage="没有匹配的岗位"
+                    allowCustomValue
+                    onInputChange={setTargetRoleQuery}
+                    onChange={(nextRole) => {
+                      setTargetRole(normalizeTargetRole(nextRole));
+                      setTargetRoleQuery('');
+                      setTargetJobId('');
+                    }}
+                  />
+                </div>
+                <div className="space-y-3">
+                  <Label htmlFor="resume-company">目标公司</Label>
+                  <SearchableSelect
+                    id="resume-company"
+                    value={targetCompany}
+                    options={companyOptions}
+                    placeholder={targetRole ? '输入目标公司搜索' : '输入公司后可反查岗位'}
+                    emptyMessage={targetRole ? '没有匹配的公司，可直接输入' : '没有匹配的公司'}
+                    allowCustomValue
+                    onInputChange={setTargetCompanyQuery}
+                    onChange={(nextCompany) => {
+                      setTargetCompany(nextCompany);
+                      setTargetCompanyQuery('');
+                      setTargetJobId('');
+                    }}
+                  />
+                </div>
               </div>
-              <div className="space-y-3">
-                <Label>技术栈</Label>
-                <Input
-                  placeholder="例如：Spring Boot, React, PostgreSQL"
-                  value={missingProjectData.techStack ?? ''}
-                  onChange={(e) => handleMissingProjectField('techStack', e.target.value)}
-                />
+
+              <FileDropzone
+                id="resume-upload"
+                label="上传简历"
+                fileName={uploadedFileName || (resumeText ? '已关联简历' : '')}
+                loading={loadingUpload}
+                helperText={undefined}
+                onFile={handleUpload}
+                onError={setError}
+              />
+
+              <ResumeNotes
+                value={notes}
+                onChange={setNotes}
+                onRemove={
+                  selectedUploadFile || resumeText
+                    ? () => {
+                        setError(null);
+                        setUploadedFileName('');
+                        setSelectedUploadFile(null);
+                        writeSessionFile(resumeUploadFileKey, null);
+                        setUploadResult(null);
+                        setResumeText('');
+                        setSelectedResumeAssetId(null);
+                        setStructuredResume(emptyStructuredResume);
+                      }
+                    : undefined
+                }
+              />
+
+              {error ? <div className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div> : null}
+
+              {assetHistorySection}
+
+              {uploadResult?.warnings.length ? (
+                <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                  {uploadResult.warnings.join('；')}
+                </div>
+              ) : null}
+
+              <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-5 dark:border-slate-800">
+                <Button size="lg" variant="accent" onClick={() => void handleGenerate()} disabled={loadingUpload || loadingGenerate}>
+                  {loadingGenerate ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
+                  {loadingGenerate ? '正在共创优化中…' : '生成优化简历'}
+                </Button>
+                <span className="text-xs text-slate-500">左侧关键追问 · 右侧实时预览 · 可随时退出</span>
               </div>
-              <div className="space-y-3">
-                <Label>个人职责</Label>
-                <Textarea
-                  placeholder="描述你在项目中的具体职责和贡献"
-                  value={missingProjectData.responsibilities ?? ''}
-                  onChange={(e) => handleMissingProjectField('responsibilities', e.target.value)}
-                />
-              </div>
-              <div className="space-y-3">
-                <Label>可验证结果</Label>
-                <Textarea
-                  placeholder="描述项目成果、指标或业务收益（可选）"
-                  value={missingProjectData.results ?? ''}
-                  onChange={(e) => handleMissingProjectField('results', e.target.value)}
-                />
-              </div>
-              <Button size="lg" onClick={() => void handleMissingProjectSubmit()}>
-                提交补充后重新生成
-              </Button>
+              {clearNotice ? <p role="status" className="ja-detail-in text-xs text-emerald-600 dark:text-emerald-400">{clearNotice}</p> : null}
             </CardContent>
           </Card>
-        </div>
-        <Card className="min-w-0">
-          <CardHeader>
-            <CardTitle>基础版简历</CardTitle>
-            <CardDescription>缺项目信息，以上为当前版本。</CardDescription>
-          </CardHeader>
-          <CardContent className="min-w-0">
-            {generated.baseResume?.markdown ? (
-              <div className="resume-preview min-w-0 text-sm leading-6">
-                <Markdown>{generated.baseResume.markdown}</Markdown>
-              </div>
-            ) : (
-              <p className="text-sm text-slate-500">暂无内容</p>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
+  );
 
-  const variantTabClass = (variant: 'base' | 'targeted' | 'optimized') =>
-    cn(
-      'rounded-xl px-4 py-2 text-sm font-medium transition-colors',
-      selectedVariant === variant ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
-    );
-
-  // Layout contract: left form stays slightly wider than the right result column. Do not replace this with equal 1fr columns.
   return (
-    <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]">
-      <div className="grid min-w-0 gap-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>简历优化</CardTitle>
-            <CardDescription>可以直接填写简历，也可以上传文件后补充经历或优化要求。</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            <div className="grid gap-5 md:grid-cols-2">
-              <div className="space-y-3">
-                <Label htmlFor="resume-role">目标岗位</Label>
-                <SearchableSelect
-                  id="resume-role"
-                  value={targetRole}
-                  options={roleOptions}
-                  placeholder="输入岗位关键词搜索"
-                  emptyMessage="没有匹配的岗位"
-                  allowCustomValue
-                  onInputChange={setTargetRoleQuery}
-                  onChange={(nextRole) => {
-                    setTargetRole(normalizeTargetRole(nextRole));
-                    setTargetRoleQuery('');
-                    setTargetJobId('');
-                  }}
-                />
-              </div>
+    <>
+      <div className={`grid min-w-0 gap-6 ${pageGridClass}`}>
+        <div className={cn('grid min-w-0 content-start gap-4 self-start', compactInput && 'order-2 lg:order-none')}>
+          {compactInput ? (
+            <Card className="min-w-0">
+              <CardHeader className="flex-row items-center justify-between gap-3 space-y-0 pb-3">
+                <div className="min-w-0">
+                  <CardTitle className="text-base">目标与输入</CardTitle>
+                  <CardDescription className="mt-0.5 text-xs">当前优化使用的简历底稿</CardDescription>
+                </div>
+                <Button type="button" size="sm" variant="ghost" onClick={() => setInputExpanded(true)}>
+                  <SlidersHorizontal className="size-3.5" />
+                  调整输入
+                </Button>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="space-y-3 rounded-2xl bg-slate-50/80 p-3.5 text-xs leading-5 dark:bg-slate-900/60">
+                  <div>
+                    <p className="text-slate-400">目标岗位</p>
+                    <p className="mt-0.5 break-words text-sm font-medium text-slate-900 dark:text-white">{targetRole || '未设置'}</p>
+                  </div>
+                  {targetCompany ? (
+                    <div>
+                      <p className="text-slate-400">目标公司</p>
+                      <p className="mt-0.5 break-words font-medium text-slate-700 dark:text-slate-200">{targetCompany}</p>
+                    </div>
+                  ) : null}
+                  <div>
+                    <p className="text-slate-400">简历来源</p>
+                    <p className="mt-0.5 break-words font-medium text-slate-700 dark:text-slate-200">
+                      {uploadedFileName || `文本简历（${resumeInputText.length} 字）`}
+                    </p>
+                  </div>
+                  {notes.trim() ? (
+                    <div className="border-t border-slate-200/70 pt-2.5 dark:border-slate-800">
+                      <p className="text-slate-400">补充说明</p>
+                      <p className="mt-1 line-clamp-3 break-words text-slate-600 dark:text-slate-300">{notes}</p>
+                    </div>
+                  ) : null}
+                </div>
 
-              <div className="space-y-3">
-                <Label htmlFor="resume-company">目标公司</Label>
-                <SearchableSelect
-                  id="resume-company"
-                  value={targetCompany}
-                  options={companyOptions}
-                  placeholder={targetRole ? '输入目标公司搜索' : '输入公司后可反查岗位'}
-                  emptyMessage={targetRole ? '没有匹配的公司，可直接输入' : '没有匹配的公司'}
-                  allowCustomValue
-                  onInputChange={setTargetCompanyQuery}
-                  onChange={(nextCompany) => {
-                    setTargetCompany(nextCompany);
-                    setTargetCompanyQuery('');
-                    setTargetJobId('');
-                  }}
-                />
-              </div>
-            </div>
+                {error ? <div className="rounded-xl bg-rose-50 px-3 py-2.5 text-xs text-rose-700">{error}</div> : null}
 
-            <FileDropzone
-              id="resume-upload"
-              label="上传简历"
-              fileName={uploadedFileName || (resumeText ? '已关联简历' : '')}
-              loading={loadingUpload}
-              helperText={undefined}
-              onFile={(file) => {
-                handleUpload(file);
-              }}
-              onError={setError}
-            />
-            <ResumeNotes
-              value={notes}
-              onChange={setNotes}
-              onRemove={
-                selectedUploadFile || resumeText
-                  ? () => {
-                      setError(null);
-                      setUploadedFileName('');
-                      setSelectedUploadFile(null);
-                      writeSessionFile(resumeUploadFileKey, null);
-                      setUploadResult(null);
-                      setResumeText('');
-                      setSelectedResumeAssetId(null);
-                      setStructuredResume(emptyStructuredResume);
-                    }
-                  : undefined
-              }
-            />
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full"
+                  disabled={loadingUpload || loadingGenerate}
+                  onClick={() => void handleGenerate()}
+                >
+                  {loadingGenerate ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
+                  按当前条件重新优化
+                </Button>
 
-            {error ? <div className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div> : null}
+                <div className="border-t border-slate-100 pt-3 dark:border-slate-800">
+                  <button
+                    type="button"
+                    className="flex w-full items-center justify-between text-xs font-medium text-slate-600 hover:text-slate-900 dark:text-slate-300"
+                    onClick={() => setCompactHistoryOpen((value) => !value)}
+                  >
+                    <span>历史简历（{resumeAssets.length}）</span>
+                    <ChevronDown className={`size-3.5 transition-transform ${compactHistoryOpen ? 'rotate-180' : ''}`} />
+                  </button>
+                  {compactHistoryOpen ? <div className="mt-3">{assetHistorySection}</div> : null}
+                </div>
+              </CardContent>
+            </Card>
+          ) : (
+            inputFormCard
+          )}
+        </div>
 
-            <ResumeAssetHistorySection
-              applyResumeAsset={applyResumeAsset}
-              assetActionId={assetActionId}
-              assetsLoading={assetsLoading}
-              handleArchiveAsset={handleArchiveAsset}
-              handleClearAllAssets={handleClearAllResumeLibrary}
-              handleSetDefaultAsset={handleSetDefaultAsset}
-              refreshResumeAssets={refreshResumeAssets}
-              resumeAssets={resumeAssets}
-              selectedResumeAssetId={selectedResumeAssetId}
-              clearAllAssetsLoading={clearAllAssetsLoading}
-            />
-
-            {uploadResult?.warnings.length ? (
-              <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                {uploadResult.warnings.join('；')}
-              </div>
-            ) : null}
-
-            <div className="flex flex-wrap items-center gap-3">
-              <Button size="lg" onClick={() => void handleGenerate()} disabled={loadingUpload || loadingGenerate}>
-                <Sparkles className="size-4" />
-                {loadingGenerate ? '正在生成简历…' : '生成优化简历'}
-              </Button>
-            </div>
-            {clearNotice ? (
-              <p role="status" className="ja-detail-in text-xs text-emerald-600 dark:text-emerald-400">
-                {clearNotice}
-              </p>
-            ) : null}
-          </CardContent>
-        </Card>
-
-        <TraceTimeline
-          trace={streamTrace}
-          isRunning={loadingGenerate}
-          durationMs={durationMs}
-          emptyMessage={loadingGenerate ? '正在等待服务端返回实时进度…' : '生成简历后，这里会实时显示处理进度。'}
-        />
-      </div>
-
-      {/* The result card must be allowed to shrink inside its grid track; otherwise long final resumes can stretch the whole page. */}
-      <Card className="min-w-0 self-start">
-        <CardHeader>
-          <CardTitle>生成结果</CardTitle>
-          <CardDescription>基础版→定制版→优化版，逐版审阅后可导出投递。</CardDescription>
-        </CardHeader>
-        <CardContent className="grid min-w-0 gap-4">
-          {!generated && loadingGenerate ? (
-            <ResumeLivePreview snapshot={liveSnapshot} isRunning={true} />
-          ) : generated && currentResume ? (
+        <Card className={cn('min-w-0 self-start overflow-hidden', compactInput && 'order-1 lg:order-none')}>
+          {currentResume ? (
             <>
-              {/* ── Draft mode: inline review preview (no tabs, no export) ── */}
-              {generated.status === 'needs_review' ? (
-                <article className="min-w-0 rounded-2xl border border-slate-200 bg-slate-950 p-5 text-white">
-                  <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="break-words text-lg font-semibold">{generated.baseResume.title}</p>
-                      {generated.reviewPhase === 'supplementary' ? (
-                        <p className="text-xs text-white/40 mt-0.5">补充核验：请在正文中确认修改建议</p>
-                      ) : (
-                        <p className="text-xs text-white/40 mt-0.5">基础清洗版 · 请在正文中逐条审阅修改建议</p>
-                      )}
-                    </div>
-                    <Badge variant="accent">{generated.reviewPhase === 'supplementary' ? '补充核验' : '待审阅'}</Badge>
+              <CardHeader className="flex flex-col gap-3 pb-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <CardTitle>生成结果</CardTitle>
+                    <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+                      终稿已就绪
+                    </span>
                   </div>
+                  <CardDescription className="mt-1 break-words">{currentResume.title} · 已通过事实、格式与 ATS 检查</CardDescription>
+                </div>
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <Button type="button" size="sm" variant="outline" onClick={() => setFocusPreview(true)}>
+                    <Maximize2 className="size-3.5" />
+                    放大阅读
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="accent"
+                    disabled={continuingInChat}
+                    onClick={() => void handleContinueInChat()}
+                  >
+                    {continuingInChat ? <Loader2 className="size-3.5 animate-spin" /> : <MessageSquare className="size-3.5" />}
+                    {continuingInChat ? '正在带回对话…' : '继续对话修改'}
+                  </Button>
+                </div>
+              </CardHeader>
 
-                  {finalizeLoading && finalizeStatusMessage ? (
-                    <div className="flex flex-col items-center justify-center py-16 gap-3">
-                      <Loader2 className="size-6 animate-spin text-white/70" />
-                      <p className="text-sm text-white/70">{finalizeStatusMessage}</p>
-                      <p className="text-xs text-white/40">请稍候，这可能需要几秒钟…</p>
-                    </div>
-                  ) : null}
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-y border-slate-100 bg-slate-50/80 px-4 py-2.5 sm:px-6 dark:border-slate-800 dark:bg-slate-900/50">
+                <div className="flex flex-wrap gap-1 rounded-xl bg-slate-200/45 p-1 dark:bg-slate-800/70">
+                  <button type="button" className={resultTabClass('resume')} onClick={() => setResultTab('resume')}>
+                    优化后简历
+                  </button>
+                  <button type="button" className={resultTabClass('changes')} onClick={() => setResultTab('changes')}>
+                    修改对照{modifications.length ? ` (${Math.min(modifications.length, 99)})` : ''}
+                  </button>
+                  <button type="button" className={resultTabClass('advice')} onClick={() => setResultTab('advice')}>
+                    投递建议
+                  </button>
+                </div>
+                {generated?.gapAnalysis?.score != null && (
+                  <span className="rounded-full bg-white px-3 py-1 text-xs font-medium text-slate-600 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:ring-slate-700">
+                    真实岗位匹配 {generated.gapAnalysis.score}%
+                  </span>
+                )}
+              </div>
 
-                  <div className={cn('min-w-0', finalizeLoading ? 'opacity-30 pointer-events-none select-none' : '')}>
-                    <InlineReviewPreview
-                      baseMarkdown={generated.reviewPreviewResume?.markdown ?? generated.baseResume.markdown}
-                      reviewItems={reviewItems}
-                      decisions={reviewDecisions}
-                      supplementTexts={supplementTexts}
-                      supplementInputItem={showSupplementInput}
-                      rewritingItemId={rewritingItemId}
-                      disabled={finalizeLoading}
-                      onDecision={handleReviewDecision}
-                      onRewriteSupplement={handleRewriteSupplement}
-                      onShowSupplementInput={setShowSupplementInput}
-                      onSupplementTextChange={(itemId, text) =>
-                        setSupplementTexts((prev) => ({ ...prev, [itemId]: text }))
-                      }
-                    />
-                  </div>
-
-                  {/* Progress footer */}
-                  {(() => {
-                    const currentItemIds = new Set(reviewItems.map((i) => i.id));
-                    const currentDecisions = Object.entries(reviewDecisions).filter(
-                      ([id, decision]) => currentItemIds.has(id) && (decision === 'accept' || decision === 'reject'),
-                    );
-                    const processedCount = currentDecisions.length;
-                    const pendingCount = reviewItems.filter((i) => {
-                      const decision = reviewDecisions[i.id];
-                      return decision !== 'accept' && decision !== 'reject';
-                    }).length;
-                    return (
-                      <div className="mt-4 flex min-w-0 flex-wrap items-center gap-3 border-t border-white/10 pt-4 text-xs">
-                        <span className="rounded-full bg-amber-400/20 px-2 py-0.5 font-medium text-amber-300">
-                          {pendingCount} 条待审
-                        </span>
-                        <span className="text-white/50">
-                          {processedCount}/{reviewItems.length} 已处理
-                        </span>
-                        {processedCount > 0 ? (
-                          <div className="h-1.5 w-32 max-w-full rounded-full bg-white/10 sm:ml-auto">
-                            <div
-                              className="h-full rounded-full bg-emerald-500 transition-all"
-                              style={{
-                                width: `${Math.round((processedCount / Math.max(reviewItems.length, 1)) * 100)}%`,
-                              }}
-                            />
-                          </div>
-                        ) : null}
-                        {finalizeLoading ? null : (
-                          <span className="min-w-0 break-words text-white/40 sm:ml-auto">
-                            {pendingCount === 0 ? '所有项已处理，正在自动生成终稿…' : '全部处理后自动生成终稿'}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })()}
-                </article>
-              ) : (
-                <>
-                  {/* ── Completed mode: three tabs ── */}
-                  <div className="flex min-w-0 flex-wrap gap-2">
-                    <button className={variantTabClass('base')} onClick={() => setSelectedVariant('base')}>
-                      基础版
-                    </button>
-                    <button className={variantTabClass('targeted')} onClick={() => setSelectedVariant('targeted')}>
-                      定制版
-                    </button>
-                    {generated.status === 'completed' || generated.optimizedResume ? (
-                      <button className={variantTabClass('optimized')} onClick={() => setSelectedVariant('optimized')}>
-                        优化版
-                      </button>
-                    ) : (
-                      <span className="inline-flex max-w-full flex-wrap items-center rounded-full bg-slate-100 px-3 py-1.5 text-sm font-medium text-slate-400">
-                        优化版 <span className="ml-1 text-xs">（审阅后生成）</span>
-                      </span>
-                    )}
-                  </div>
-
-                  {/* ── Completed mode: resume preview ── */}
-                  <article className="min-w-0 rounded-2xl border border-slate-200 bg-slate-950 p-5 text-white">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <p className="min-w-0 break-words text-lg font-semibold">{currentResume.title}</p>
-                      <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-                        <Badge variant="accent">
-                          {selectedVariant === 'base' ? '基础' : selectedVariant === 'targeted' ? '定制' : '优化'}版
-                        </Badge>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={isEditing ? 'secondary' : 'outline'}
-                          className={cn(!isEditing && 'bg-white/10 text-white hover:bg-white/20 hover:text-white')}
-                          onClick={() => setIsEditing((v) => !v)}
-                        >
-                          {isEditing ? <Eye className="size-4" /> : <FileText className="size-4" />}
-                          {isEditing ? '预览' : '编辑'}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="secondary"
-                          onClick={() =>
-                            void handleExport(currentResume.title, exportMarkdown, 'DOCX', selectedVariant)
-                          }
-                          disabled={loadingExport !== null}
-                        >
-                          <Download className="size-4" />
-                          {loadingExport === `${selectedVariant}-DOCX` ? '导出中…' : 'DOCX'}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => void handleExport(currentResume.title, exportMarkdown, 'PDF', selectedVariant)}
-                          disabled={loadingExport !== null}
-                        >
-                          <Download className="size-4" />
-                          {loadingExport === `${selectedVariant}-PDF` ? '导出中…' : 'PDF'}
-                        </Button>
-                      </div>
-                    </div>
-                    {isEditing ? (
-                      <Textarea
-                        className="mt-4 min-h-[320px] flex-1 resize-y rounded-2xl border-white/20 bg-white/10 text-white placeholder:text-white/40"
-                        value={editedMarkdown}
-                        onChange={(e) => setEditedMarkdown(e.target.value)}
-                      />
-                    ) : (
-                      <div className="resume-preview resume-preview-dark mt-4 min-w-0 text-sm leading-6 text-white/82">
-                        <Markdown>{exportMarkdown}</Markdown>
-                      </div>
-                    )}
-                  </article>
-                </>
-              )}
-
-              {/* ── 匹配分析 + 分数解释 ── */}
-              {gapAnalysis ? (
-                <ResumeMatchAnalysisCard gapAnalysis={gapAnalysis} scoreBreakdown={scoreBreakdown} />
-              ) : null}
-
-              {/* When status is completed, show review items summary with decisions */}
-              {reviewItems.length > 0 && generated.status === 'completed' ? (
-                <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5">
-                  <p className="text-sm font-semibold text-slate-950">审阅决策汇总（{reviewItems.length} 条）</p>
-                  <div className="mt-3 grid min-w-0 gap-2">
-                    {reviewItems.map((item) => {
-                      const decision = reviewDecisions[item.id] ?? item.decision;
-                      return (
-                        <div
-                          key={item.id}
-                          className="flex min-w-0 items-start gap-2 rounded-xl bg-slate-50 p-3 text-sm"
-                        >
-                          <span className="mt-0.5 shrink-0">
-                            {decision === 'accept'
-                              ? '✅'
-                              : decision === 'reject'
-                                ? '❌'
-                                : decision === 'supplement'
-                                  ? '📝'
-                                  : '⏳'}
-                          </span>
-                          <div className="min-w-0">
-                            <p className="truncate font-medium text-slate-900">{item.suggestedSentence}</p>
-                            <p className="break-words text-xs text-slate-500">{item.reason}</p>
-                          </div>
+              <CardContent className="min-w-0 p-0">
+                {resultTab === 'resume' && (
+                  <div className="resume-result-desk min-w-0 bg-slate-100/80 px-3 py-5 sm:px-6 sm:py-7 md:px-10 dark:bg-slate-950/60">
+                    <article className="resume-paper-sheet mx-auto w-full max-w-[920px] rounded-sm bg-white dark:bg-slate-900">
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5 sm:px-10 dark:border-slate-800">
+                        <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                          <FileText className="size-3.5 text-brand-500" />
+                          <span>{isEditing ? '正在编辑 Markdown 源稿' : 'A4 阅读视图 · 修改会自动保存草稿'}</span>
                         </div>
-                      );
-                    })}
-                  </div>
-                </article>
-              ) : null}
-
-              {/* ── 修改内容 ── */}
-              {modifications.length ? (
-                <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5">
-                  <p className="text-sm font-semibold text-slate-950">修改内容</p>
-                  <div className="mt-4 grid min-w-0 gap-3">
-                    {modifications.slice(0, 5).map((item) => (
-                      <div
-                        key={`${item.original}-${item.optimized}`}
-                        className="min-w-0 rounded-2xl bg-slate-50 p-4 text-sm leading-6"
-                      >
-                        <p className="break-words text-slate-500">原句：{item.original}</p>
-                        <p className="mt-1 break-words font-medium text-slate-900">优化：{item.optimized}</p>
-                        <p className="mt-1 break-words text-xs text-slate-500">{item.reason}</p>
-                      </div>
-                    ))}
-                  </div>
-                </article>
-              ) : null}
-
-              {/* ── 最终校验（结构化） ── */}
-              {qualityChecks.length > 0 || factChecks.length > 0 || typoChecks.length > 0 ? (
-                <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5">
-                  <p className="text-sm font-semibold text-slate-950">最终校验</p>
-
-                  {/* Fact checks */}
-                  {factChecks.filter((fc) => !fc.passed).length > 0 ? (
-                    <div className="mt-3 min-w-0">
-                      <p className="mb-2 text-xs font-medium text-rose-600">事实风险</p>
-                      {factChecks
-                        .filter((fc) => !fc.passed)
-                        .map((fc, idx) => (
-                          <div key={idx} className="mb-2 min-w-0 rounded-xl bg-rose-50 p-3 text-sm text-rose-800">
-                            <p className="break-words">句子：{fc.optimizedSentence}</p>
-                            <p className="mt-0.5 break-words text-xs text-rose-600">{fc.message}</p>
-                          </div>
-                        ))}
-                    </div>
-                  ) : null}
-
-                  {/* Typo checks */}
-                  {typoChecks.filter((tc) => tc.needsConfirmation).length > 0 ? (
-                    <div className="mt-3 min-w-0">
-                      <p className="mb-2 text-xs font-medium text-amber-600">待确认错别字</p>
-                      {typoChecks
-                        .filter((tc) => tc.needsConfirmation)
-                        .map((tc, idx) => (
-                          <div
-                            key={idx}
-                            className="mb-2 min-w-0 break-words rounded-xl bg-amber-50 p-3 text-sm text-amber-800"
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button type="button" size="sm" variant={isEditing ? 'secondary' : 'outline'} onClick={() => setIsEditing((value) => !value)}>
+                            {isEditing ? <Eye className="size-3.5" /> : <Pencil className="size-3.5" />}
+                            {isEditing ? '预览' : '编辑'}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={loadingExport !== null}
+                            onClick={() => void handleExport(currentResume.title, exportMarkdown, 'DOCX')}
                           >
-                            {tc.message}
-                          </div>
-                        ))}
-                    </div>
-                  ) : null}
+                            <Download className="size-3.5" />
+                            {loadingExport === 'optimized-DOCX' ? '导出中…' : 'DOCX'}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={loadingExport !== null}
+                            onClick={() => void handleExport(currentResume.title, exportMarkdown, 'PDF')}
+                          >
+                            <Download className="size-3.5" />
+                            {loadingExport === 'optimized-PDF' ? '导出中…' : 'PDF'}
+                          </Button>
+                        </div>
+                      </div>
+                      {isEditing ? (
+                        <div className="p-4 sm:p-8">
+                          <Textarea
+                            className="min-h-[68vh] w-full resize-y rounded-xl text-[15px] leading-7"
+                            value={editedMarkdown}
+                            onChange={(event) => setEditedMarkdown(event.target.value)}
+                          />
+                        </div>
+                      ) : (
+                        <div className="resume-preview resume-document min-w-0 text-slate-700 dark:text-slate-200">
+                          <Markdown>{exportMarkdown}</Markdown>
+                        </div>
+                      )}
+                    </article>
+                  </div>
+                )}
 
-                  {typoChecks.filter((tc) => tc.autoFixed).length > 0 ? (
-                    <div className="mt-3 min-w-0">
-                      <p className="mb-2 text-xs font-medium text-emerald-600">已自动修复</p>
-                      <div className="flex min-w-0 flex-wrap gap-2">
-                        {typoChecks
-                          .filter((tc) => tc.autoFixed)
-                          .slice(0, 5)
-                          .map((tc, idx) => (
-                            <Badge key={idx} variant="secondary" className="max-w-full break-words">
-                              {tc.message}
+                {resultTab === 'changes' && (
+                  <section className="mx-auto grid min-w-0 w-full max-w-[1080px] gap-4 p-4 sm:p-6 lg:p-8">
+                    {modifications.length ? (
+                      modifications.slice(0, 30).map((item, index) => (
+                        <div key={`${item.original}-${index}`} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                            <span className="font-medium text-slate-600 dark:text-slate-300">修改 {index + 1}</span>
+                            {item.reason?.includes('补充') && (
+                              <span className="rounded-full bg-brand-50 px-2 py-0.5 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">
+                                来自你的补充
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-3 grid gap-3 lg:grid-cols-2">
+                            <div className="min-w-0 rounded-xl bg-rose-50/60 p-3.5 dark:bg-rose-500/10">
+                              <p className="mb-1.5 text-[11px] font-medium text-rose-500 dark:text-rose-300">原文</p>
+                              <p className="break-words text-sm leading-6 text-rose-900/80 dark:text-rose-100/90">{item.original || '（新增内容）'}</p>
+                            </div>
+                            <div className="min-w-0 rounded-xl bg-emerald-50/65 p-3.5 dark:bg-emerald-500/10">
+                              <p className="mb-1.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-300">优化后</p>
+                              <p className="break-words text-sm font-medium leading-6 text-emerald-950 dark:text-emerald-100">{item.optimized}</p>
+                            </div>
+                          </div>
+                          {item.reason ? <p className="mt-3 break-words text-xs leading-5 text-slate-500 dark:text-slate-400">{item.reason}</p> : null}
+                        </div>
+                      ))
+                    ) : (
+                      <div className="rounded-2xl border border-dashed border-slate-200 p-12 text-center text-sm text-slate-500">
+                        本次简历以格式清洗为主，没有大幅改写原句。
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                {resultTab === 'advice' && (
+                  <div className="mx-auto grid min-w-0 w-full max-w-[1080px] gap-5 p-4 sm:p-6 lg:p-8">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-5 dark:border-slate-800 dark:bg-slate-800/40">
+                        <p className="text-xs text-slate-500">真实岗位匹配度</p>
+                        <p className="mt-1 text-3xl font-semibold tracking-tight text-slate-900 dark:text-white">
+                          {generated?.gapAnalysis?.score != null ? `${generated.gapAnalysis.score}%` : '—'}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-500">只衡量已有经历，不因措辞包装虚增</p>
+                      </div>
+                      <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-5 dark:border-slate-800 dark:bg-slate-800/40">
+                        <p className="text-xs text-slate-500">表达与事实处理</p>
+                        <p className="mt-1 text-3xl font-semibold tracking-tight text-slate-900 dark:text-white">{modifications.length} 处优化</p>
+                        <p className="mt-1 text-xs text-slate-500">
+                          {blockedFactCount ? `另拦截了 ${blockedFactCount} 处证据不足表达` : '保留内容均有原文或补充依据'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid items-start gap-4 xl:grid-cols-2">
+                      <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+                        <p className="text-sm font-semibold text-slate-900 dark:text-white">接下来值得继续完善</p>
+                        <div className="mt-4 space-y-3">
+                          {(generated?.suggestions ?? []).map((item, index) => (
+                            <div key={`${index}-${item}`} className="flex items-start gap-3 text-sm leading-6 text-slate-600 dark:text-slate-300">
+                              <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-brand-100 text-[11px] font-semibold text-brand-800">
+                                {index + 1}
+                              </span>
+                              <span className="break-words">{item}</span>
+                            </div>
+                          ))}
+                          {!generated?.suggestions?.length && <p className="text-sm text-slate-500">当前没有额外建议，可以直接导出投递。</p>}
+                        </div>
+                      </article>
+
+                      {qualityChecks.length > 0 ? (
+                        <article className="min-w-0 rounded-2xl border border-emerald-100 bg-emerald-50/40 p-5 dark:border-emerald-500/20 dark:bg-emerald-500/5">
+                          <div className="flex items-center gap-2 text-sm font-semibold text-emerald-900 dark:text-emerald-200">
+                            <CheckCircle2 className="size-4" /> 终版检查结论
+                          </div>
+                          <ul className="mt-3 space-y-2 text-xs leading-6 text-emerald-900/80 dark:text-emerald-100/80">
+                            {qualityChecks.map((item, index) => (
+                              <li key={`${index}-${item}`} className="flex items-start gap-2">
+                                <Check className="mt-1 size-3.5 shrink-0" />
+                                <span className="break-words">{item}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </article>
+                      ) : null}
+                    </div>
+
+                    {atsKeywords.length > 0 && (
+                      <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+                        <p className="mb-3 text-xs font-medium text-slate-500">岗位相关关键词覆盖参考</p>
+                        <div className="flex flex-wrap gap-2">
+                          {atsKeywords.slice(0, 10).map((keyword) => (
+                            <Badge key={keyword} variant="secondary" className="max-w-full break-words">
+                              {keyword}
                             </Badge>
                           ))}
+                        </div>
                       </div>
-                    </div>
-                  ) : null}
-
-                  {/* Quality checks (string compat) */}
-                  {qualityChecks.length > 0 ? (
-                    <div className="mt-3 min-w-0 space-y-2 text-sm leading-6 text-slate-600">
-                      {qualityChecks.map((item, index) => (
-                        <p key={`${index}-${item}`} className="break-words">
-                          {item}
-                        </p>
-                      ))}
-                    </div>
-                  ) : null}
-                </article>
-              ) : null}
-
-              {/* ── AI 建议 / ATS ── */}
-              <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5">
-                <p className="text-sm font-semibold text-slate-950">AI 进一步建议</p>
-                <div className="mt-4 flex min-w-0 flex-wrap gap-2">
-                  {generated.suggestions.map((item) => (
-                    <Badge key={item} variant="secondary" className="max-w-full break-words">
-                      {item}
-                    </Badge>
-                  ))}
-                </div>
-              </article>
-
-              {atsKeywords.length ? (
-                <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5">
-                  <p className="text-sm font-semibold text-slate-950">ATS 关键词</p>
-                  <div className="mt-4 flex min-w-0 flex-wrap gap-2">
-                    {atsKeywords.map((item) => (
-                      <Badge key={item} variant="secondary" className="max-w-full break-words">
-                        {item}
-                      </Badge>
-                    ))}
+                    )}
                   </div>
-                </article>
-              ) : null}
+                )}
 
-              {generated.warnings.length ? (
-                <div className="min-w-0 break-words rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                  {generated.warnings.join('；')}
+                {generated?.warnings?.length ? (
+                  <div className="min-w-0 break-words bg-amber-50 px-6 py-3 text-xs leading-5 text-amber-800">
+                    {generated.warnings.join('；')}
+                  </div>
+                ) : null}
+
+                <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 px-5 py-4 dark:border-slate-800">
+                  <Button type="button" variant="outline" size="sm" onClick={() => void navigate('/interview')}>
+                    用这份简历练模拟面试
+                  </Button>
+                  {fromChatState?.fromChat && generated ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void navigate('/chat', { state: { fromChat: true } })}
+                    >
+                      <ArrowLeft className="size-4" />
+                      返回对话继续
+                    </Button>
+                  ) : null}
                 </div>
-              ) : null}
-
-              {unhandledNeedsEvidence > 0 && selectedVariant === 'optimized' ? (
-                <div className="min-w-0 break-words rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                  有 {unhandledNeedsEvidence} 条优化内容暂无原文证据，导出前请审阅并补充或拒绝。
-                </div>
-              ) : null}
-
-              {fromChatState?.fromChat && generated ? (
-                <Button
-                  size="lg"
-                  variant="accent"
-                  className="max-w-full whitespace-normal"
-                  onClick={() => navigate('/chat', { state: { fromChat: true } })}
-                >
-                  <ArrowLeft className="size-4" />
-                  返回对话继续
-                </Button>
-              ) : null}
+              </CardContent>
             </>
           ) : (
-            <div className="flex min-h-[520px] min-w-0 items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-8 text-center text-sm leading-6 text-slate-500">
-              上传简历或填写简历内容后，这里会展示优化后的完整简历和修改说明。
-            </div>
+            <>
+              <CardHeader>
+                <CardTitle>生成结果</CardTitle>
+                <CardDescription>最终投递稿、逐处修改对照与投递建议。</CardDescription>
+              </CardHeader>
+              <CardContent className="grid min-w-0 gap-4">
+                <div className="flex min-h-[520px] min-w-0 items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-8 text-center dark:border-slate-800 dark:bg-slate-900/40">
+                  <div className="max-w-sm">
+                    <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-brand-100 text-brand-800 dark:bg-brand-500/15 dark:text-brand-300">
+                      <FileText className="size-7" />
+                    </div>
+                    <p className="mt-4 text-base font-semibold text-slate-900 dark:text-white">一份有依据的简历，从几轮好问题开始</p>
+                    <p className="mt-2 text-sm leading-6 text-slate-500">选择目标岗位并上传或粘贴简历后，点击「生成优化简历」。完成后这里会变成宽屏投递工作区。</p>
+                    <div className="mt-5 flex flex-wrap justify-center gap-2 text-xs text-slate-500">
+                      <span className="rounded-full bg-white px-2.5 py-1 ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">诊断计划</span>
+                      <span className="rounded-full bg-white px-2.5 py-1 ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">逐题确认</span>
+                      <span className="rounded-full bg-white px-2.5 py-1 ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">直接投递</span>
+                    </div>
+                  </div>
+                </div>
+              </CardContent>
+            </>
           )}
-        </CardContent>
-      </Card>
-    </div>
+        </Card>
+      </div>
+
+      {focusPreview && currentResume && createPortal(
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="专注简历预览"
+          className="fixed inset-0 z-[130] flex flex-col bg-slate-200/95 backdrop-blur-sm dark:bg-slate-950/95"
+        >
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 py-3 sm:px-6 dark:border-slate-800 dark:bg-slate-900/95">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{currentResume.title}</p>
+              <p className="text-xs text-slate-500">专注阅读模式 · Esc 退出</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="accent"
+                disabled={continuingInChat}
+                onClick={() => {
+                  setFocusPreview(false);
+                  void handleContinueInChat();
+                }}
+              >
+                <MessageSquare className="size-3.5" />
+                继续对话修改
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => setFocusPreview(false)}>
+                <X className="size-4" />
+                关闭预览
+              </Button>
+            </div>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-3 py-6 sm:px-8 sm:py-9">
+            <article className="resume-paper-sheet mx-auto max-w-[920px] rounded-sm bg-white dark:bg-slate-900">
+              <div className="resume-preview resume-document text-slate-700 dark:text-slate-200">
+                <Markdown>{exportMarkdown}</Markdown>
+              </div>
+            </article>
+          </div>
+        </div>,
+        document.body,
+      )}
+
+      {studio && (
+        <ResumeStudioOverlay
+          key={studio.key}
+          stage={studio.stage}
+          targetRole={targetRole}
+          targetCompany={targetCompany}
+          plan={studio.plan}
+          questions={studio.questions}
+          baseMarkdown={studio.baseMarkdown}
+          finalResult={studio.finalResult}
+          error={studio.error}
+          progressLabel={studio.progressLabel}
+          onComplete={(clarifications) => {
+            if (studioPreviewRef.current) void runStudioGeneration(studioPreviewRef.current, clarifications);
+          }}
+          onExit={closeStudio}
+          onRetry={() => void handleGenerate()}
+        />
+      )}
+    </>
   );
 }

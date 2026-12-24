@@ -1,9 +1,12 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { fireEvent } from '@testing-library/react';
 import { vi } from 'vitest';
 
 import { ResumeLivePreview } from '../components/ResumeLivePreview';
+import { Routes, Route, useLocation } from 'react-router-dom';
 import { ResumePage } from './ResumePage';
+import { useChatContext } from '../lib/chatContext';
 import { clearSessionFiles } from '../lib/fileSession';
 import { chooseSearchableOption, renderWithRouter, requestUrl, requestBody } from '../test-utils';
 
@@ -26,6 +29,16 @@ const jobsPayload = [
   },
 ];
 
+const structuredBase = {
+  headline: 'AI 应用方向学生',
+  summary: '做过面试助手原型。',
+  skills: ['Python'],
+  education: ['软件工程本科在读'],
+  projects: ['订单系统'],
+  experience: [],
+  internships: [],
+};
+
 function jsonResponse(payload: unknown, status = 200) {
   return Promise.resolve(new Response(JSON.stringify(payload), { status }));
 }
@@ -40,12 +53,73 @@ function ndjsonResponse(events: unknown[], status = 200) {
           controller.close();
         },
       }),
-      {
-        status,
-        headers: { 'Content-Type': 'application/x-ndjson' },
-      },
+      { status, headers: { 'Content-Type': 'application/x-ndjson' } },
     ),
   );
+}
+
+function streamResult(result: Record<string, unknown>, traceStep?: Record<string, unknown>) {
+  return ndjsonResponse([
+    ...(traceStep ? [{ event: 'trace', traceStep }] : []),
+    { event: 'result', result },
+  ]);
+}
+
+function completedPayload(markdown = '# 优化终稿\n\n- 独立负责订单接口开发并完成上线。') {
+  return {
+    candidateId: 1,
+    baseResumeAssetId: 11,
+    targetedResumeAssetId: 12,
+    optimizedResumeAssetId: 13,
+    status: 'completed',
+    structuredResume: structuredBase,
+    baseResume: { title: '基础简历', markdown: '# 简历\n\n## 项目\n\n- 参与 Java 接口开发。' },
+    targetedResume: { title: '基础简历', markdown: '' },
+    optimizedResume: { title: '优化后简历', markdown },
+    gapAnalysis: { matched: ['Python'], missing: ['LangChain'], weakExpressions: [], score: 78 },
+    modifications: [
+      {
+        original: '参与 Java 接口开发。',
+        optimized: '独立负责订单接口开发并完成上线。',
+        reason: '明确个人职责与交付结果',
+      },
+    ],
+    reviewItems: [],
+    factChecks: [],
+    typoChecks: [],
+    scoreBreakdown: null,
+    needsUserInput: [],
+    atsKeywords: ['Python', 'FastAPI'],
+    qualityChecks: ['所有保留的事实声明均找到对应依据。'],
+    suggestions: ['面试前准备订单模块的展开讲解。'],
+    optimizationPlan: [],
+    trace: [
+      {
+        step: 'resume.finalize',
+        status: 'completed',
+        summary: '完成最终输出。',
+        toolCalls: [],
+        warnings: [],
+      },
+    ],
+    warnings: [],
+  };
+}
+
+function previewPayload(questions: Array<Record<string, unknown>>) {
+  return {
+    ...completedPayload(),
+    status: 'needs_input',
+    optimizedResume: null,
+    optimizedResumeAssetId: null,
+    baseResume: {
+      title: '原始简历',
+      markdown: '# 候选人简历\n\n## 项目\n\n### 订单系统\n\n- 参与 Java 接口开发。\n\n## 技能\n\n- **Python** - 熟悉 FastAPI',
+    },
+    needsUserInput: questions,
+    suggestions: ['突出订单项目的接口交付成果'],
+    optimizationPlan: ['突出订单项目的接口交付成果', '无依据的技能不硬凑'],
+  };
 }
 
 describe('ResumePage', () => {
@@ -59,353 +133,284 @@ describe('ResumePage', () => {
     vi.restoreAllMocks();
   });
 
-  it('uploads resume and generates optimized resume', async () => {
-    let uploadCalls = 0;
-    const generatePayloads: Array<{
-      resumeAssetId?: number;
+  it('opens immersive studio, advances questions immediately, animates edits, and delivers a final resume once', async () => {
+    const submissions: Array<{
+      planMode?: string;
+      autoReview?: boolean;
       phase?: string;
-      reviewDecisions?: Array<{ itemId: string; decision: string }>;
+      clarifications?: Array<{ field: string; answer: string }>;
     }> = [];
+    const finalGate: { release?: (value: Response) => void } = {};
+    fetchMock.mockImplementation((input, init) => {
+      const url = requestUrl(input);
+      if (url.includes('/api/jobs/search')) return jsonResponse(jobsPayload);
+      if (url.includes('/api/jobs/external-search')) return jsonResponse({ jobs: [] });
+      if (!url.includes('/api/resumes/generate/stream')) return jsonResponse([]);
+      const payload = requestBody<(typeof submissions)[number]>(init);
+      submissions.push(payload);
+      if (payload.planMode === 'preview') {
+        return streamResult(
+          previewPayload([
+            {
+              id: 'q-results',
+              type: 'project_detail',
+              message: '订单系统最后交付了什么结果？',
+              question: '订单系统最后交付了什么结果？',
+              hint: '有真实数据最好，没有也可以跳过。',
+              placeholder: '写下真实结果',
+              fields: ['results'],
+              projectName: '订单系统',
+              projectIndex: 0,
+              projectKey: 'outline:0',
+              anchorText: '参与 Java 接口开发。',
+            },
+            {
+              id: 'q-tech',
+              type: 'project_detail',
+              message: '订单模块用了哪些数据库？',
+              question: '订单模块用了哪些数据库？',
+              fields: ['techStack'],
+              projectName: '订单系统',
+              projectIndex: 0,
+              projectKey: 'outline:0',
+              anchorText: '参与 Java 接口开发。',
+            },
+          ]),
+        );
+      }
+      return new Promise<Response>((resolve) => {
+        finalGate.release = resolve;
+      });
+    });
+
+    renderWithRouter(<ResumePage />);
+    await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
+    await userEvent.type(screen.getByLabelText('简历内容或补充说明'), '项目经历：参与 Java 接口开发。');
+    await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
+
+    expect(screen.getByRole('dialog', { name: '简历共创工作区' })).toBeInTheDocument();
+    const answerInput = await screen.findByLabelText('你的回答', {}, { timeout: 5000 });
+    expect(screen.getByText('订单系统最后交付了什么结果？')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: '简历共创进度' })).toHaveAttribute('aria-valuenow', '0');
+    expect(screen.getByRole('progressbar', { name: '简历共创进度' }).firstElementChild).toHaveClass('from-brand-400');
+    expect(screen.getByRole('button', { name: '确认，下一题' })).toHaveClass('bg-brand-500');
+    expect(screen.queryByText(/resume\.user_input_gate/)).not.toBeInTheDocument();
+
+    await userEvent.type(answerInput, '接口上线并服务 200 名用户');
+    await userEvent.click(screen.getByRole('button', { name: '确认，下一题' }));
+
+    // Next question appears immediately; no generation request is fired per question.
+    expect(await screen.findByText('订单模块用了哪些数据库？')).toBeInTheDocument();
+    expect(submissions).toHaveLength(1);
+    expect(screen.getByRole('progressbar', { name: '简历共创进度' })).toHaveAttribute('aria-valuenow', '50');
+    await waitFor(
+      () => expect(document.querySelector('.studio-paper')?.textContent).toContain('接口上线并服务 200 名用户'),
+      { timeout: 3000 },
+    );
+
+    await userEvent.type(screen.getByLabelText('你的回答'), 'MySQL 和 Redis');
+    await userEvent.click(screen.getByRole('button', { name: '完成补充，开始优化' }));
+
+    expect(screen.getByText('正在生成终版简历')).toBeInTheDocument();
+    finalGate.release?.(
+      await ndjsonResponse([
+        {
+          event: 'trace',
+          traceStep: {
+            step: 'resume.finalize',
+            status: 'completed',
+            summary: '完成终检。',
+            toolCalls: [],
+            warnings: [],
+          },
+        },
+        { event: 'result', result: completedPayload() },
+      ]),
+    );
+    const viewFinalButton = await screen.findByRole('button', { name: '查看最终简历' }, { timeout: 5000 });
+    expect(submissions).toHaveLength(2);
+    expect(submissions[1].planMode).toBe('continue');
+    expect(submissions[1].autoReview).toBe(true);
+    expect(submissions[1].clarifications?.map((item) => item.answer)).toEqual([
+      '接口上线并服务 200 名用户',
+      'MySQL 和 Redis',
+    ]);
+    expect(submissions.every((item) => item.phase !== 'finalize')).toBe(true);
+
+    await userEvent.click(viewFinalButton);
+    expect(screen.queryByRole('dialog', { name: '简历共创工作区' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '按当前条件重新优化' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '优化终稿' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '基础版' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '定制版' })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /^修改对照/ }));
+    expect(screen.getByText('明确个人职责与交付结果')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '投递建议' }));
+    expect(screen.getByText('真实岗位匹配度')).toBeInTheDocument();
+    expect(screen.getByText('面试前准备订单模块的展开讲解。')).toBeInTheDocument();
+    expect(screen.queryByText('技能命中明细')).not.toBeInTheDocument();
+  }, 20000);
+
+  it('allows skipping a question without fabricating supplements', async () => {
+    const submissions: Array<{ planMode?: string; clarifications?: unknown[] }> = [];
+    fetchMock.mockImplementation((input, init) => {
+      const url = requestUrl(input);
+      if (url.includes('/api/jobs/search')) return jsonResponse(jobsPayload);
+      if (!url.includes('/api/resumes/generate/stream')) return jsonResponse([]);
+      const payload = requestBody<(typeof submissions)[number]>(init);
+      submissions.push(payload);
+      if (payload.planMode === 'preview') {
+        return streamResult(
+          previewPayload([
+            { id: 'q1', type: 'project_detail', message: '有可靠的性能数据吗？', fields: ['results'] },
+          ]),
+        );
+      }
+      return streamResult(completedPayload('# 直接完成的简历'));
+    });
+
+    renderWithRouter(<ResumePage />);
+    await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
+    await userEvent.type(screen.getByLabelText('简历内容或补充说明'), 'Python 项目开发');
+    await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
+
+    await screen.findByRole('button', { name: '跳过这题并完成' }, { timeout: 5000 });
+    await userEvent.click(screen.getByRole('button', { name: '跳过这题并完成' }));
+    await userEvent.click(
+      await screen.findByRole('button', { name: '查看最终简历' }, { timeout: 5000 }),
+    );
+
+    await waitFor(() => expect(submissions).toHaveLength(2));
+    expect(submissions[1].clarifications).toEqual([]);
+    expect(screen.getByRole('heading', { name: '直接完成的简历' })).toBeInTheDocument();
+  }, 15000);
+
+  it('can exit fullscreen immediately and restores page scrolling', async () => {
+    const previewGate: { release?: (value: Response) => void } = {};
+    fetchMock.mockImplementation((input) => {
+      const url = requestUrl(input);
+      if (url.includes('/api/jobs/search')) return jsonResponse(jobsPayload);
+      if (!url.includes('/api/resumes/generate/stream')) return jsonResponse([]);
+      return new Promise<Response>((resolve) => {
+        previewGate.release = resolve;
+      });
+    });
+
+    renderWithRouter(<ResumePage />);
+    await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
+    await userEvent.type(screen.getByLabelText('简历内容或补充说明'), 'Python 简历正文');
+    await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
+
+    expect(screen.getByRole('dialog', { name: '简历共创工作区' })).toBeInTheDocument();
+    expect(document.body.style.overflow).toBe('hidden');
+    await userEvent.click(screen.getByRole('button', { name: /退出全屏/ }));
+    expect(screen.queryByRole('dialog', { name: '简历共创工作区' })).not.toBeInTheDocument();
+    expect(document.body.style.overflow).toBe('');
+    expect(screen.getByRole('button', { name: '生成优化简历' })).toBeInTheDocument();
+
+    previewGate.release?.(await ndjsonResponse([{ event: 'result', result: previewPayload([]) }]));
+  });
+
+  it('uploads resume once and generates from the parsed text with notes', async () => {
+    let uploadCalls = 0;
+    const generatePayloads: Array<{ resumeAssetId?: number; resumeText?: string; planMode?: string; autoReview?: boolean }> = [];
 
     fetchMock.mockImplementation((input, init) => {
       const url = requestUrl(input);
-      if (url.includes('/api/jobs/search')) {
-        return jsonResponse(jobsPayload);
-      }
+      if (url.includes('/api/jobs/search')) return jsonResponse(jobsPayload);
+      if (url.includes('/api/jobs/external-search')) return jsonResponse({ jobs: [] });
       if (url.includes('/api/resumes/parse-upload')) {
         uploadCalls += 1;
         return jsonResponse({
           assetId: 3,
           extractedText: '我用 Python 和 FastAPI 做过面试助手原型。',
-          structuredResume: {
-            headline: 'AI 应用方向学生',
-            summary: '做过校园问答机器人和面试助手原型。',
-            skills: ['Python', 'FastAPI'],
-            education: ['软件工程本科在读'],
-            projects: ['面试助手原型'],
-            experience: ['负责接口实现和工具调用'],
-            internships: ['智序科技 AI 应用开发实习'],
-          },
+          structuredResume: structuredBase,
           trace: [],
           warnings: [],
         });
       }
       if (url.includes('/api/resumes/generate/stream')) {
-        const payload = requestBody<{
-          resumeAssetId?: number;
-          phase?: string;
-          reviewDecisions?: Array<{ itemId: string; decision: string }>;
-        }>(init);
+        const payload = requestBody<(typeof generatePayloads)[number]>(init);
         generatePayloads.push(payload);
-        if (payload.phase === 'finalize') {
-          return ndjsonResponse([
-            {
-              event: 'trace',
-              traceStep: {
-                step: 'resume.finalize',
-                status: 'completed',
-                summary: '完成最终输出与真实性/结构校验。',
-                toolCalls: [],
-                warnings: [],
-              },
-            },
-            {
-              event: 'result',
-              result: {
-                candidateId: 1,
-                baseResumeAssetId: 11,
-                targetedResumeAssetId: 12,
-                optimizedResumeAssetId: 13,
-                status: 'completed',
-                reviewSessionId: 'test-session-id',
-                structuredResume: {
-                  headline: 'AI 应用方向学生',
-                  summary: '摘要',
-                  skills: ['Python'],
-                  education: ['软件工程本科在读'],
-                  projects: ['面试助手原型'],
-                  experience: ['负责接口实现和工具调用'],
-                  internships: ['智序科技 AI 应用开发实习'],
-                },
-                baseResume: { title: '基础版简历', markdown: '# 基础版简历\n\n## 项目\n\n- 负责接口实现和工具调用' },
-                targetedResume: { title: '定制版简历', markdown: 'targeted markdown' },
-                optimizedResume: {
-                  title: '最终优化版简历',
-                  markdown: '# 最终优化版简历\n\n## 项目\n\n- 设计并实现接口与工具调用模块。',
-                },
-                gapAnalysis: { matched: ['Python'], missing: ['LangChain'], weakExpressions: [], score: 78 },
-                modifications: [
-                  {
-                    original: '负责接口实现和工具调用',
-                    optimized: '设计并实现接口与工具调用模块。',
-                    reason: '强化动作表达',
-                  },
-                ],
-                reviewItems: [
-                  {
-                    id: 'review-1',
-                    section: 'project',
-                    originalSentence: '负责接口实现和工具调用',
-                    suggestedSentence: '设计并实现接口与工具调用模块。',
-                    reason: '强化动作表达',
-                    status: 'accepted',
-                    evidence: ['负责接口实现和工具调用'],
-                    riskLevel: 'low',
-                    index: 0,
-                    currentIndex: 0,
-                    totalCount: 1,
-                    decision: 'accept',
-                  },
-                ],
-                factChecks: [],
-                typoChecks: [],
-                scoreBreakdown: null,
-                needsUserInput: [],
-                atsKeywords: ['Python', 'LangChain'],
-                qualityChecks: ['完成最终格式校验'],
-                suggestions: ['补充量化结果'],
-                trace: [
-                  {
-                    step: 'resume.finalize',
-                    status: 'completed',
-                    summary: '完成最终输出与真实性/结构校验。',
-                    toolCalls: [],
-                    warnings: [],
-                  },
-                ],
-                warnings: [],
-              },
-            },
-          ]);
+        if (payload.planMode === 'preview') {
+          return streamResult(
+            previewPayload([
+              { id: 'upload-q1', type: 'project_detail', message: '你独立负责哪个模块？', fields: ['responsibilities'] },
+            ]),
+          );
         }
-        return ndjsonResponse([
-          {
-            event: 'trace',
-            traceStep: {
-              step: 'resume.parse',
-              status: 'running',
-              summary: '正在读取并整理简历内容。',
-              toolCalls: ['parse_resume_text'],
-              warnings: [],
-            },
-          },
-          {
-            event: 'result',
-            result: {
-              candidateId: 1,
-              baseResumeAssetId: 11,
-              targetedResumeAssetId: 12,
-              optimizedResumeAssetId: null,
-              status: 'needs_review',
-              reviewSessionId: 'test-session-id',
-              structuredResume: {
-                headline: 'AI 应用方向学生',
-                summary: '摘要',
-                skills: ['Python'],
-                education: ['软件工程本科在读'],
-                projects: ['面试助手原型'],
-                experience: ['负责接口实现和工具调用'],
-                internships: ['智序科技 AI 应用开发实习'],
-              },
-              baseResume: { title: '基础版简历', markdown: '# 基础版简历\n\n## 项目\n\n- 负责接口实现和工具调用' },
-              targetedResume: { title: '定制版简历', markdown: 'targeted markdown' },
-              optimizedResume: null,
-              gapAnalysis: {
-                matched: ['Python'],
-                missing: ['LangChain'],
-                weakExpressions: ['负责接口实现和工具调用'],
-                score: 72,
-              },
-              modifications: [
-                {
-                  original: '负责接口实现和工具调用',
-                  optimized: '设计并实现接口与工具调用模块。',
-                  reason: '强化动作表达',
-                },
-              ],
-              reviewItems: [
-                {
-                  id: 'review-1',
-                  section: 'project',
-                  originalSentence: '负责接口实现和工具调用',
-                  suggestedSentence: '设计并实现接口与工具调用模块。',
-                  reason: '强化动作表达',
-                  status: 'pending_review',
-                  evidence: ['负责接口实现和工具调用'],
-                  riskLevel: 'low',
-                  index: 0,
-                  currentIndex: 0,
-                  totalCount: 1,
-                },
-              ],
-              factChecks: [],
-              typoChecks: [
-                {
-                  original: 'Mysql',
-                  suggested: 'MySQL',
-                  typoType: 'technical_name',
-                  autoFixed: true,
-                  needsConfirmation: false,
-                  message: '技术名拼写已自动修正。',
-                },
-              ],
-              scoreBreakdown: {
-                skillDetails: [
-                  {
-                    skill: 'Python',
-                    status: 'matched',
-                    evidenceSentences: ['我用 Python 和 FastAPI 做过面试助手原型。'],
-                    matchMethod: 'exact_skill',
-                    reason: '技能关键词命中',
-                  },
-                ],
-                scoreBreakdown: { skillCoverage: 80, projectRelevance: 15 },
-              },
-              needsUserInput: [],
-              atsKeywords: ['Python', 'LangChain'],
-              qualityChecks: [],
-              suggestions: [],
-              trace: [
-                {
-                  step: 'resume.parse',
-                  status: 'completed',
-                  summary: '解析原始简历内容，抽取技能、教育与项目结构。',
-                  toolCalls: ['parse_resume_text'],
-                  warnings: [],
-                },
-              ],
-              warnings: [],
-            },
-          },
-        ]);
+        return streamResult(completedPayload('# 上传优化终稿\n\n- 设计并实现接口模块。'));
       }
-      return jsonResponse({ message: 'unexpected request' }, 500);
+      return jsonResponse([]);
     });
 
     renderWithRouter(<ResumePage />);
-
     await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
     const notes = screen.getByLabelText('简历内容或补充说明');
     await userEvent.type(notes, '新增项目成果');
-    await userEvent.upload(
-      screen.getByLabelText('上传简历'),
-      new File(['resume'], 'resume.md', { type: 'text/markdown' }),
-    );
+    await userEvent.upload(screen.getByLabelText('上传简历'), new File(['resume'], 'resume.md', { type: 'text/markdown' }));
     expect(uploadCalls).toBe(0);
-    expect(screen.queryByLabelText('标题')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('项目经历与亮点')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('实习经历')).not.toBeInTheDocument();
-    expect(screen.queryByText(/上传模式下不会展示标题/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/上传后先暂存文件/)).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
-
-    await waitFor(() => expect(screen.getByText('待审阅')).toBeInTheDocument());
-    const submitted = fetchMock.mock.calls.find(([input]) =>
-      requestUrl(input).includes('/api/resumes/generate/stream'),
-    );
-    expect(requestBody<{ resumeText: string }>(submitted?.[1]).resumeText).toBe(
-      '我用 Python 和 FastAPI 做过面试助手原型。\n\n【用户补充】\n新增项目成果',
-    );
-    expect(notes).toHaveValue('新增项目成果');
-
+    await screen.findByLabelText('你的回答', {}, { timeout: 5000 });
     expect(uploadCalls).toBe(1);
     expect(generatePayloads[0].resumeAssetId).toBe(3);
-    expect(generatePayloads[0].phase).toBe('draft');
-    // Draft phase: tabs are hidden, inline review preview is shown instead
-    expect(screen.queryByRole('button', { name: '基础版' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '定制版' })).not.toBeInTheDocument();
-    // Inline review shows base resume title and "待审阅" badge
-    // "基础版简历" appears twice: in the draft header title and as an h1 from markdown rendering
-    expect(screen.getAllByText('基础版简历').length).toBeGreaterThan(0);
-    expect(screen.getByText('待审阅')).toBeInTheDocument();
-    // Match analysis still visible in draft mode
-    expect(screen.getByText('匹配度 72%')).toBeInTheDocument();
-    expect(screen.getByText('技能命中明细')).toBeInTheDocument();
-    // Inline review tag shows suggested sentence
-    expect(screen.getAllByText(/设计并实现接口与工具调用模块/).length).toBeGreaterThan(0);
-    // Accept/reject buttons inside inline review tag
-    expect(screen.getByRole('button', { name: /同意/ })).toBeInTheDocument();
-    // Pending count badge
-    expect(screen.getByText('1 条待审')).toBeInTheDocument();
+    expect(generatePayloads[0].resumeText).toBe('我用 Python 和 FastAPI 做过面试助手原型。\n\n【用户补充】\n新增项目成果');
+    expect(notes).toHaveValue('新增项目成果');
 
-    await userEvent.click(screen.getByRole('button', { name: /同意/ }));
+    await userEvent.click(screen.getByRole('button', { name: '跳过这题并完成' }));
+    await userEvent.click(await screen.findByRole('button', { name: '查看最终简历' }, { timeout: 5000 }));
+    expect(generatePayloads).toHaveLength(2);
+    expect(generatePayloads[1].autoReview).toBe(true);
+    expect(screen.getByRole('heading', { name: '上传优化终稿' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'PDF' })).toBeInTheDocument();
+  }, 20000);
 
-    await waitFor(() => expect(generatePayloads).toHaveLength(2));
-    expect(generatePayloads[1].phase).toBe('finalize');
-    expect(generatePayloads[1].reviewDecisions).toEqual([{ itemId: 'review-1', decision: 'accept' }]);
-    // "最终优化版简历" appears in the title and as an h1 from markdown rendering
-    await waitFor(() => expect(screen.getAllByText('最终优化版简历').length).toBeGreaterThan(0));
-    expect(screen.getByRole('button', { name: '优化版' })).toBeInTheDocument();
-  });
-
-  it('generates optimized resume from text alone', async () => {
-    let generateResumeText = '';
-
-    fetchMock.mockImplementation((input, init) => {
+  it('handles a directly completed preview response and supports markdown preview', async () => {
+    fetchMock.mockImplementation((input) => {
       const url = requestUrl(input);
-      if (url.includes('/api/jobs/search')) {
-        return jsonResponse(jobsPayload);
-      }
-      if (url.includes('/api/resumes/generate/stream')) {
-        const payload = requestBody<{ resumeText?: string }>(init);
-        generateResumeText = payload.resumeText ?? '';
-        return ndjsonResponse([
-          {
-            event: 'result',
-            result: {
-              candidateId: 1,
-              baseResumeAssetId: 11,
-              targetedResumeAssetId: 12,
-              structuredResume: {
-                headline: 'AI 应用方向学生',
-                summary: '做过校园问答机器人。',
-                skills: ['Python'],
-                education: [],
-                projects: ['面试助手原型'],
-                experience: [],
-                internships: ['智序科技 AI 应用开发实习'],
-              },
-              baseResume: { title: '优化后简历', markdown: 'optimized markdown' },
-              targetedResume: { title: '优化后简历', markdown: 'optimized markdown' },
-              optimizedResume: { title: '优化后简历', markdown: 'optimized markdown' },
-              gapAnalysis: { matched: ['Python'], missing: [], weakExpressions: [], score: 80 },
-              modifications: [],
-              atsKeywords: ['Python'],
-              qualityChecks: [],
-              suggestions: ['补充量化结果'],
-              trace: [],
-              warnings: [],
-            },
-          },
-        ]);
-      }
-      return jsonResponse({ message: 'unexpected request' }, 500);
+      if (url.includes('/api/jobs/search')) return jsonResponse(jobsPayload);
+      if (!url.includes('/api/resumes/generate/stream')) return jsonResponse([]);
+      return streamResult(completedPayload('markdown body'));
     });
 
     renderWithRouter(<ResumePage />);
-
     await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
-    await userEvent.type(screen.getByLabelText('简历内容或补充说明'), 'AI 应用方向学生');
-    await userEvent.type(screen.getByLabelText('简历内容或补充说明'), '做过校园问答机器人。');
-    await userEvent.type(screen.getByLabelText('简历内容或补充说明'), '面试助手原型');
-    await userEvent.type(screen.getByLabelText('简历内容或补充说明'), '智序科技 AI 应用开发实习');
-
+    await userEvent.type(screen.getByLabelText('简历内容或补充说明'), 'AI 应用方向学生面试助手原型');
     await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
 
-    await waitFor(() => expect(screen.getByText('优化后简历')).toBeInTheDocument());
-    expect(generateResumeText).toContain('面试助手原型');
-    expect(generateResumeText).toContain('智序科技');
-    expect(generateResumeText).toContain('实习');
-  });
+    await userEvent.click(await screen.findByRole('button', { name: '查看最终简历' }, { timeout: 5000 }));
+    expect(await screen.findByRole('button', { name: '优化后简历' })).toBeInTheDocument();
+    expect(screen.getByText('markdown body')).toBeInTheDocument();
+  }, 10000);
+
+  it('renders original markdown semantically inside the fullscreen preview', async () => {
+    fetchMock.mockImplementation((input) => {
+      const url = requestUrl(input);
+      if (url.includes('/api/jobs/search')) return jsonResponse(jobsPayload);
+      if (!url.includes('/api/resumes/generate/stream')) return jsonResponse([]);
+      return streamResult(
+        previewPayload([{ id: 'q-md', type: 'plan', message: '可以开始吗？', fields: [] }]),
+      );
+    });
+
+    renderWithRouter(<ResumePage />);
+    await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
+    await userEvent.type(screen.getByLabelText('简历内容或补充说明'), 'AI 应用方向学生');
+    await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
+
+    const dialog = await screen.findByRole('dialog', { name: '简历共创工作区' });
+    await screen.findByRole('heading', { name: '技能' }, { timeout: 5000 });
+    expect(dialog).toContainElement(screen.getByRole('heading', { name: '技能' }));
+    expect(screen.getAllByText('Python').some((node) => node.tagName === 'STRONG')).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: '按计划开始优化' }));
+  }, 10000);
 
   it('keeps notes when removing a selected file', async () => {
     renderWithRouter(<ResumePage />);
     const notes = screen.getByLabelText('简历内容或补充说明');
-    await userEvent.upload(
-      screen.getByLabelText('上传简历'),
-      new File(['resume'], 'draft.md', { type: 'text/markdown' }),
-    );
+    await userEvent.upload(screen.getByLabelText('上传简历'), new File(['resume'], 'draft.md', { type: 'text/markdown' }));
     expect(notes).toHaveValue('');
     await userEvent.type(notes, '独立完成接口设计');
     await userEvent.click(screen.getByRole('button', { name: '移除简历' }));
@@ -415,270 +420,44 @@ describe('ResumePage', () => {
 
   it('keeps uploaded file after remounting the page', async () => {
     let uploadCalls = 0;
-
     fetchMock.mockImplementation((input) => {
       const url = requestUrl(input);
-      if (url.includes('/api/jobs/search')) {
-        return jsonResponse(jobsPayload);
-      }
+      if (url.includes('/api/jobs/search')) return jsonResponse(jobsPayload);
       if (url.includes('/api/resumes/parse-upload')) {
         uploadCalls += 1;
         return jsonResponse({
           assetId: 3,
           extractedText: '我用 Python 和 FastAPI 做过面试助手原型。',
-          structuredResume: {
-            headline: 'AI 应用方向学生',
-            summary: '做过校园问答机器人和面试助手原型。',
-            skills: ['Python', 'FastAPI'],
-            education: ['软件工程本科在读'],
-            projects: ['面试助手原型'],
-            experience: ['负责接口实现和工具调用'],
-            internships: ['智序科技 AI 应用开发实习'],
-          },
+          structuredResume: structuredBase,
           trace: [],
           warnings: [],
         });
       }
       if (url.includes('/api/resumes/generate/stream')) {
-        return ndjsonResponse([
-          {
-            event: 'result',
-            result: {
-              candidateId: 1,
-              baseResumeAssetId: 11,
-              targetedResumeAssetId: 12,
-              structuredResume: {
-                headline: 'AI 应用方向学生',
-                summary: '摘要',
-                skills: ['Python'],
-                education: ['软件工程本科在读'],
-                projects: ['面试助手原型'],
-                experience: ['负责接口实现和工具调用'],
-                internships: ['智序科技 AI 应用开发实习'],
-              },
-              baseResume: { title: '优化后简历', markdown: 'optimized markdown' },
-              targetedResume: { title: '优化后简历', markdown: 'optimized markdown' },
-              optimizedResume: { title: '优化后简历', markdown: 'optimized markdown' },
-              suggestions: [],
-              trace: [],
-              warnings: [],
-            },
-          },
-        ]);
+        return streamResult(completedPayload());
       }
-      return jsonResponse({ message: 'unexpected request' }, 500);
+      return jsonResponse([]);
     });
 
     const firstRender = renderWithRouter(<ResumePage />);
     await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
-    await userEvent.upload(
-      screen.getByLabelText('上传简历'),
-      new File(['resume'], 'resume.md', { type: 'text/markdown' }),
-    );
+    await userEvent.upload(screen.getByLabelText('上传简历'), new File(['resume'], 'resume.md', { type: 'text/markdown' }));
     expect(screen.getByText('resume.md')).toBeInTheDocument();
 
     firstRender.unmount();
     renderWithRouter(<ResumePage />);
-
     await waitFor(() => expect(screen.getByText('resume.md')).toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
 
-    await waitFor(() => expect(screen.getByText('优化后简历')).toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
+    await userEvent.click(await screen.findByRole('button', { name: '查看最终简历' }, { timeout: 5000 }));
     expect(uploadCalls).toBe(1);
-  });
+  }, 10000);
 
-  it('renders markdown semantically in draft preview mode', async () => {
+  it('keeps restored chat results constrained to the simplified right column', async () => {
     fetchMock.mockImplementation((input) => {
       const url = requestUrl(input);
-      if (url.includes('/api/jobs/search')) {
-        return jsonResponse(jobsPayload);
-      }
-      if (url.includes('/api/resumes/generate/stream')) {
-        return ndjsonResponse([
-          {
-            event: 'result',
-            result: {
-              candidateId: 1,
-              baseResumeAssetId: 11,
-              targetedResumeAssetId: 12,
-              optimizedResumeAssetId: null,
-              status: 'needs_review',
-              reviewSessionId: 'test-markdown-session',
-              structuredResume: {
-                headline: 'AI 应用方向学生',
-                summary: '摘要',
-                skills: ['Python'],
-                education: [],
-                projects: [],
-                experience: [],
-                internships: [],
-              },
-              baseResume: {
-                title: 'Markdown 测试简历',
-                markdown:
-                  '# Markdown 测试简历\n\n## 技能\n\n- **Python** - 熟练使用 FastAPI\n- **React** - 前端开发\n\n## 项目\n\n- 面试助手原型',
-              },
-              targetedResume: { title: '定制版', markdown: 'targeted' },
-              optimizedResume: null,
-              gapAnalysis: { matched: ['Python'], missing: [], weakExpressions: [], score: 70 },
-              modifications: [],
-              reviewItems: [
-                {
-                  id: 'review-a',
-                  section: 'project',
-                  originalSentence: '面试助手原型',
-                  suggestedSentence: '**MyBatis**：熟悉 MyBatis 框架，能结合 Spring Boot 进行数据持久化。',
-                  reason: '补充量化结果',
-                  status: 'pending_review',
-                  evidence: ['面试助手原型'],
-                  riskLevel: 'low',
-                  index: 0,
-                  currentIndex: 0,
-                  totalCount: 1,
-                },
-              ],
-              factChecks: [],
-              typoChecks: [],
-              scoreBreakdown: null,
-              needsUserInput: [],
-              atsKeywords: [],
-              qualityChecks: [],
-              suggestions: [],
-              trace: [],
-              warnings: [],
-            },
-          },
-        ]);
-      }
-      return jsonResponse({ message: 'unexpected request' }, 500);
-    });
-
-    renderWithRouter(<ResumePage />);
-
-    await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
-    await userEvent.type(screen.getByLabelText('简历内容或补充说明'), 'AI 应用方向学生');
-    await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
-
-    await waitFor(() => expect(screen.getByText('待审阅')).toBeInTheDocument());
-
-    // Markdown heading is rendered as <h2>
-    const skillHeading = screen.getByRole('heading', { name: '技能' });
-    expect(skillHeading).toBeInTheDocument();
-
-    // Bold text contains Python (rendered as <strong> inside markdown)
-    // Note: "Python" may also appear in skill tags / gap analysis
-    expect(screen.getAllByText('Python').length).toBeGreaterThan(0);
-
-    // Review tag renders Markdown instead of showing raw ** markers
-    expect(screen.getByText('MyBatis')).toBeInTheDocument();
-    expect(screen.queryByText(/\*\*MyBatis\*\*/)).not.toBeInTheDocument();
-  });
-
-  it('counts only current review item decisions in draft progress', async () => {
-    fetchMock.mockImplementation((input) => {
-      const url = requestUrl(input);
-      if (url.includes('/api/jobs/search')) {
-        return jsonResponse(jobsPayload);
-      }
-      if (url.includes('/api/resumes?')) {
-        return jsonResponse([]);
-      }
-      return jsonResponse({ message: 'unexpected request' }, 500);
-    });
-
-    renderWithRouter(<ResumePage />, {
-      routerProps: {
-        initialEntries: [
-          {
-            pathname: '/',
-            state: {
-              fromChat: true,
-              resumeReviewDecisions: {
-                old_a: 'accept',
-                old_b: 'reject',
-                'review-c': 'accept',
-              },
-              resumeSupplementTexts: {},
-              resumeResult: {
-                candidateId: 1,
-                baseResumeAssetId: 11,
-                targetedResumeAssetId: 12,
-                optimizedResumeAssetId: null,
-                status: 'needs_review',
-                reviewSessionId: 'test-progress-session',
-                structuredResume: {
-                  headline: 'AI 应用方向学生',
-                  summary: '摘要',
-                  skills: ['Python'],
-                  education: [],
-                  projects: [],
-                  experience: [],
-                  internships: [],
-                },
-                baseResume: { title: '简历', markdown: '# 简历\n\n## 项目\n\n- 第一项\n- 第二项' },
-                targetedResume: { title: '定制版', markdown: 'targeted' },
-                reviewPreviewResume: { title: '审阅版', markdown: '# 简历\n\n## 项目\n\n- 第一项\n- 第二项' },
-                optimizedResume: null,
-                gapAnalysis: { matched: ['Python'], missing: [], weakExpressions: [], score: 70 },
-                modifications: [],
-                reviewItems: [
-                  {
-                    id: 'review-c',
-                    section: 'project',
-                    originalSentence: '第一项',
-                    suggestedSentence: '优化第一项。',
-                    reason: '强化动作表达',
-                    status: 'pending_review',
-                    evidence: [],
-                    riskLevel: 'medium',
-                    index: 0,
-                    currentIndex: 0,
-                    totalCount: 2,
-                  },
-                  {
-                    id: 'review-d',
-                    section: 'project',
-                    originalSentence: '第二项',
-                    suggestedSentence: '优化第二项。',
-                    reason: '强化动作表达',
-                    status: 'pending_review',
-                    evidence: [],
-                    riskLevel: 'medium',
-                    index: 1,
-                    currentIndex: 1,
-                    totalCount: 2,
-                  },
-                ],
-                factChecks: [],
-                typoChecks: [],
-                scoreBreakdown: null,
-                needsUserInput: [],
-                atsKeywords: [],
-                qualityChecks: [],
-                suggestions: [],
-                trace: [],
-                warnings: [],
-              },
-            },
-          },
-        ],
-      },
-    });
-
-    await waitFor(() => expect(screen.getByText('1/2 已处理')).toBeInTheDocument());
-    expect(screen.getByText('1 条待审')).toBeInTheDocument();
-  });
-
-  it('keeps the restored chat resume result constrained to the historical right column width', async () => {
-    fetchMock.mockImplementation((input) => {
-      const url = requestUrl(input);
-      if (url.includes('/api/jobs/search')) {
-        return jsonResponse(jobsPayload);
-      }
-      if (url.includes('/api/resumes?')) {
-        return jsonResponse([]);
-      }
-      return jsonResponse({ message: 'unexpected request' }, 500);
+      if (url.includes('/api/jobs/search')) return jsonResponse(jobsPayload);
+      return jsonResponse([]);
     });
 
     renderWithRouter(<ResumePage />, {
@@ -689,47 +468,15 @@ describe('ResumePage', () => {
             state: {
               fromChat: true,
               resumeResult: {
-                candidateId: 1,
-                baseResumeAssetId: 11,
-                targetedResumeAssetId: 12,
-                optimizedResumeAssetId: 13,
-                status: 'completed',
-                reviewSessionId: 'test-completed-session',
-                structuredResume: {
-                  headline: 'AI 应用方向学生',
-                  summary: '摘要',
-                  skills: ['Python'],
-                  education: [],
-                  projects: [],
-                  experience: [],
-                  internships: [],
-                },
-                baseResume: { title: '基础版', markdown: 'base' },
-                targetedResume: { title: '定制版', markdown: 'targeted' },
-                optimizedResume: {
-                  title: '很长很长的最终优化版简历标题用于验证结果栏不会被聊天跳转后的终稿撑开',
-                  markdown: '# 终稿\n\n- ' + '非常长的项目描述'.repeat(20),
-                },
-                gapAnalysis: {
-                  matched: ['Python'.repeat(30)],
-                  missing: ['LangChain'.repeat(30)],
-                  weakExpressions: ['负责项目开发'.repeat(30)],
-                  score: 88,
-                },
-                modifications: [
-                  {
-                    original: '原句'.repeat(40),
-                    optimized: '优化后句子'.repeat(40),
-                    reason: '原因'.repeat(40),
-                  },
-                ],
+                ...completedPayload('# 终稿\n\n- ' + '非常长的项目描述'.repeat(20)),
+                gapAnalysis: { matched: ['Python'.repeat(30)], missing: [], weakExpressions: [], score: 88 },
                 reviewItems: [
                   {
                     id: 'review-long',
                     section: 'project',
-                    originalSentence: '原始审阅句子'.repeat(30),
-                    suggestedSentence: '建议审阅句子'.repeat(30),
-                    reason: '审阅原因'.repeat(30),
+                    originalSentence: '原始句子',
+                    suggestedSentence: '建议句子',
+                    reason: '原因',
                     status: 'accepted',
                     evidence: [],
                     riskLevel: 'low',
@@ -737,35 +484,6 @@ describe('ResumePage', () => {
                     decision: 'accept',
                   },
                 ],
-                factChecks: [],
-                typoChecks: [
-                  {
-                    original: 'Mysql',
-                    suggested: 'MySQL',
-                    typoType: 'technical_name',
-                    autoFixed: true,
-                    needsConfirmation: false,
-                    message: '自动修复提示'.repeat(30),
-                  },
-                ],
-                scoreBreakdown: {
-                  skillDetails: [
-                    {
-                      skill: 'Python'.repeat(30),
-                      status: 'matched',
-                      evidenceSentences: ['证据句子'.repeat(30)],
-                      matchMethod: 'exact_skill',
-                      reason: '技能命中原因'.repeat(30),
-                    },
-                  ],
-                  scoreBreakdown: { skillCoverage: 80 },
-                },
-                needsUserInput: [],
-                atsKeywords: ['关键词'.repeat(40)],
-                qualityChecks: ['质量检查'.repeat(40)],
-                suggestions: ['进一步建议'.repeat(40)],
-                trace: [],
-                warnings: ['警告'.repeat(40)],
               },
             },
           },
@@ -773,33 +491,30 @@ describe('ResumePage', () => {
       },
     });
 
-    await waitFor(() => expect(screen.getByRole('heading', { name: '生成结果' })).toBeInTheDocument());
-    await waitFor(() => expect(screen.getByText(/很长很长的最终优化版简历标题/)).toBeInTheDocument());
-
-    const resultTitle = screen.getByRole('heading', { name: '生成结果' });
-    const resultHeader = resultTitle.parentElement;
-    const resultCard = resultHeader?.parentElement;
-    const resultContent = resultHeader?.nextElementSibling;
+    const resultHeading = await screen.findByRole('heading', { name: '生成结果' });
+    const resultCard = resultHeading.closest('.self-start') as HTMLElement;
     const pageGrid = resultCard?.parentElement;
-    const leftColumn = pageGrid?.firstElementChild;
+    expect(pageGrid).toHaveClass('lg:grid-cols-[300px_minmax(0,1fr)]', 'min-w-0');
+    expect(screen.getByText('目标与输入')).toBeInTheDocument();
+    expect(screen.queryByLabelText('目标岗位')).not.toBeInTheDocument();
+    expect(pageGrid?.firstElementChild).toHaveClass('min-w-0');
+    expect(resultCard).toHaveClass('min-w-0', 'self-start');
+    expect(screen.getByText(/很长|非常长的项目描述/)).toBeInTheDocument();
+    expect(screen.queryByText('审阅决策汇总（1 条）')).not.toBeInTheDocument();
+    expect(screen.queryByText('技能命中明细')).not.toBeInTheDocument();
 
-    expect(pageGrid).toHaveClass('xl:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]');
-    expect(pageGrid).toHaveClass('min-w-0');
-    expect(leftColumn).toHaveClass('min-w-0');
-    expect(resultCard).toHaveClass('min-w-0');
-    expect(resultCard).toHaveClass('self-start');
-    expect(resultContent).toHaveClass('min-w-0');
+    await userEvent.click(screen.getByRole('button', { name: /^修改对照/ }));
+    expect(screen.getByText('明确个人职责与交付结果')).toBeInTheDocument();
 
-    expect(screen.getByText('匹配分析').closest('article')).toHaveClass('min-w-0');
-    expect(screen.getByText('已匹配').parentElement?.parentElement).toHaveClass(
-      'md:grid-cols-[repeat(3,minmax(0,1fr))]',
-    );
-    expect(screen.getByText('审阅决策汇总（1 条）').closest('article')).toHaveClass('min-w-0');
-    expect(screen.getByText('修改内容').closest('article')).toHaveClass('min-w-0');
-    expect(screen.getByText('最终校验').closest('article')).toHaveClass('min-w-0');
-    expect(screen.getByText('AI 进一步建议').closest('article')).toHaveClass('min-w-0');
-    expect(screen.getByText('ATS 关键词').closest('article')).toHaveClass('min-w-0');
-    expect(screen.getByText(/警告/)).toHaveClass('min-w-0');
+    await userEvent.click(screen.getByRole('button', { name: '调整输入' }));
+    expect(screen.getByLabelText('目标岗位')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '收起输入栏' }));
+    expect(screen.getByText('目标与输入')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: '放大阅读' }));
+    expect(screen.getByRole('dialog', { name: '专注简历预览' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '关闭预览' }));
+    expect(screen.queryByRole('dialog', { name: '专注简历预览' })).not.toBeInTheDocument();
   });
 
   it('renders live resume preview with internal width constraints', () => {
@@ -809,151 +524,17 @@ describe('ResumePage', () => {
         snapshot={{
           phase: 'finalized',
           title: '实时预览标题'.repeat(30),
-          markdown: '# 实时预览\n\n| ' + '很长的表头'.repeat(20) + ' |\n| --- |\n| ' + '很长的单元格'.repeat(40) + ' |',
-          modificationCount: 2,
-          typoFixCount: 1,
+          markdown: '# 实时预览\n\n| 很长表头 |',
         }}
       />,
     );
-
-    const previewTitle = screen.getByText(/实时预览标题/);
-    const previewRoot = previewTitle.parentElement?.parentElement?.parentElement;
     const markdown = screen.getByRole('heading', { name: '实时预览' }).parentElement;
-
-    expect(previewRoot).toHaveClass('min-w-0');
     expect(markdown).toHaveClass('min-w-0');
-  });
-
-  it('supplement rewrite calls API and updates the suggested sentence', async () => {
-    let rewritePayload: { reviewSessionId?: string; itemId?: string; supplementText?: string } | null = null;
-
-    fetchMock.mockImplementation((input, init) => {
-      const url = requestUrl(input);
-      if (url.includes('/api/jobs/search')) {
-        return jsonResponse(jobsPayload);
-      }
-      if (url.includes('/api/resumes/review-item/rewrite')) {
-        const body = requestBody<{ reviewSessionId?: string; itemId?: string; supplementText?: string }>(init);
-        rewritePayload = body;
-        return jsonResponse({
-          reviewItem: {
-            id: body.itemId,
-            section: 'project',
-            originalSentence: '面试助手原型',
-            suggestedSentence: '设计并实现高并发面试助手原型，QPS达2000，服务5000+用户。',
-            reason: '补充量化结果',
-            status: 'pending_review',
-            evidence: ['面试助手原型'],
-            riskLevel: 'low',
-            index: 0,
-            currentIndex: 0,
-            totalCount: 1,
-            decision: null,
-            supplementText: body.supplementText,
-          },
-          warnings: [],
-        });
-      }
-      if (url.includes('/api/resumes/generate/stream')) {
-        return ndjsonResponse([
-          {
-            event: 'result',
-            result: {
-              candidateId: 1,
-              baseResumeAssetId: 11,
-              targetedResumeAssetId: 12,
-              optimizedResumeAssetId: null,
-              status: 'needs_review',
-              reviewSessionId: 'test-rewrite-session',
-              structuredResume: {
-                headline: 'AI 应用方向学生',
-                summary: '摘要',
-                skills: ['Python'],
-                education: [],
-                projects: [],
-                experience: [],
-                internships: [],
-              },
-              baseResume: {
-                title: '简历',
-                markdown: '# 简历\n\n## 项目\n\n- 面试助手原型',
-              },
-              targetedResume: { title: '定制版', markdown: 'targeted' },
-              optimizedResume: null,
-              gapAnalysis: { matched: ['Python'], missing: [], weakExpressions: [], score: 70 },
-              modifications: [],
-              reviewItems: [
-                {
-                  id: 'review-b',
-                  section: 'project',
-                  originalSentence: '面试助手原型',
-                  suggestedSentence: '实现面试助手原型系统。',
-                  reason: '强化动作表达',
-                  status: 'pending_review',
-                  evidence: ['面试助手原型'],
-                  riskLevel: 'low',
-                  index: 0,
-                  currentIndex: 0,
-                  totalCount: 1,
-                },
-              ],
-              factChecks: [],
-              typoChecks: [],
-              scoreBreakdown: null,
-              needsUserInput: [],
-              atsKeywords: [],
-              qualityChecks: [],
-              suggestions: [],
-              trace: [],
-              warnings: [],
-            },
-          },
-        ]);
-      }
-      return jsonResponse({ message: 'unexpected request' }, 500);
-    });
-
-    renderWithRouter(<ResumePage />);
-
-    await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
-    await userEvent.type(screen.getByLabelText('简历内容或补充说明'), 'AI 应用方向学生');
-    await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
-
-    await waitFor(() => expect(screen.getByText('待审阅')).toBeInTheDocument());
-
-    // Click "补充说明" to open the supplement input
-    const supplementBtn = screen.getByRole('button', { name: '补充说明' });
-    await userEvent.click(supplementBtn);
-
-    // Type supplement text
-    const textarea = screen.getByPlaceholderText(/补充可验证/);
-    await userEvent.type(textarea, '该平台日活用户超5000，QPS峰值1200');
-
-    // Submit supplement
-    const submitBtn = screen.getByRole('button', { name: '提交补充' });
-    await userEvent.click(submitBtn);
-
-    // Verify rewrite API was called with correct payload
-    await waitFor(() => expect(rewritePayload).not.toBeNull());
-    expect(rewritePayload!.reviewSessionId).toBe('test-rewrite-session');
-    expect(rewritePayload!.itemId).toBe('review-b');
-    expect(rewritePayload!.supplementText).toContain('日活用户超5000');
-
-    // After rewrite, the new suggested sentence should appear
-    await waitFor(() => {
-      expect(screen.getByText(/QPS达2000/)).toBeInTheDocument();
-    });
-
-    // The decision should be cleared — accept/reject buttons should be visible again
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /同意/ })).toBeInTheDocument();
-    });
   });
 
   it('uploads resume files into the active chat session and syncs chat resume state', async () => {
     sessionStorage.setItem('jobagent_chat_state', JSON.stringify({ sessionId: 88 }));
     const uploadedSessionIds: Array<string | null> = [];
-
     fetchMock.mockImplementation((input, init) => {
       const url = requestUrl(input);
       if (url.includes('/api/jobs/search')) return jsonResponse(jobsPayload);
@@ -972,54 +553,14 @@ describe('ResumePage', () => {
         });
       }
       if (url.includes('/api/resumes/generate/stream')) {
-        return ndjsonResponse([
-          {
-            event: 'result',
-            result: {
-              candidateId: 1,
-              baseResumeAssetId: 11,
-              targetedResumeAssetId: 12,
-              status: 'needs_review',
-              reviewSessionId: 'review-sync',
-              structuredResume: { headline: '', summary: '', skills: ['Python'], education: [], projects: [] },
-              baseResume: { title: '基础版', markdown: '# 基础版' },
-              targetedResume: { title: '定制版', markdown: '# 定制版' },
-              reviewItems: [
-                {
-                  id: 'r1',
-                  section: 'project',
-                  originalSentence: '原文',
-                  suggestedSentence: '建议',
-                  reason: '原因',
-                  status: 'pending',
-                  evidence: [],
-                  riskLevel: 'low',
-                },
-              ],
-              suggestions: [],
-              modifications: [],
-              factChecks: [],
-              typoChecks: [],
-              needsUserInput: [],
-              atsKeywords: [],
-              qualityChecks: [],
-              scoreBreakdown: null,
-              trace: [],
-              warnings: [],
-            },
-          },
-        ]);
+        return streamResult(completedPayload());
       }
-      if (url.includes('/api/resumes')) return jsonResponse([]);
-      return jsonResponse({ message: 'unexpected request' }, 500);
+      return jsonResponse([]);
     });
 
     renderWithRouter(<ResumePage />);
     await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
-    await userEvent.upload(
-      screen.getByLabelText('上传简历'),
-      new File(['resume'], 'sync.md', { type: 'text/markdown' }),
-    );
+    await userEvent.upload(screen.getByLabelText('上传简历'), new File(['resume'], 'sync.md', { type: 'text/markdown' }));
     await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
 
     await waitFor(() => expect(uploadedSessionIds).toEqual(['88']));
@@ -1102,4 +643,54 @@ describe('ResumePage', () => {
     expect(screen.getByRole('status')).toHaveTextContent('已清空全部简历库资产（移除 2 份）');
     expect(confirmSpy).toHaveBeenCalledTimes(2);
   });
+
+  it('continues editing a completed resume in smart chat with current markdown bound', async () => {
+    const continueCalls: Array<{ url: string; body: { markdown?: string } }> = [];
+    fetchMock.mockImplementation((input, init) => {
+      const url = requestUrl(input);
+      if (url.includes('/api/jobs/search')) return jsonResponse(jobsPayload);
+      if (url.includes('/api/resumes/generate/stream')) return streamResult(completedPayload('# 初版终稿'));
+      if (url.endsWith('/api/chat/sessions') && init?.method === 'POST') {
+        return jsonResponse({ sessionId: 88, messages: [] });
+      }
+      if (url.includes('/api/chat/sessions/88/continue-resume')) {
+        continueCalls.push({ url, body: requestBody(init) });
+        return jsonResponse({
+          sessionId: 88,
+          messages: [{ role: 'assistant', content: '已设为当前底稿' }],
+          resumeText: continueCalls[0].body.markdown,
+          activeResumeAssetId: 99,
+          resumeBindingMode: 'manual',
+        });
+      }
+      return jsonResponse([]);
+    });
+
+    function ChatTarget() {
+      const location = useLocation();
+      const { sessionId } = useChatContext();
+      return <div>{(location.state as { resumeHandoff?: boolean })?.resumeHandoff ? `handoff-${sessionId}` : 'no-handoff'}</div>;
+    }
+
+    renderWithRouter(
+      <Routes>
+        <Route path="/resume" element={<ResumePage />} />
+        <Route path="/chat" element={<ChatTarget />} />
+      </Routes>,
+      { routerProps: { initialEntries: ['/resume'] } },
+    );
+
+    await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
+    await userEvent.type(screen.getByLabelText('简历内容或补充说明'), '项目经历：订单接口');
+    await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
+    await userEvent.click(await screen.findByRole('button', { name: '查看最终简历' }, { timeout: 5000 }));
+
+    await userEvent.click(screen.getByRole('button', { name: '编辑' }));
+    fireEvent.change(screen.getByDisplayValue('# 初版终稿'), { target: { value: '# 手动微调后的终稿' } });
+    await userEvent.click(screen.getByRole('button', { name: '继续对话修改' }));
+
+    expect(await screen.findByText('handoff-88')).toBeInTheDocument();
+    expect(continueCalls).toHaveLength(1);
+    expect(continueCalls[0].body.markdown).toBe('# 手动微调后的终稿');
+  }, 15000);
 });

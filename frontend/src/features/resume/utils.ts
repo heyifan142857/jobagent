@@ -1,4 +1,4 @@
-import { type ResumeAsset, type ResumeReviewItem, type StructuredResume } from '@/lib/types';
+import { type ResumeAsset, type StructuredResume } from '@/lib/types';
 import { toDisplayString } from '@/lib/utils';
 
 export const emptyStructuredResume: StructuredResume = {
@@ -13,12 +13,6 @@ export const emptyStructuredResume: StructuredResume = {
 
 export type InputMode = 'upload' | 'manual';
 export const resumeUploadFileKey = 'jobagent:resume:selectedUploadFile';
-export type GenerateOptions = {
-  userSupplements?: Array<Record<string, string>>;
-  structuredOverride?: StructuredResume;
-  resumeTextOverride?: string;
-};
-
 export function formatQualityCheck(item: unknown): string {
   if (typeof item === 'string') {
     const text = item.trim();
@@ -55,69 +49,4 @@ export function resumeAssetTitle(asset: ResumeAsset): string {
 
 export function resumeAssetBody(asset: ResumeAsset): string {
   return asset.renderedMarkdown || asset.originalContent || '';
-}
-
-// ── Inline Review Preview ────────────────────────────────────────────────
-
-export function matchReviewToLines(
-  lines: string[],
-  items: ResumeReviewItem[],
-): { lineToItems: Map<number, ResumeReviewItem[]>; unlocated: ResumeReviewItem[] } {
-  const lineToItems = new Map<number, ResumeReviewItem[]>();
-  const unlocated: ResumeReviewItem[] = [];
-  const usedLines = new Set<number>();
-
-  for (const item of items) {
-    const original = item.originalSentence.trim();
-    let foundIndex: number | null = null;
-
-    // 1) Exact match on cleaned line
-    for (let i = 0; i < lines.length; i++) {
-      if (usedLines.has(i)) continue;
-      const cleaned = lines[i].replace(/^[-*]\s*/, '').trim();
-      if (cleaned === original) {
-        foundIndex = i;
-        break;
-      }
-    }
-
-    // 2) Contains match
-    if (foundIndex === null) {
-      for (let i = 0; i < lines.length; i++) {
-        if (usedLines.has(i)) continue;
-        const cleaned = lines[i].replace(/^[-*]\s*/, '').trim();
-        if (cleaned.includes(original) || original.includes(cleaned)) {
-          foundIndex = i;
-          break;
-        }
-      }
-    }
-
-    // 3) Normalized match (collapse whitespace, lowercase)
-    if (foundIndex === null) {
-      const normOriginal = original.replace(/\s+/g, ' ').toLowerCase();
-      for (let i = 0; i < lines.length; i++) {
-        if (usedLines.has(i)) continue;
-        const normLine = lines[i]
-          .replace(/^[-*]\s*/, '')
-          .replace(/\s+/g, ' ')
-          .toLowerCase();
-        if (normLine.includes(normOriginal) || normOriginal.includes(normLine)) {
-          foundIndex = i;
-          break;
-        }
-      }
-    }
-
-    if (foundIndex !== null) {
-      usedLines.add(foundIndex);
-      const existing = lineToItems.get(foundIndex) ?? [];
-      existing.push(item);
-      lineToItems.set(foundIndex, existing);
-    } else {
-      unlocated.push(item);
-    }
-  }
-
-  return { lineToItems, unlocated };
 }

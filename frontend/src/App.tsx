@@ -113,7 +113,13 @@ export function App() {
             </div>
           </header>
 
-          <main className="mx-auto w-full max-w-7xl px-4 py-5 md:px-6 md:py-6">
+          <main
+            className={
+              location.pathname === '/resume'
+                ? 'mx-auto w-full max-w-[1680px] px-4 py-5 md:px-6 md:py-6 xl:px-8'
+                : 'mx-auto w-full max-w-7xl px-4 py-5 md:px-6 md:py-6'
+            }
+          >
             <div key={location.pathname} className="ja-page-enter">
               <Suspense
                 fallback={

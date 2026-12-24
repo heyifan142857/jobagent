@@ -241,10 +241,28 @@ export type ResumeToneCorrection = {
 };
 
 export type ResumeUserInputRequest = {
-  type: 'missing_project' | 'missing_evidence' | 'typo_confirmation';
+  type: 'plan' | 'project_detail' | 'missing_project' | 'missing_evidence' | 'typo_confirmation';
   message: string;
   fields: string[];
   relatedItemId?: string | null;
+  id?: string | null;
+  question?: string | null;
+  hint?: string | null;
+  placeholder?: string | null;
+  anchorText?: string | null;
+  projectName?: string | null;
+  projectIndex?: number | null;
+  projectKey?: string | null;
+};
+
+export type ResumeClarification = {
+  questionId: string;
+  field: string;
+  answer: string;
+  projectKey?: string | null;
+  projectName?: string | null;
+  projectIndex?: number | null;
+  originalText?: string | null;
 };
 
 export type ResumeReviewDecision = {
@@ -296,6 +314,7 @@ export type ResumeResponse = {
   needsUserInput?: ResumeUserInputRequest[];
   reviewSessionId?: string | null;
   reviewPhase?: 'draft' | 'supplementary';
+  optimizationPlan?: string[];
 };
 
 export type PendingMemoryUpdate = {
@@ -339,6 +358,8 @@ export type ResumeUploadResponse = {
   extractedText: string;
   structuredResume: StructuredResume;
   pendingUpdates?: PendingMemoryUpdate[];
+  appliedProfileUpdates?: Array<Record<string, unknown>>;
+  profileWriteEnabled?: boolean;
   trace: TraceStep[];
   warnings: string[];
   uploadTaskId?: string;

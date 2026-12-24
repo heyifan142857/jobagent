@@ -70,3 +70,30 @@ it('sends one batch and preserves both drafts if another editor changed a field'
   expect(screen.getByDisplayValue('Rust')).toBeInTheDocument();
   expect(screen.getByDisplayValue('林')).toBeInTheDocument();
 });
+
+
+it('bulk-writes legacy pending suggestions and hides pending section when empty', async () => {
+  let remaining = [
+    { id: 1, userId: 'default-user', sourceType: 'resume_upload', operation: 'update', path: 'skills', oldValue: [], newValue: ['Go'], reason: '旧建议', evidence: [], status: 'pending' },
+  ];
+  const fetcher = vi.fn((input: string, init?: RequestInit) => {
+    if (input.includes('/memory/pending/accept-all') && init?.method === 'POST') {
+      remaining = [];
+      return Response.json({ acceptedCount: 1, conflictIds: [] });
+    }
+    if (input.includes('/memory/profile')) {
+      return Response.json({ profile: { userId: 'default-user', basicInfo: {}, skills: [] }, notes: [], config: { profile_write: true } });
+    }
+    if (input.includes('/memory/pending')) return Response.json({ items: remaining });
+    if (input.includes('/memory/events')) return Response.json({ items: [] });
+    return Response.json({ items: [] });
+  });
+  vi.stubGlobal('fetch', fetcher);
+
+  render(<MemoryPage />);
+  fireEvent.click(await screen.findByRole('button', { name: '更新历史' }));
+  const bulk = await screen.findByRole('button', { name: '一键全部写入' });
+  fireEvent.click(bulk);
+  await screen.findByText('已自动写入 1 条历史记忆建议。');
+  await waitFor(() => expect(screen.queryByRole('button', { name: '一键全部写入' })).toBeNull());
+});

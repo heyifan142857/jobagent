@@ -647,7 +647,7 @@ export async function fetchResumeAsset(assetId: number): Promise<ResumeAsset> {
 
 export async function updateResumeAsset(
   assetId: number,
-  payload: { title?: string; targetRole?: string },
+  payload: { title?: string; targetRole?: string; markdown?: string },
 ): Promise<ResumeAsset> {
   return handleResponse(
     await apiFetch(`${API_BASE}/api/resumes/${assetId}`, {
@@ -911,6 +911,28 @@ export async function fetchPendingMemoryUpdate(
     await apiFetch(`${API_BASE}/api/memory/pending/${updateId}${memoryScope(sessionId)}`),
   );
   return payload.item;
+}
+
+export async function acceptAllPendingMemoryUpdates(sessionId?: number | null): Promise<{
+  acceptedCount: number;
+  conflictIds: number[];
+}> {
+  return handleResponse(
+    await apiFetch(`${API_BASE}/api/memory/pending/accept-all${memoryScope(sessionId)}`, { method: 'POST' }),
+  );
+}
+
+export async function continueResumeInChat(
+  sessionId: number,
+  payload: { markdown: string; title?: string; targetRole?: string; structuredResume?: unknown },
+): Promise<ChatSessionDetail> {
+  return handleResponse(
+    await apiFetch(`${API_BASE}/api/chat/sessions/${sessionId}/continue-resume`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  );
 }
 
 export async function acceptPendingMemoryUpdate(

@@ -542,4 +542,39 @@ describe('ChatPage', () => {
     expect(screen.getByText('当前会话专用')).toBeInTheDocument();
     expect(select).toHaveValue('asset:2');
   });
+
+  it('shows clean completed resume card and prefills chat continuation instruction', async () => {
+    sessionStorage.setItem('jobagent_chat_state', JSON.stringify({ sessionId: 7 }));
+    const resumeResult = {
+      status: 'completed',
+      structuredResume: { headline: '后端', summary: '', skills: ['Java'], education: [], projects: ['订单'], experience: [], internships: [] },
+      baseResume: { title: '基础', markdown: '# 基础' },
+      targetedResume: { title: '基础', markdown: '# 基础' },
+      optimizedResume: { title: '对话里的优化终稿', markdown: '# 对话里的优化终稿\n\n- 使用 Redis 优化缓存。' },
+      suggestions: [], modifications: [], reviewItems: [], trace: [], warnings: [],
+    };
+    fetchMock.mockImplementation((input) => {
+      const url = requestUrl(input);
+      if (url.includes('/api/resumes')) return jsonResponse([]);
+      if (url.includes('/api/memory/config')) return jsonResponse({ config: { shared_memory: true, profile_write: true } });
+      if (url.includes('/api/chat/sessions/7')) {
+        return jsonResponse({
+          id: 7, sessionId: 7, title: '简历会话', summary: '', createdAt: '', updatedAt: '',
+          messages: [{ role: 'assistant', content: '已优化完成' }], completedWorkflows: [],
+          resumeText: resumeResult.optimizedResume.markdown, resumeResult,
+          displayProfile: { name: '同学', targetRole: 'Java 后端', skills: [], resumeUploaded: true, uploadFileName: 'a.md', memorySummary: '' },
+        });
+      }
+      if (url.includes('/api/chat/sessions')) {
+        return jsonResponse([{ id: 7, sessionId: 7, title: '简历会话', summary: '', createdAt: '', updatedAt: '', messageCount: 1 }]);
+      }
+      return jsonResponse([]);
+    });
+
+    renderWithRouter(<ChatPage />);
+    expect((await screen.findAllByText('对话里的优化终稿')).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: '同意' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '继续对话修改' }));
+    expect(screen.getByPlaceholderText(/简历已上传|告诉我你想做什么/)).toHaveValue('基于当前简历修改：');
+  });
 });
