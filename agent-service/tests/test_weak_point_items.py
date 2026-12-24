@@ -86,7 +86,9 @@ def test_accept_interview_weak_point_items_auto_syncs_labels(temp_store) -> None
     from app.profile_update_quality import active_weak_point_labels
 
     store = temp_store
-    store.save_user_profile({"interviewWeakPoints": ["旧弱点1", "旧弱点2"]})
+    saved_profile = store.save_user_profile({"interviewWeakPoints": ["旧弱点1", "旧弱点2"]})
+    current_items = saved_profile["interviewWeakPointItems"]
+    assert [item["label"] for item in current_items] == ["旧弱点1", "旧弱点2"]
     pid = store.create_pending_profile_update(
         source_type="interview_reflection",
         operation="update",
@@ -95,7 +97,7 @@ def test_accept_interview_weak_point_items_auto_syncs_labels(temp_store) -> None
             "id": "wp_new", "label": "新弱点", "status": "active",
             "severity": "medium", "evidenceCount": 1, "evidence": [],
         }],
-        old_value=[],
+        old_value=current_items,
         reason="test",
         evidence=["interview_session:1"],
         confidence=0.78,
@@ -105,6 +107,33 @@ def test_accept_interview_weak_point_items_auto_syncs_labels(temp_store) -> None
     labels = profile.get("interviewWeakPoints") or []
     assert "新弱点" in labels
     assert "旧弱点1" not in labels
+
+
+def test_accept_pending_weak_point_update_rejects_stale_old_value(temp_store) -> None:
+    from app.backend_store import ProfileConflict
+
+    store = temp_store
+    saved_profile = store.save_user_profile({"interviewWeakPoints": ["旧弱点1"]})
+    pid = store.create_pending_profile_update(
+        source_type="interview_reflection",
+        operation="update",
+        path="interviewWeakPointItems",
+        new_value=[{
+            "id": "wp_stale", "label": "过期建议弱点", "status": "active",
+            "severity": "medium", "evidenceCount": 1, "evidence": [],
+        }],
+        old_value=saved_profile["interviewWeakPointItems"],
+        reason="test stale proposal",
+        evidence=["interview_session:stale"],
+        confidence=0.78,
+    )["id"]
+
+    store.save_user_profile({"interviewWeakPoints": ["中途修改的弱点"]})
+    with pytest.raises(ProfileConflict):
+        store.accept_pending_profile_update(pid)
+
+    profile = store.read_user_profile()
+    assert profile.get("interviewWeakPoints") == ["中途修改的弱点"]
 
 
 def test_commit_interview_weak_point_items_auto_syncs_labels(temp_store) -> None:
