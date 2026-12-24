@@ -369,36 +369,38 @@ export function ToolManagementPage() {
           <Card className="rounded-lg">
             <CardContent className="p-6 text-sm text-slate-500">正在加载工具列表…</CardContent>
           </Card>
-        ) : groupedTools.map(([category, items]) => {
-          const Icon = categoryIcon(category);
-          return (
-            <Card key={category} className="rounded-lg">
-              <CardHeader className="flex-row items-center justify-between gap-4 pb-3">
-                <div className="flex items-center gap-3">
-                  <span className="flex size-9 items-center justify-center rounded-full bg-slate-100 text-slate-700">
-                    <Icon className="size-4" />
-                  </span>
-                  <div>
-                    <CardTitle className="text-base">{CATEGORY_LABELS[category] ?? category}</CardTitle>
-                    <CardDescription>
-                      已启用 {items.filter((item) => item.enabled).length} / {items.length}
-                    </CardDescription>
+        ) : (
+          groupedTools.map(([category, items]) => {
+            const Icon = categoryIcon(category);
+            return (
+              <Card key={category} className="rounded-lg">
+                <CardHeader className="flex-row items-center justify-between gap-4 pb-3">
+                  <div className="flex items-center gap-3">
+                    <span className="flex size-9 items-center justify-center rounded-full bg-slate-100 text-slate-700">
+                      <Icon className="size-4" />
+                    </span>
+                    <div>
+                      <CardTitle className="text-base">{CATEGORY_LABELS[category] ?? category}</CardTitle>
+                      <CardDescription>
+                        已启用 {items.filter((item) => item.enabled).length} / {items.length}
+                      </CardDescription>
+                    </div>
                   </div>
-                </div>
-              </CardHeader>
-              <CardContent className="grid gap-2">
-                {items.map((tool) => (
-                  <ToolRow
-                    key={tool.name}
-                    tool={tool}
-                    saving={savingTool === tool.name}
-                    onToggle={() => void handleToggle(tool)}
-                  />
-                ))}
-              </CardContent>
-            </Card>
-          );
-        })}
+                </CardHeader>
+                <CardContent className="grid gap-2">
+                  {items.map((tool) => (
+                    <ToolRow
+                      key={tool.name}
+                      tool={tool}
+                      saving={savingTool === tool.name}
+                      onToggle={() => void handleToggle(tool)}
+                    />
+                  ))}
+                </CardContent>
+              </Card>
+            );
+          })
+        )}
       </div>
 
       <Card className="rounded-lg">
@@ -409,7 +411,9 @@ export function ToolManagementPage() {
             </span>
             <div>
               <CardTitle className="text-base">RAG Databases</CardTitle>
-              <CardDescription>{enabledCollectionCount} enabled of {ragCollections.length}</CardDescription>
+              <CardDescription>
+                {enabledCollectionCount} enabled of {ragCollections.length}
+              </CardDescription>
             </div>
           </div>
           <Button size="sm" className="gap-1.5" onClick={openCreateImportDialog}>
@@ -425,24 +429,30 @@ export function ToolManagementPage() {
             </div>
           ) : null}
           {ragLoading ? (
-            <div className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">Loading RAG databases...</div>
+            <div className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-500">
+              Loading RAG databases...
+            </div>
           ) : ragCollections.length === 0 ? (
             <div className="rounded-lg border border-dashed border-slate-300 bg-white/70 p-4 text-sm leading-6 text-slate-500">
               No RAG databases found in the configured Chroma store.
             </div>
-          ) : ragCollections.map((collection) => (
-            <RagCollectionRow
-              key={collection.name}
-              collection={collection}
-              saving={savingCollection === collection.name}
-              deleting={deletingCollection === collection.name}
-              menuOpen={openCollectionMenu === collection.name}
-              onToggle={() => void handleRagToggle(collection)}
-              onEdit={() => openEditCollectionDialog(collection)}
-              onDelete={() => void handleRagDelete(collection)}
-              onMenuToggle={() => setOpenCollectionMenu((current) => (current === collection.name ? null : collection.name))}
-            />
-          ))}
+          ) : (
+            ragCollections.map((collection) => (
+              <RagCollectionRow
+                key={collection.name}
+                collection={collection}
+                saving={savingCollection === collection.name}
+                deleting={deletingCollection === collection.name}
+                menuOpen={openCollectionMenu === collection.name}
+                onToggle={() => void handleRagToggle(collection)}
+                onEdit={() => openEditCollectionDialog(collection)}
+                onDelete={() => void handleRagDelete(collection)}
+                onMenuToggle={() =>
+                  setOpenCollectionMenu((current) => (current === collection.name ? null : collection.name))
+                }
+              />
+            ))
+          )}
           <RagImportTaskList tasks={ragImportTasks} loading={ragImportsLoading} />
         </CardContent>
       </Card>
@@ -457,9 +467,13 @@ export function ToolManagementPage() {
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h3 id="rag-import-title" className="text-lg font-semibold text-slate-950">Import RAG Database</h3>
+                <h3 id="rag-import-title" className="text-lg font-semibold text-slate-950">
+                  Import RAG Database
+                </h3>
                 <p className="mt-1 text-sm leading-6 text-slate-500">
-                  {editingCollection ? '修改知识库信息，或选择新来源后重新导入。' : '上传文档或导入单页 URL，完成后知识库会自动启用。'}
+                  {editingCollection
+                    ? '修改知识库信息，或选择新来源后重新导入。'
+                    : '上传文档或导入单页 URL，完成后知识库会自动启用。'}
                 </p>
               </div>
               <Button
@@ -556,7 +570,9 @@ export function ToolManagementPage() {
                     onChange={(event) => setSelectedFiles(Array.from(event.target.files ?? []))}
                     disabled={importLocked}
                   />
-                  <p className="text-xs text-slate-500">已选择 {selectedFiles.length} 个文件 · 支持 PDF、DOCX、TXT、MD · 单文件 20MB 以内</p>
+                  <p className="text-xs text-slate-500">
+                    已选择 {selectedFiles.length} 个文件 · 支持 PDF、DOCX、TXT、MD · 单文件 20MB 以内
+                  </p>
                 </div>
               ) : (
                 <div className="grid gap-2">
@@ -606,14 +622,25 @@ export function ToolManagementPage() {
                   关闭
                 </Button>
                 {editingCollection ? (
-                  <Button type="button" variant="outline" disabled={importLocked || metadataSaving} onClick={() => void handleSaveMetadata()}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={importLocked || metadataSaving}
+                    onClick={() => void handleSaveMetadata()}
+                  >
                     {metadataSaving ? <Loader2 className="size-3.5 animate-spin" /> : <Pencil className="size-3.5" />}
                     {metadataSaving ? '保存中' : '保存修改'}
                   </Button>
                 ) : null}
                 <Button type="submit" disabled={importLocked} className="gap-1.5">
                   {importSubmitting ? <Loader2 className="size-3.5 animate-spin" /> : <Database className="size-3.5" />}
-                  {importSubmitting ? '提交中' : activeImportTask && isImportActive(activeImportTask.status) ? '导入中' : editingCollection ? '重新导入' : '开始导入'}
+                  {importSubmitting
+                    ? '提交中'
+                    : activeImportTask && isImportActive(activeImportTask.status)
+                      ? '导入中'
+                      : editingCollection
+                        ? '重新导入'
+                        : '开始导入'}
                 </Button>
               </div>
             </form>
@@ -649,7 +676,9 @@ function ImportTaskProgress({ task }: { task: RagImportTask }) {
           {isImportActive(task.status) ? <Loader2 className="size-4 animate-spin text-slate-600" /> : null}
           <span className="text-sm font-semibold text-slate-950">{taskStatusText(task.status)}</span>
         </div>
-        <span className="text-xs text-slate-500">{task.processedItems}/{task.totalItems} 个来源</span>
+        <span className="text-xs text-slate-500">
+          {task.processedItems}/{task.totalItems} 个来源
+        </span>
       </div>
       <div className="h-2 overflow-hidden rounded-full bg-slate-200">
         <div
@@ -696,9 +725,12 @@ function RagImportTaskList({ tasks, loading }: { tasks: RagImportTask[]; loading
                 {task.processedItems}/{task.totalItems} 个来源 · {task.chunkCount} chunks
               </span>
             </div>
-            {(task.status === 'queued' || task.status === 'running') ? (
+            {task.status === 'queued' || task.status === 'running' ? (
               <div className="h-1.5 overflow-hidden rounded-full bg-slate-200">
-                <div className="h-full rounded-full bg-slate-900 transition-all" style={{ width: `${Math.min(100, progress)}%` }} />
+                <div
+                  className="h-full rounded-full bg-slate-900 transition-all"
+                  style={{ width: `${Math.min(100, progress)}%` }}
+                />
               </div>
             ) : null}
             {task.error ? <p className="text-sm leading-6 text-rose-700">{task.error}</p> : null}
@@ -763,7 +795,9 @@ function RagCollectionRow({
         {topics.length > 0 ? (
           <div className="mt-2 flex flex-wrap gap-1.5">
             {topics.slice(0, 8).map((topic) => (
-              <Badge key={topic} variant="secondary">{topic}</Badge>
+              <Badge key={topic} variant="secondary">
+                {topic}
+              </Badge>
             ))}
           </div>
         ) : null}
@@ -828,7 +862,12 @@ function ToolRow({ tool, saving, onToggle }: { tool: AgentToolInfo; saving: bool
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-sm font-semibold text-slate-950">{tool.displayName}</h3>
           <Badge variant="secondary">{tool.name}</Badge>
-          <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium ring-1', RISK_BADGE[tool.risk] ?? RISK_BADGE.low)}>
+          <span
+            className={cn(
+              'rounded-full px-2 py-0.5 text-xs font-medium ring-1',
+              RISK_BADGE[tool.risk] ?? RISK_BADGE.low,
+            )}
+          >
             {RISK_LABELS[tool.risk] ?? tool.risk}
           </span>
           {tool.requiresConfirmation ? (

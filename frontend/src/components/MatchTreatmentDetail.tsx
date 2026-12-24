@@ -133,10 +133,14 @@ export function MatchTreatmentDetailTrigger({ item, variant = 'default' }: Props
                 const isSalary = key === '薪资';
                 return (
                   <section key={key}>
-                    <h3 className={`text-xs font-semibold uppercase tracking-wide ${isSalary ? 'text-emerald-800' : 'text-slate-500'}`}>
+                    <h3
+                      className={`text-xs font-semibold uppercase tracking-wide ${isSalary ? 'text-emerald-800' : 'text-slate-500'}`}
+                    >
                       {key}
                     </h3>
-                    <p className={`mt-1.5 whitespace-pre-wrap text-sm leading-relaxed ${isSalary ? 'text-emerald-950' : 'text-slate-700'}`}>
+                    <p
+                      className={`mt-1.5 whitespace-pre-wrap text-sm leading-relaxed ${isSalary ? 'text-emerald-950' : 'text-slate-700'}`}
+                    >
                       {content.trim()}
                     </p>
                   </section>
@@ -155,7 +159,9 @@ export function MatchTreatmentDetailTrigger({ item, variant = 'default' }: Props
               ) : null}
 
               {!jdText.trim() && !detailUrl && isMockExternal ? (
-                <p className="text-sm text-amber-700">本次岗位信息由本地虚拟环境生成，非真实招聘信息。JD 内容仅供功能演示参考。</p>
+                <p className="text-sm text-amber-700">
+                  本次岗位信息由本地虚拟环境生成，非真实招聘信息。JD 内容仅供功能演示参考。
+                </p>
               ) : null}
 
               {!jdText.trim() && !detailUrl && !isMockExternal ? (
@@ -175,9 +181,7 @@ export function MatchTreatmentDetailTrigger({ item, variant = 'default' }: Props
                   在招聘平台打开
                 </a>
               ) : isMockExternal ? (
-                <span className="text-xs text-amber-700">
-                  ⚠ 本次岗位使用本地虚拟数据生成
-                </span>
+                <span className="text-xs text-amber-700">⚠ 本次岗位使用本地虚拟数据生成</span>
               ) : (
                 <span />
               )}

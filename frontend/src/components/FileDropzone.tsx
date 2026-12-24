@@ -131,7 +131,9 @@ export function FileDropzone({
         >
           <FileUp className="size-5" />
         </span>
-        <span className="text-sm font-medium text-slate-900">{isDragging && !loading ? '松开即可上传文件' : title}</span>
+        <span className="text-sm font-medium text-slate-900">
+          {isDragging && !loading ? '松开即可上传文件' : title}
+        </span>
         {helperText ? <span className="mt-2 text-xs text-slate-500">{helperText}</span> : null}
       </label>
       <input id={id} type="file" accept={accept} className="sr-only" onChange={handleInputChange} />

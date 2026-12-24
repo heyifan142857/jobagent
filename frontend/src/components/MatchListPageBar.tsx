@@ -22,7 +22,13 @@ type Props = {
   className?: string;
 };
 
-export function MatchListPageBar({ page, totalItems, pageSize = MATCH_LIST_PAGE_SIZE, onPageChange, className }: Props) {
+export function MatchListPageBar({
+  page,
+  totalItems,
+  pageSize = MATCH_LIST_PAGE_SIZE,
+  onPageChange,
+  className,
+}: Props) {
   const pageCount = matchListPageCount(totalItems, pageSize);
   if (totalItems <= pageSize) {
     return (

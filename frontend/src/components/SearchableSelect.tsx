@@ -170,14 +170,19 @@ export function SearchableSelect({
               event.preventDefault();
               const wasOpen = open;
               openDropdown();
-              setActiveIndex((current) => (filteredOptions.length ? (wasOpen ? current + 1 : 0) % filteredOptions.length : -1));
+              setActiveIndex((current) =>
+                filteredOptions.length ? (wasOpen ? current + 1 : 0) % filteredOptions.length : -1,
+              );
             }
             if (event.key === 'ArrowUp') {
               event.preventDefault();
               const wasOpen = open;
               openDropdown();
               setActiveIndex((current) =>
-                filteredOptions.length ? (wasOpen ? current - 1 + filteredOptions.length : filteredOptions.length - 1) % filteredOptions.length : -1,
+                filteredOptions.length
+                  ? (wasOpen ? current - 1 + filteredOptions.length : filteredOptions.length - 1) %
+                    filteredOptions.length
+                  : -1,
               );
             }
             if (event.key === 'Enter' && open && safeActiveIndex >= 0 && filteredOptions[safeActiveIndex]) {
@@ -195,9 +200,7 @@ export function SearchableSelect({
           }}
           className={cn(
             'w-full border border-slate-200 bg-white text-slate-900 shadow-sm outline-none transition-colors placeholder:text-slate-400 focus:border-brand-400 focus:ring-2 focus:ring-brand-500/15 disabled:cursor-not-allowed disabled:opacity-50',
-            size === 'sm'
-              ? 'h-9 rounded-lg py-2 pl-9 pr-9 text-xs'
-              : 'h-10 rounded-lg py-2 pl-11 pr-11 text-sm',
+            size === 'sm' ? 'h-9 rounded-lg py-2 pl-9 pr-9 text-xs' : 'h-10 rounded-lg py-2 pl-11 pr-11 text-sm',
           )}
         />
         {clearable && value ? (
@@ -245,7 +248,9 @@ export function SearchableSelect({
                   className={cn(
                     'flex w-full items-center justify-between gap-3 rounded-lg text-left transition-colors',
                     size === 'sm' ? 'px-2.5 py-2 text-xs' : 'px-3 py-2 text-sm',
-                    selected ? 'bg-brand-50 font-medium text-brand-700' : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900',
+                    selected
+                      ? 'bg-brand-50 font-medium text-brand-700'
+                      : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900',
                     active && !selected ? 'bg-slate-100 text-slate-950' : '',
                   )}
                   onMouseEnter={() => setActiveIndex(index)}

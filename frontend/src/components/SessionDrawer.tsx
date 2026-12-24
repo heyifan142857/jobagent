@@ -1,8 +1,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Archive, ArrowLeft, ArrowRight, Check, CheckCircle, Loader2, Pencil, Pin, RefreshCw, RotateCcw, Search, Trash2, X, XCircle } from 'lucide-react';
+import {
+  Archive,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CheckCircle,
+  Loader2,
+  Pencil,
+  Pin,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Trash2,
+  X,
+  XCircle,
+} from 'lucide-react';
 
-import { archiveChatSession, deleteChatSession, fetchAllChatSessions, restoreChatSession, updateChatSession } from '../lib/api';
+import {
+  archiveChatSession,
+  deleteChatSession,
+  fetchAllChatSessions,
+  restoreChatSession,
+  updateChatSession,
+} from '../lib/api';
 import type { ChatSessionSummary } from '../lib/types';
 import { cn } from '../lib/utils';
 import { Button } from './ui/button';
@@ -70,12 +91,16 @@ export function SessionDrawer({ open, onOpenChange }: { open: boolean; onOpenCha
     }
   }, []);
 
-  useEffect(() => { if (open) refresh(); }, [open, refresh]);
+  useEffect(() => {
+    if (open) refresh();
+  }, [open, refresh]);
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => setSearch(searchInput), 300);
-    return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
   }, [searchInput]);
 
   const filtered = useMemo(() => {
@@ -84,9 +109,7 @@ export function SessionDrawer({ open, onOpenChange }: { open: boolean; onOpenCha
     if (search) {
       const q = search.toLowerCase();
       list = list.filter(
-        (s) =>
-          (s.title || '').toLowerCase().includes(q) ||
-          (s.summary || '').toLowerCase().includes(q),
+        (s) => (s.title || '').toLowerCase().includes(q) || (s.summary || '').toLowerCase().includes(q),
       );
     }
     return list;
@@ -337,17 +360,20 @@ export function SessionDrawer({ open, onOpenChange }: { open: boolean; onOpenCha
                             autoFocus
                             onChange={(e) => setEditingTitle(e.target.value)}
                             onKeyDown={(e) => {
-                              if (e.key === 'Enter') { e.preventDefault(); void submitRename(session.id); }
-                              if (e.key === 'Escape') { setEditingId(null); setEditingTitle(''); }
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void submitRename(session.id);
+                              }
+                              if (e.key === 'Escape') {
+                                setEditingId(null);
+                                setEditingTitle('');
+                              }
                             }}
                           />
                         ) : (
                           <button
                             type="button"
-                            className={cn(
-                              'text-left hover:underline',
-                              isArchived && 'text-slate-400',
-                            )}
+                            className={cn('text-left hover:underline', isArchived && 'text-slate-400')}
                             onClick={() => openSession(session.id)}
                           >
                             {session.title || `Session ${session.id}`}
@@ -367,7 +393,9 @@ export function SessionDrawer({ open, onOpenChange }: { open: boolean; onOpenCha
                               <button
                                 type="button"
                                 className="rounded-md p-1.5 text-emerald-600 transition hover:bg-emerald-50"
-                                onClick={() => { void submitRename(session.id); }}
+                                onClick={() => {
+                                  void submitRename(session.id);
+                                }}
                                 title="保存"
                               >
                                 <Check className="size-3.5" />
@@ -375,7 +403,10 @@ export function SessionDrawer({ open, onOpenChange }: { open: boolean; onOpenCha
                               <button
                                 type="button"
                                 className="rounded-md p-1.5 text-slate-400 transition hover:bg-slate-100"
-                                onClick={() => { setEditingId(null); setEditingTitle(''); }}
+                                onClick={() => {
+                                  setEditingId(null);
+                                  setEditingTitle('');
+                                }}
                                 title="取消"
                               >
                                 <X className="size-3.5" />
@@ -395,7 +426,9 @@ export function SessionDrawer({ open, onOpenChange }: { open: boolean; onOpenCha
                           <button
                             type="button"
                             className="rounded-md p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-                            onClick={() => { void toggleArchiveOne(session); }}
+                            onClick={() => {
+                              void toggleArchiveOne(session);
+                            }}
                             disabled={actionLoading}
                             title={isArchived ? '恢复' : '归档'}
                           >
@@ -404,7 +437,9 @@ export function SessionDrawer({ open, onOpenChange }: { open: boolean; onOpenCha
                           <button
                             type="button"
                             className="rounded-md p-1.5 text-slate-400 transition hover:bg-red-50 hover:text-red-500"
-                            onClick={() => { void deleteOne(session.id); }}
+                            onClick={() => {
+                              void deleteOne(session.id);
+                            }}
                             disabled={actionLoading}
                             title="删除"
                           >
@@ -455,7 +490,10 @@ export function SessionDrawer({ open, onOpenChange }: { open: boolean; onOpenCha
                 variant="ghost"
                 size="sm"
                 disabled={safePage === 0}
-                onClick={() => { setPage(Math.max(0, safePage - 1)); setSelectedIds(new Set()); }}
+                onClick={() => {
+                  setPage(Math.max(0, safePage - 1));
+                  setSelectedIds(new Set());
+                }}
               >
                 <ArrowLeft className="size-4" />
               </Button>
@@ -468,7 +506,10 @@ export function SessionDrawer({ open, onOpenChange }: { open: boolean; onOpenCha
                       variant={item === safePage ? 'default' : 'ghost'}
                       size="sm"
                       className="min-w-[2rem] px-2"
-                      onClick={() => { setPage(item); setSelectedIds(new Set()); }}
+                      onClick={() => {
+                        setPage(item);
+                        setSelectedIds(new Set());
+                      }}
                     >
                       {item + 1}
                     </Button>
@@ -479,7 +520,10 @@ export function SessionDrawer({ open, onOpenChange }: { open: boolean; onOpenCha
                 variant="ghost"
                 size="sm"
                 disabled={safePage >= totalPages - 1}
-                onClick={() => { setPage(Math.min(totalPages - 1, safePage + 1)); setSelectedIds(new Set()); }}
+                onClick={() => {
+                  setPage(Math.min(totalPages - 1, safePage + 1));
+                  setSelectedIds(new Set());
+                }}
               >
                 <ArrowRight className="size-4" />
               </Button>

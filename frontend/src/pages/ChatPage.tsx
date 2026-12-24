@@ -3,14 +3,62 @@ import type { DragEvent, HTMLAttributes, ReactNode } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Archive, ArrowRight, Bot, BriefcaseBusiness, Check, ChevronDown, ChevronUp, Download, ExternalLink, FileText, Loader2, MessageSquare, Pencil, Pin, RefreshCw, Send, Sparkles, Target, ThumbsDown, Trash2, Upload, User, X } from 'lucide-react';
+import {
+  Archive,
+  ArrowRight,
+  Bot,
+  BriefcaseBusiness,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Download,
+  ExternalLink,
+  FileText,
+  Loader2,
+  MessageSquare,
+  Pencil,
+  Pin,
+  RefreshCw,
+  Send,
+  Sparkles,
+  Target,
+  ThumbsDown,
+  Trash2,
+  Upload,
+  User,
+  X,
+} from 'lucide-react';
 
-import { archiveChatSession, deleteAllChatSessions, deleteChatSession, exportResume, fetchChatSession, fetchChatSessions, generateResumeStream, parseResumeUpload, rewriteReviewItem, sendChatStream, updateChatSession, fetchMemoryConfig, fetchPendingMemoryUpdates, updateMemoryConfig } from '../lib/api';
+import {
+  archiveChatSession,
+  deleteAllChatSessions,
+  deleteChatSession,
+  exportResume,
+  fetchChatSession,
+  fetchChatSessions,
+  generateResumeStream,
+  parseResumeUpload,
+  rewriteReviewItem,
+  sendChatStream,
+  updateChatSession,
+  fetchMemoryConfig,
+  fetchPendingMemoryUpdates,
+  updateMemoryConfig,
+} from '../lib/api';
 import { normalizeTargetRole } from '../lib/targetRole';
 import { fetchJobs } from '../lib/api';
 import { useChatContext, type MessageMeta } from '../lib/chatContext';
 import { syncWorkflowStoresFromChatResume } from '../lib/syncWorkflowStoresFromChatResume';
-import type { ChatAction, ChatSessionSummary, CitationSource, MatchItem, ResumeResponse, ResumeReviewDecision, ResumeReviewItem, ResumeUploadResponse } from '../lib/types';
+import type {
+  ChatAction,
+  ChatSessionSummary,
+  CitationSource,
+  MatchItem,
+  ResumeResponse,
+  ResumeReviewDecision,
+  ResumeReviewItem,
+  ResumeUploadResponse,
+} from '../lib/types';
 import { cn, extractResumeSnapshot, finalizeTrace, upsertTraceStep } from '../lib/utils';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -80,7 +128,7 @@ const INTERVIEW_TYPE_LABELS: Record<InterviewRecommendationType, string> = {
 };
 
 function interviewTypeLabel(type?: InterviewRecommendationConfig['interviewType']) {
-  return type ? INTERVIEW_TYPE_LABELS[type] ?? '通用面试' : '通用面试';
+  return type ? (INTERVIEW_TYPE_LABELS[type] ?? '通用面试') : '通用面试';
 }
 
 function clampChatInterviewRounds(value: unknown) {
@@ -102,11 +150,15 @@ function normalizeInterviewConfig(config?: ChatAction['interviewConfig']): Inter
 }
 
 function buildInterviewConfigFromMatch(item: MatchItem): InterviewRecommendationConfig {
-  const skills = (item.job.skills ?? []).map((skill) => String(skill).trim()).filter(Boolean).slice(0, 5);
+  const skills = (item.job.skills ?? [])
+    .map((skill) => String(skill).trim())
+    .filter(Boolean)
+    .slice(0, 5);
   const focusInstructions = [
     `目标岗位：${item.job.title}`,
     item.job.company ? `目标公司：${item.job.company}` : '',
-    skills.length ? `岗位技能：${skills.join('、')}` : ''  ].filter(Boolean);
+    skills.length ? `岗位技能：${skills.join('、')}` : '',
+  ].filter(Boolean);
 
   return {
     interviewType: 'project_deep_dive',
@@ -120,9 +172,10 @@ function buildInterviewConfigFromMatch(item: MatchItem): InterviewRecommendation
 }
 
 function createInterviewLaunchId(sessionId: number | null, prompt?: string) {
-  const randomId = typeof crypto !== 'undefined' && 'randomUUID' in crypto
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const randomId =
+    typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   return `chat-${sessionId ?? 'new'}-${randomId}-${(prompt ?? '').slice(0, 24)}`;
 }
 
@@ -218,11 +271,7 @@ function shouldPreserveStreamingCitations(
   finalContent: string,
   sources?: Awaited<ReturnType<typeof sendChatStream>>['sources'],
 ) {
-  return Boolean(
-    sources?.length
-    && hasCitationTokens(streamingContent)
-    && !hasCitationTokens(finalContent)
-  );
+  return Boolean(sources?.length && hasCitationTokens(streamingContent) && !hasCitationTokens(finalContent));
 }
 
 function mergePreservedMessageMeta(serverMessages: MessageMeta[], localMessages: MessageMeta[]) {
@@ -322,11 +371,19 @@ function reconstructSpecialistFromSession(
 
 function isMeaningfulTargetRole(value?: string | null) {
   const text = String(value ?? '').trim();
-  return Boolean(text) && !text.includes('性别:') && !text.includes('出生年月') && !text.includes('个人主⻚') && text.length <= 60;
+  return (
+    Boolean(text) &&
+    !text.includes('性别:') &&
+    !text.includes('出生年月') &&
+    !text.includes('个人主⻚') &&
+    text.length <= 60
+  );
 }
 
 function normalizeProfileTargetRole(session: Awaited<ReturnType<typeof fetchChatSession>>) {
-  const displayRole = isMeaningfulTargetRole(session.displayProfile?.targetRole) ? session.displayProfile?.targetRole : '';
+  const displayRole = isMeaningfulTargetRole(session.displayProfile?.targetRole)
+    ? session.displayProfile?.targetRole
+    : '';
   if (displayRole) {
     return normalizeTargetRole(displayRole);
   }
@@ -335,7 +392,10 @@ function normalizeProfileTargetRole(session: Awaited<ReturnType<typeof fetchChat
 
 function normalizeProfileSkills(session: Awaited<ReturnType<typeof fetchChatSession>>) {
   const source = session.displayProfile?.skills ?? [];
-  return Array.from(new Set(source.map((skill) => String(skill).trim()).filter((skill) => skill.length > 0))).slice(0, 12);
+  return Array.from(new Set(source.map((skill) => String(skill).trim()).filter((skill) => skill.length > 0))).slice(
+    0,
+    12,
+  );
 }
 
 function buildProfileFromSession(session: Awaited<ReturnType<typeof fetchChatSession>>) {
@@ -349,7 +409,12 @@ function buildProfileFromSession(session: Awaited<ReturnType<typeof fetchChatSes
   };
 }
 
-function hasMeaningfulProfile(profile: { name: string; targetRole: string; skills: string[]; resumeUploaded: boolean }) {
+function hasMeaningfulProfile(profile: {
+  name: string;
+  targetRole: string;
+  skills: string[];
+  resumeUploaded: boolean;
+}) {
   return Boolean(profile.name || profile.targetRole || profile.skills.length || profile.resumeUploaded);
 }
 
@@ -465,34 +530,40 @@ export function ChatPage() {
     void refreshMemoryConfig();
   }, [refreshMemoryConfig]);
 
-  const applySession = useCallback((session: Awaited<ReturnType<typeof fetchChatSession>>, options?: { preserveRichMessages?: boolean; preserveStreamTrace?: boolean }) => {
-    setSessionId(session.sessionId);
-    const sessionMessages: MessageMeta[] = session.messages.map((m) => ({ role: m.role, content: m.content }));
-    setMessages((prev) => {
-      const merged = options?.preserveRichMessages
-        ? mergePreservedMessageMeta(sessionMessages, prev)
-        : sessionMessages;
-      let result = reconstructRichDataFromSession(merged, session);
-      result = reconstructResumeDataFromSession(result, session);
-      result = reconstructSpecialistFromSession(result, session);
-      return result;
-    });
-    setResumeText(session.resumeText ?? null);
-    if (!options?.preserveStreamTrace) {
-      setStreamTrace([]);
-      setChatDurationMs(null);
-    }
-    setProfile(buildProfileFromSession(session));
-    setMemoryConfigEnabled(session.memorySharingEnabled ?? true);
-    setProfileWriteEnabled(session.profileWriteEnabled ?? true);
-    if (session.agentPreferences?.crossSessionRetrievalEnabled !== undefined) {
-      setAgentPreferences((prev) => ({
-        ...prev,
-        crossSessionRetrievalEnabled: session.agentPreferences!.crossSessionRetrievalEnabled,
-      }));
-    }
-    setProfileReady(true);
-  }, [setAgentPreferences, setChatDurationMs, setMessages, setProfile, setResumeText, setSessionId, setStreamTrace]);
+  const applySession = useCallback(
+    (
+      session: Awaited<ReturnType<typeof fetchChatSession>>,
+      options?: { preserveRichMessages?: boolean; preserveStreamTrace?: boolean },
+    ) => {
+      setSessionId(session.sessionId);
+      const sessionMessages: MessageMeta[] = session.messages.map((m) => ({ role: m.role, content: m.content }));
+      setMessages((prev) => {
+        const merged = options?.preserveRichMessages
+          ? mergePreservedMessageMeta(sessionMessages, prev)
+          : sessionMessages;
+        let result = reconstructRichDataFromSession(merged, session);
+        result = reconstructResumeDataFromSession(result, session);
+        result = reconstructSpecialistFromSession(result, session);
+        return result;
+      });
+      setResumeText(session.resumeText ?? null);
+      if (!options?.preserveStreamTrace) {
+        setStreamTrace([]);
+        setChatDurationMs(null);
+      }
+      setProfile(buildProfileFromSession(session));
+      setMemoryConfigEnabled(session.memorySharingEnabled ?? true);
+      setProfileWriteEnabled(session.profileWriteEnabled ?? true);
+      if (session.agentPreferences?.crossSessionRetrievalEnabled !== undefined) {
+        setAgentPreferences((prev) => ({
+          ...prev,
+          crossSessionRetrievalEnabled: session.agentPreferences!.crossSessionRetrievalEnabled,
+        }));
+      }
+      setProfileReady(true);
+    },
+    [setAgentPreferences, setChatDurationMs, setMessages, setProfile, setResumeText, setSessionId, setStreamTrace],
+  );
 
   const handleToggleMemoryConfig = useCallback(async () => {
     setMemoryConfigSaving(true);
@@ -539,7 +610,10 @@ export function ChatPage() {
       return sessions;
     }
     const firstUserMessage = messages.find((message) => message.role === 'user')?.content.trim();
-    const latestAssistantMessage = [...messages].reverse().find((message) => message.role === 'assistant')?.content.trim();
+    const latestAssistantMessage = [...messages]
+      .reverse()
+      .find((message) => message.role === 'assistant')
+      ?.content.trim();
     return [
       {
         id: sessionId,
@@ -569,10 +643,7 @@ export function ChatPage() {
       try {
         if (sessionId) {
           // 已有 sessionId：恢复该会话并拉取会话列表
-          const [session] = await Promise.all([
-            fetchChatSession(sessionId),
-            refreshSessions(),
-          ]);
+          const [session] = await Promise.all([fetchChatSession(sessionId), refreshSessions()]);
           await applySession(session, { preserveRichMessages: true, preserveStreamTrace: true });
           void refreshPendingMemoryUpdates();
           return;
@@ -600,14 +671,18 @@ export function ChatPage() {
     }
 
     void restoreLatestSession();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // 故意空依赖：只在挂载时执行一次，防止 loading/sessionId 变化触发重复加载
 
   // 处理从子页面返回：只注入面试结果，不再自动继续
   useEffect(() => {
     const state = location.state as {
       fromChat?: boolean;
-      interviewResult?: { status: string; overallScore: number | null; reflection?: { weakPoints: string[]; suggestions: string; nextFocus: string } };
+      interviewResult?: {
+        status: string;
+        overallScore: number | null;
+        reflection?: { weakPoints: string[]; suggestions: string; nextFocus: string };
+      };
     } | null;
 
     if (!state?.fromChat) {
@@ -619,9 +694,7 @@ export function ChatPage() {
       const result = state.interviewResult;
       const score = result.overallScore;
       const reflection = result.reflection;
-      const parts = [
-        score != null ? `模拟面试已完成，最终得分：${score}分。` : '模拟面试已结束（本轮无数值评分）。',
-      ];
+      const parts = [score != null ? `模拟面试已完成，最终得分：${score}分。` : '模拟面试已结束（本轮无数值评分）。'];
       if (reflection) {
         if (reflection.weakPoints.length > 0) {
           parts.push(`薄弱点：${reflection.weakPoints.join('、')}`);
@@ -660,7 +733,9 @@ export function ChatPage() {
       },
     ]);
     try {
-      const result: ResumeUploadResponse = await parseResumeUpload(file, profile.targetRole || undefined, sessionId, { quick: true });
+      const result: ResumeUploadResponse = await parseResumeUpload(file, profile.targetRole || undefined, sessionId, {
+        quick: true,
+      });
       if (result.sessionId) {
         setSessionId(result.sessionId);
         setProfile((prev) => ({
@@ -719,13 +794,20 @@ export function ChatPage() {
     }
   }
 
-  async function handleSend(message?: string, options?: { bypassInterviewChoice?: boolean; confirmedAction?: ConfirmedChatAction }) {
+  async function handleSend(
+    message?: string,
+    options?: { bypassInterviewChoice?: boolean; confirmedAction?: ConfirmedChatAction },
+  ) {
     const text = message ?? input.trim();
     if (!text || loading || loadingSession) {
       return;
     }
     setInput('');
-    setMessages((prev) => [...prev, { role: 'user', content: text }, { role: 'assistant', content: '', streaming: true }]);
+    setMessages((prev) => [
+      ...prev,
+      { role: 'user', content: text },
+      { role: 'assistant', content: '', streaming: true },
+    ]);
     setLoading(true);
     setStreamTrace([]);
     setChatDurationMs(null);
@@ -814,19 +896,27 @@ export function ChatPage() {
           : response.message;
         return enrichAssistantMessage({ role: 'assistant', content: finalContent, streaming: false }, response);
       });
-      const assistantMessage = enrichAssistantMessage({ role: 'assistant', content: response.message, streaming: false }, response);
-      const asksInterviewEntryChoice = (
-        response.actions.length === 1
-        && response.actions[0]?.actionType === 'start_interview'
-        && !response.interview
+      const assistantMessage = enrichAssistantMessage(
+        { role: 'assistant', content: response.message, streaming: false },
+        response,
       );
+      const asksInterviewEntryChoice =
+        response.actions.length === 1 && response.actions[0]?.actionType === 'start_interview' && !response.interview;
       if (asksInterviewEntryChoice && !options?.confirmedAction) {
-        setInterviewEntryChoice({ prompt: text, msg: assistantMessage, interviewConfig: response.actions[0].interviewConfig });
+        setInterviewEntryChoice({
+          prompt: text,
+          msg: assistantMessage,
+          interviewConfig: response.actions[0].interviewConfig,
+        });
       }
       void refreshSessions();
       void refreshPendingMemoryUpdates();
     } catch {
-      updateStreamingAssistant(() => ({ role: 'assistant', content: '抱歉，处理时出现了问题，请稍后再试。', streaming: false }));
+      updateStreamingAssistant(() => ({
+        role: 'assistant',
+        content: '抱歉，处理时出现了问题，请稍后再试。',
+        streaming: false,
+      }));
     } finally {
       setChatDurationMs(readNowMs() - startedAt);
       setLoading(false);
@@ -856,11 +946,17 @@ export function ChatPage() {
     }
   }
 
-  const cannotDeleteAll = loading || loadingSession || sessionsLoading || uploadingResume || savingSessionId !== null || !profileReady;
+  const cannotDeleteAll =
+    loading || loadingSession || sessionsLoading || uploadingResume || savingSessionId !== null || !profileReady;
 
   async function handleDeleteAllSessions() {
     if (cannotDeleteAll) return;
-    if (!window.confirm('永久删除此工作区的所有会话（含置顶和归档）？进行中的关联面试将结束，简历、面试记录和长期记忆将保留。此操作无法撤销。')) return;
+    if (
+      !window.confirm(
+        '永久删除此工作区的所有会话（含置顶和归档）？进行中的关联面试将结束，简历、面试记录和长期记忆将保留。此操作无法撤销。',
+      )
+    )
+      return;
     setLoadingSession(true);
     try {
       await deleteAllChatSessions();
@@ -1062,7 +1158,11 @@ export function ChatPage() {
     }
   }
 
-  function navigateToInterviewPage(msg?: MessageMeta, prompt?: string, interviewConfig?: ChatAction['interviewConfig']) {
+  function navigateToInterviewPage(
+    msg?: MessageMeta,
+    prompt?: string,
+    interviewConfig?: ChatAction['interviewConfig'],
+  ) {
     clearFlowSessionState('start_interview');
     const interviewLaunchId = createInterviewLaunchId(sessionId, prompt);
     navigate('/interview', {
@@ -1113,11 +1213,7 @@ export function ChatPage() {
     navigateToInterviewPage(pending?.msg, pending?.prompt, normalizeInterviewConfig(pending?.interviewConfig));
   }
 
-  function handleNavigateToFlow(
-    actionType: string,
-    msg?: MessageMeta,
-    flowExtra?: InterviewFlowExtra,
-  ) {
+  function handleNavigateToFlow(actionType: string, msg?: MessageMeta, flowExtra?: InterviewFlowExtra) {
     if (actionType === 'start_interview') {
       if (flowExtra?.targetJobId) {
         clearFlowSessionState('start_interview');
@@ -1185,7 +1281,13 @@ export function ChatPage() {
             <CardTitle>智能对话</CardTitle>
             {profileReady && (profile.targetRole || profile.skills?.length || profile.resumeUploaded) ? (
               <p className="mt-1 text-xs leading-5 text-slate-500">
-                {profile.targetRole ? <span>目标 <strong className="font-medium text-slate-700">{profile.targetRole}</strong></span> : '未设目标岗位'}
+                {profile.targetRole ? (
+                  <span>
+                    目标 <strong className="font-medium text-slate-700">{profile.targetRole}</strong>
+                  </span>
+                ) : (
+                  '未设目标岗位'
+                )}
                 {profile.skills?.length ? ` · ${profile.skills.length} 项技能` : ''}
                 {profile.resumeUploaded ? ' · 已上传简历' : ''}
               </p>
@@ -1199,9 +1301,15 @@ export function ChatPage() {
                 'flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium transition-colors disabled:opacity-50',
                 memoryConfigEnabled ? 'bg-emerald-50 text-emerald-700' : 'text-slate-500 hover:bg-white',
               )}
-              onClick={() => { void handleToggleMemoryConfig(); }}
+              onClick={() => {
+                void handleToggleMemoryConfig();
+              }}
               disabled={memoryConfigLoading || memoryConfigSaving}
-              title={memoryConfigEnabled ? '跨对话读取长期档案：已开启，新会话会自动带入长期画像。点击关闭。' : '跨对话读取长期档案：已关闭，新会话不会带入长期画像。点击开启。'}
+              title={
+                memoryConfigEnabled
+                  ? '跨对话读取长期档案：已开启，新会话会自动带入长期画像。点击关闭。'
+                  : '跨对话读取长期档案：已关闭，新会话不会带入长期画像。点击开启。'
+              }
             >
               <span className={cn('size-1.5 rounded-full', memoryConfigEnabled ? 'bg-emerald-500' : 'bg-slate-300')} />
               读取
@@ -1212,9 +1320,15 @@ export function ChatPage() {
                 'flex items-center gap-1.5 rounded-md px-2 py-0.5 text-xs font-medium transition-colors disabled:opacity-50',
                 profileWriteEnabled ? 'bg-emerald-50 text-emerald-700' : 'text-slate-500 hover:bg-white',
               )}
-              onClick={() => { void handleToggleProfileWrite(); }}
+              onClick={() => {
+                void handleToggleProfileWrite();
+              }}
               disabled={memoryConfigLoading || memoryConfigSaving}
-              title={profileWriteEnabled ? '本会话沉淀长期记忆：已开启，上传简历会生成待确认更新。点击关闭。' : '本会话沉淀长期记忆：已关闭，上传简历仅影响当前会话。点击开启。'}
+              title={
+                profileWriteEnabled
+                  ? '本会话沉淀长期记忆：已开启，上传简历会生成待确认更新。点击关闭。'
+                  : '本会话沉淀长期记忆：已关闭，上传简历仅影响当前会话。点击开启。'
+              }
             >
               <span className={cn('size-1.5 rounded-full', profileWriteEnabled ? 'bg-emerald-500' : 'bg-slate-300')} />
               沉淀
@@ -1292,114 +1406,147 @@ export function ChatPage() {
                     return next;
                   });
                 }}
-                onStreamTrace={(steps) => setStreamTrace((current) => {
-                  const merged = [...current];
-                  for (const step of steps) {
-                    merged.push(step);
-                  }
-                  return merged;
-                })}
+                onStreamTrace={(steps) =>
+                  setStreamTrace((current) => {
+                    const merged = [...current];
+                    for (const step of steps) {
+                      merged.push(step);
+                    }
+                    return merged;
+                  })
+                }
               />
             ))}
           </div>
 
-          {interviewEntryChoice ? (() => {
-            const config = normalizeInterviewConfig(interviewEntryChoice.interviewConfig);
-            const focusText = config.focusInstructions?.join('\n') ?? '';
-            return (
-              <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-semibold text-slate-950">选择面试练习方式</p>
-                    <p className="mt-1 text-xs leading-5 text-slate-600">
-                      Chat 内适合快速追问；面试专页适合查看历史、载入简历并继续完整练习。
-                    </p>
-                    <div className="mt-3 rounded-2xl border border-amber-200 bg-white/70 px-3 py-3 text-xs text-slate-700">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant="accent">已推荐：{interviewTypeLabel(config.interviewType)}</Badge>
-                        {config.recommendationReason ? (
-                          <span className="leading-5 text-slate-500">原因：{config.recommendationReason}</span>
-                        ) : null}
-                      </div>
-                      <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
-                        <div>
-                          <label htmlFor="chat-interview-type" className="text-xs font-medium text-slate-600">面试类型</label>
-                          <select
-                            id="chat-interview-type"
-                            className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900"
-                            value={config.interviewType}
-                            onChange={(event) => updateInterviewChoiceConfig({ interviewType: event.target.value as InterviewRecommendationType })}
-                          >
-                            {Object.entries(INTERVIEW_TYPE_LABELS).map(([value, label]) => (
-                              <option key={value} value={value}>{label}</option>
-                            ))}
-                          </select>
-                        </div>
-                        <div>
-                          <span className="text-xs font-medium text-slate-600">轮数</span>
-                          <div className="mt-1 flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1">
-                            <button
-                              type="button"
-                              className="grid size-7 place-items-center rounded-md text-sm text-slate-500 hover:bg-slate-100 disabled:opacity-35"
-                              disabled={(config.rounds ?? 7) <= CHAT_INTERVIEW_MIN_ROUNDS}
-                              onClick={() => updateInterviewChoiceConfig({ rounds: clampChatInterviewRounds((config.rounds ?? 7) - 1) })}
-                            >
-                              -
-                            </button>
-                            <span className="min-w-12 text-center text-sm font-semibold text-slate-900">{config.rounds} 轮</span>
-                            <button
-                              type="button"
-                              className="grid size-7 place-items-center rounded-md text-sm text-slate-500 hover:bg-slate-100 disabled:opacity-35"
-                              disabled={(config.rounds ?? 7) >= CHAT_INTERVIEW_MAX_ROUNDS}
-                              onClick={() => updateInterviewChoiceConfig({ rounds: clampChatInterviewRounds((config.rounds ?? 7) + 1) })}
-                            >
-                              +
-                            </button>
+          {interviewEntryChoice
+            ? (() => {
+                const config = normalizeInterviewConfig(interviewEntryChoice.interviewConfig);
+                const focusText = config.focusInstructions?.join('\n') ?? '';
+                return (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold text-slate-950">选择面试练习方式</p>
+                        <p className="mt-1 text-xs leading-5 text-slate-600">
+                          Chat 内适合快速追问；面试专页适合查看历史、载入简历并继续完整练习。
+                        </p>
+                        <div className="mt-3 rounded-2xl border border-amber-200 bg-white/70 px-3 py-3 text-xs text-slate-700">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge variant="accent">已推荐：{interviewTypeLabel(config.interviewType)}</Badge>
+                            {config.recommendationReason ? (
+                              <span className="leading-5 text-slate-500">原因：{config.recommendationReason}</span>
+                            ) : null}
                           </div>
+                          <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+                            <div>
+                              <label htmlFor="chat-interview-type" className="text-xs font-medium text-slate-600">
+                                面试类型
+                              </label>
+                              <select
+                                id="chat-interview-type"
+                                className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900"
+                                value={config.interviewType}
+                                onChange={(event) =>
+                                  updateInterviewChoiceConfig({
+                                    interviewType: event.target.value as InterviewRecommendationType,
+                                  })
+                                }
+                              >
+                                {Object.entries(INTERVIEW_TYPE_LABELS).map(([value, label]) => (
+                                  <option key={value} value={value}>
+                                    {label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div>
+                              <span className="text-xs font-medium text-slate-600">轮数</span>
+                              <div className="mt-1 flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1">
+                                <button
+                                  type="button"
+                                  className="grid size-7 place-items-center rounded-md text-sm text-slate-500 hover:bg-slate-100 disabled:opacity-35"
+                                  disabled={(config.rounds ?? 7) <= CHAT_INTERVIEW_MIN_ROUNDS}
+                                  onClick={() =>
+                                    updateInterviewChoiceConfig({
+                                      rounds: clampChatInterviewRounds((config.rounds ?? 7) - 1),
+                                    })
+                                  }
+                                >
+                                  -
+                                </button>
+                                <span className="min-w-12 text-center text-sm font-semibold text-slate-900">
+                                  {config.rounds} 轮
+                                </span>
+                                <button
+                                  type="button"
+                                  className="grid size-7 place-items-center rounded-md text-sm text-slate-500 hover:bg-slate-100 disabled:opacity-35"
+                                  disabled={(config.rounds ?? 7) >= CHAT_INTERVIEW_MAX_ROUNDS}
+                                  onClick={() =>
+                                    updateInterviewChoiceConfig({
+                                      rounds: clampChatInterviewRounds((config.rounds ?? 7) + 1),
+                                    })
+                                  }
+                                >
+                                  +
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="mt-3">
+                            <label htmlFor="chat-interview-focus" className="text-xs font-medium text-slate-600">
+                              关注方向
+                            </label>
+                            <Textarea
+                              id="chat-interview-focus"
+                              className="mt-1 min-h-16 bg-white text-sm"
+                              value={focusText}
+                              onChange={(event) =>
+                                updateInterviewChoiceConfig({
+                                  focusInstructions: event.target.value
+                                    .split('\n')
+                                    .map((item) => item.trim())
+                                    .filter(Boolean),
+                                })
+                              }
+                            />
+                          </div>
+                          <label className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2">
+                            <span>
+                              <span className="block text-xs font-medium text-slate-700">使用长期记忆</span>
+                              <span className="block text-xs leading-5 text-slate-500">
+                                将历史薄弱点和最近简历用于定制本场面试
+                              </span>
+                            </span>
+                            <input
+                              type="checkbox"
+                              className="size-4 accent-amber-500"
+                              checked={config.useInterviewMemory ?? true}
+                              onChange={(event) =>
+                                updateInterviewChoiceConfig({ useInterviewMemory: event.target.checked })
+                              }
+                            />
+                          </label>
                         </div>
                       </div>
-                      <div className="mt-3">
-                        <label htmlFor="chat-interview-focus" className="text-xs font-medium text-slate-600">关注方向</label>
-                        <Textarea
-                          id="chat-interview-focus"
-                          className="mt-1 min-h-16 bg-white text-sm"
-                          value={focusText}
-                          onChange={(event) => updateInterviewChoiceConfig({
-                            focusInstructions: event.target.value.split('\n').map((item) => item.trim()).filter(Boolean),
-                          })}
-                        />
-                      </div>
-                      <label className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2">
-                        <span>
-                          <span className="block text-xs font-medium text-slate-700">使用长期记忆</span>
-                          <span className="block text-xs leading-5 text-slate-500">将历史薄弱点和最近简历用于定制本场面试</span>
-                        </span>
-                        <input
-                          type="checkbox"
-                          className="size-4 accent-amber-500"
-                          checked={config.useInterviewMemory ?? true}
-                          onChange={(event) => updateInterviewChoiceConfig({ useInterviewMemory: event.target.checked })}
-                        />
-                      </label>
+                      <Button type="button" size="sm" variant="outline" onClick={() => setInterviewEntryChoice(null)}>
+                        取消
+                      </Button>
+                    </div>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Button type="button" size="sm" onClick={handleChooseChatInterview} disabled={loading}>
+                        <Bot className="size-3.5" />
+                        {interviewEntryChoice.msg?.interviewData ? '继续在对话中回答' : '在对话中快速练习'}
+                      </Button>
+                      <Button type="button" size="sm" variant="secondary" onClick={handleChooseInterviewPage}>
+                        <Sparkles className="size-3.5" />
+                        进入面试专页
+                      </Button>
                     </div>
                   </div>
-                  <Button type="button" size="sm" variant="outline" onClick={() => setInterviewEntryChoice(null)}>
-                    取消
-                  </Button>
-                </div>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <Button type="button" size="sm" onClick={handleChooseChatInterview} disabled={loading}>
-                    <Bot className="size-3.5" />
-                    {interviewEntryChoice.msg?.interviewData ? '继续在对话中回答' : '在对话中快速练习'}
-                  </Button>
-                  <Button type="button" size="sm" variant="secondary" onClick={handleChooseInterviewPage}>
-                    <Sparkles className="size-3.5" />
-                    进入面试专页
-                  </Button>
-                </div>
-              </div>
-            );
-          })() : null}
+                );
+              })()
+            : null}
 
           <form
             className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm transition-colors focus-within:border-brand-400 focus-within:ring-2 focus-within:ring-brand-500/15"
@@ -1433,10 +1580,7 @@ export function ChatPage() {
                 event.target.value = '';
               }}
             />
-            <VoiceInputButton
-              onTranscription={(text) => setInput((prev) => prev + text)}
-              disabled={loading}
-            />
+            <VoiceInputButton onTranscription={(text) => setInput((prev) => prev + text)} disabled={loading} />
             <Textarea
               ref={inputRef}
               placeholder={profile.resumeUploaded ? '简历已上传，直接说需求…' : '告诉我你想做什么…'}
@@ -1479,7 +1623,13 @@ export function ChatPage() {
           <CardHeader>
             <div className="flex items-center justify-between gap-2">
               <CardTitle className="text-sm">历史会话</CardTitle>
-              <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={handleNewSession} disabled={loadingSession || loading}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1.5 text-xs"
+                onClick={handleNewSession}
+                disabled={loadingSession || loading}
+              >
                 新会话
               </Button>
             </div>
@@ -1490,7 +1640,11 @@ export function ChatPage() {
             ) : (
               <p className="text-xs text-slate-500">新会话将在发送消息或上传文件后保存。</p>
             )}
-            {sessionsError && visibleSessions.length > 0 && <p role="alert" className="text-xs text-red-600">{sessionsError}</p>}
+            {sessionsError && visibleSessions.length > 0 && (
+              <p role="alert" className="text-xs text-red-600">
+                {sessionsError}
+              </p>
+            )}
             <div className="max-h-48 space-y-2 overflow-y-auto">
               {sessionsLoading && visibleSessions.length === 0 ? (
                 <p className="text-xs text-slate-400">正在加载历史会话…</p>
@@ -1498,137 +1652,172 @@ export function ChatPage() {
                 <p className="text-xs text-red-500">{sessionsError}</p>
               ) : visibleSessions.length === 0 ? (
                 <p className="text-xs text-slate-400">暂无历史会话</p>
-              ) : visibleSessions.map((item) => {
-                const isEditing = editingSessionId === item.id;
-                const isBusy = loadingSession || loading || savingSessionId === item.id;
-                return (
-                  <div
-                    key={item.id}
-                    className={cn(
-                      'grid gap-2 rounded-lg border px-3 py-2 text-xs transition hover:bg-slate-50',
-                      item.id === sessionId ? 'border-amber-300 bg-amber-50 text-amber-950' : 'border-slate-200 bg-white text-slate-600',
-                    )}
-                  >
-                    {isEditing ? (
-                      <div className="flex items-center gap-1.5">
-                        <Input
-                          className="h-8 min-w-0 flex-1 rounded-lg px-2 py-1 text-xs"
-                          value={editingSessionTitle}
-                          autoFocus
-                          onChange={(event) => setEditingSessionTitle(event.target.value)}
-                          onKeyDown={(event) => {
-                            if (event.key === 'Enter') {
-                              event.preventDefault();
+              ) : (
+                visibleSessions.map((item) => {
+                  const isEditing = editingSessionId === item.id;
+                  const isBusy = loadingSession || loading || savingSessionId === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className={cn(
+                        'grid gap-2 rounded-lg border px-3 py-2 text-xs transition hover:bg-slate-50',
+                        item.id === sessionId
+                          ? 'border-amber-300 bg-amber-50 text-amber-950'
+                          : 'border-slate-200 bg-white text-slate-600',
+                      )}
+                    >
+                      {isEditing ? (
+                        <div className="flex items-center gap-1.5">
+                          <Input
+                            className="h-8 min-w-0 flex-1 rounded-lg px-2 py-1 text-xs"
+                            value={editingSessionTitle}
+                            autoFocus
+                            onChange={(event) => setEditingSessionTitle(event.target.value)}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter') {
+                                event.preventDefault();
+                                void submitRenameSession(item.id);
+                              }
+                              if (event.key === 'Escape') {
+                                setEditingSessionId(null);
+                                setEditingSessionTitle('');
+                              }
+                            }}
+                          />
+                          <button
+                            type="button"
+                            className="rounded-md p-1.5 text-emerald-600 transition hover:bg-white disabled:opacity-50"
+                            onClick={() => {
                               void submitRenameSession(item.id);
-                            }
-                            if (event.key === 'Escape') {
+                            }}
+                            disabled={isBusy || !editingSessionTitle.trim()}
+                            title="保存名称"
+                          >
+                            <Check className="size-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            className="rounded-md p-1.5 text-slate-400 transition hover:bg-white hover:text-slate-700 disabled:opacity-50"
+                            onClick={() => {
                               setEditingSessionId(null);
                               setEditingSessionTitle('');
-                            }
-                          }}
-                        />
-                        <button
-                          type="button"
-                          className="rounded-md p-1.5 text-emerald-600 transition hover:bg-white disabled:opacity-50"
-                          onClick={() => { void submitRenameSession(item.id); }}
-                          disabled={isBusy || !editingSessionTitle.trim()}
-                          title="保存名称"
-                        >
-                          <Check className="size-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          className="rounded-md p-1.5 text-slate-400 transition hover:bg-white hover:text-slate-700 disabled:opacity-50"
-                          onClick={() => {
-                            setEditingSessionId(null);
-                            setEditingSessionTitle('');
-                          }}
-                          disabled={isBusy}
-                          title="取消重命名"
-                        >
-                          <X className="size-3.5" />
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="grid gap-2">
-                        <button
-                          type="button"
-                          className="min-w-0 text-left"
-                          onClick={() => { void handleRestoreSession(item.id); }}
-                          disabled={loadingSession || loading}
-                        >
-                          <span className="flex min-w-0 items-center gap-1.5">
-                            {item.pinnedAt ? <Pin className="size-3 shrink-0 fill-amber-400 text-amber-500" /> : null}
-                            <span className="line-clamp-2 min-w-0 font-medium leading-5">{item.title || `Session ${item.id}`}</span>
-                          </span>
-                          {item.summary ? <span className="mt-1 block truncate text-slate-400">{item.summary}</span> : null}
-                        </button>
-                        <div className="flex items-center justify-end gap-1 border-t border-slate-100 pt-1">
-                          <button
-                            type="button"
-                            className={cn(
-                              'rounded-md p-1 text-slate-400 transition hover:bg-white disabled:opacity-50',
-                              item.pinnedAt ? 'text-amber-500 hover:text-amber-600' : 'hover:text-amber-600',
-                            )}
-                            onClick={() => { void handleTogglePinSession(item); }}
+                            }}
                             disabled={isBusy}
-                            title={item.pinnedAt ? '取消置顶' : '置顶会话'}
+                            title="取消重命名"
                           >
-                            <Pin className={cn('size-3.5', item.pinnedAt && 'fill-amber-400')} />
-                          </button>
-                          <button
-                            type="button"
-                            className="rounded-md p-1 text-slate-400 transition hover:bg-white hover:text-slate-700 disabled:opacity-50"
-                            onClick={() => beginRenameSession(item)}
-                            disabled={isBusy}
-                            title="重命名会话"
-                          >
-                            <Pencil className="size-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            className="rounded-md p-1 text-slate-400 transition hover:bg-white hover:text-slate-700 disabled:opacity-50"
-                            onClick={() => { void handleArchiveSession(item.id); }}
-                            disabled={isBusy}
-                            title="归档会话"
-                          >
-                            <Archive className="size-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            className="rounded-md p-1 text-slate-400 transition hover:bg-white hover:text-red-500 disabled:opacity-50"
-                            onClick={() => { void handleDeleteSession(item.id); }}
-                            disabled={isBusy}
-                            title="删除会话"
-                          >
-                            <Trash2 className="size-3.5" />
+                            <X className="size-3.5" />
                           </button>
                         </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+                      ) : (
+                        <div className="grid gap-2">
+                          <button
+                            type="button"
+                            className="min-w-0 text-left"
+                            onClick={() => {
+                              void handleRestoreSession(item.id);
+                            }}
+                            disabled={loadingSession || loading}
+                          >
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              {item.pinnedAt ? <Pin className="size-3 shrink-0 fill-amber-400 text-amber-500" /> : null}
+                              <span className="line-clamp-2 min-w-0 font-medium leading-5">
+                                {item.title || `Session ${item.id}`}
+                              </span>
+                            </span>
+                            {item.summary ? (
+                              <span className="mt-1 block truncate text-slate-400">{item.summary}</span>
+                            ) : null}
+                          </button>
+                          <div className="flex items-center justify-end gap-1 border-t border-slate-100 pt-1">
+                            <button
+                              type="button"
+                              className={cn(
+                                'rounded-md p-1 text-slate-400 transition hover:bg-white disabled:opacity-50',
+                                item.pinnedAt ? 'text-amber-500 hover:text-amber-600' : 'hover:text-amber-600',
+                              )}
+                              onClick={() => {
+                                void handleTogglePinSession(item);
+                              }}
+                              disabled={isBusy}
+                              title={item.pinnedAt ? '取消置顶' : '置顶会话'}
+                            >
+                              <Pin className={cn('size-3.5', item.pinnedAt && 'fill-amber-400')} />
+                            </button>
+                            <button
+                              type="button"
+                              className="rounded-md p-1 text-slate-400 transition hover:bg-white hover:text-slate-700 disabled:opacity-50"
+                              onClick={() => beginRenameSession(item)}
+                              disabled={isBusy}
+                              title="重命名会话"
+                            >
+                              <Pencil className="size-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              className="rounded-md p-1 text-slate-400 transition hover:bg-white hover:text-slate-700 disabled:opacity-50"
+                              onClick={() => {
+                                void handleArchiveSession(item.id);
+                              }}
+                              disabled={isBusy}
+                              title="归档会话"
+                            >
+                              <Archive className="size-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              className="rounded-md p-1 text-slate-400 transition hover:bg-white hover:text-red-500 disabled:opacity-50"
+                              onClick={() => {
+                                void handleDeleteSession(item.id);
+                              }}
+                              disabled={isBusy}
+                              title="删除会话"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
             </div>
             <div className="mt-2 flex items-center justify-between">
-              <Button variant="ghost" size="sm" className="text-xs text-slate-500" onClick={() => setShowSessionDrawer(true)}>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-xs text-slate-500"
+                onClick={() => setShowSessionDrawer(true)}
+              >
                 查看全部 →
               </Button>
-              <Button variant="ghost" size="sm" className="text-xs text-red-600 hover:bg-red-50 hover:text-red-700"
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-xs text-red-600 hover:bg-red-50 hover:text-red-700"
                 disabled={cannotDeleteAll}
-                onClick={handleDeleteAllSessions}>
+                onClick={handleDeleteAllSessions}
+              >
                 删除所有会话
               </Button>
             </div>
           </CardContent>
         </Card>
 
-        {(pendingMemoryUpdates.length > 0 || pendingMemoryError) ? (
+        {pendingMemoryUpdates.length > 0 || pendingMemoryError ? (
           <Card className="min-w-0 border-brand-200 bg-brand-50/40">
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between gap-2">
                 <CardTitle className="text-sm">待确认记忆更新</CardTitle>
-                <Button type="button" variant="ghost" size="sm" onClick={() => { void refreshPendingMemoryUpdates(); }} disabled={pendingMemoryLoading}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    void refreshPendingMemoryUpdates();
+                  }}
+                  disabled={pendingMemoryLoading}
+                >
                   刷新
                 </Button>
               </div>
@@ -1640,7 +1829,9 @@ export function ChatPage() {
                   key={item.id}
                   item={item as unknown as import('../lib/types').PendingMemoryUpdate}
                   compact
-                  onDecided={() => { void refreshPendingMemoryUpdates(); }}
+                  onDecided={() => {
+                    void refreshPendingMemoryUpdates();
+                  }}
                 />
               ))}
             </CardContent>
@@ -1657,7 +1848,11 @@ export function ChatPage() {
               {profile.targetRole ? (
                 <div className="mt-1 flex items-center gap-2">
                   <Badge variant="accent">{profile.targetRole}</Badge>
-                  <button type="button" className="text-xs text-slate-400 underline" onClick={() => setProfile((p) => ({ ...p, targetRole: '' }))}>
+                  <button
+                    type="button"
+                    className="text-xs text-slate-400 underline"
+                    onClick={() => setProfile((p) => ({ ...p, targetRole: '' }))}
+                  >
                     清除
                   </button>
                 </div>
@@ -1670,7 +1865,9 @@ export function ChatPage() {
                   placeholder="输入岗位关键词"
                   emptyMessage="没有匹配的岗位"
                   size="sm"
-                  onOpen={() => { void loadJobs(); }}
+                  onOpen={() => {
+                    void loadJobs();
+                  }}
                   onChange={handleSelectRole}
                 />
               )}
@@ -1681,7 +1878,9 @@ export function ChatPage() {
                 <p className="font-medium text-slate-950">已识别技能</p>
                 <div className="mt-1 flex flex-wrap gap-1.5">
                   {profile.skills.slice(0, 8).map((skill) => (
-                    <Badge key={skill} variant="secondary">{skill}</Badge>
+                    <Badge key={skill} variant="secondary">
+                      {skill}
+                    </Badge>
                   ))}
                 </div>
               </div>
@@ -1704,7 +1903,6 @@ export function ChatPage() {
                 <p className="text-xs text-slate-500">{messages.filter((m) => m.role === 'user').length} 轮</p>
               </div>
             )}
-
           </CardContent>
         </Card>
 
@@ -1760,11 +1958,7 @@ function MatchResultsBubbleSection({
 }: {
   matches: MatchItem[];
   msg: MessageMeta;
-  onNavigate: (
-    actionType: string,
-    meta?: MessageMeta,
-    flowExtra?: InterviewFlowExtra,
-  ) => void;
+  onNavigate: (actionType: string, meta?: MessageMeta, flowExtra?: InterviewFlowExtra) => void;
 }) {
   const [page, setPage] = useState(1);
   useEffect(() => {
@@ -1842,18 +2036,17 @@ function MatchResultsBubbleSection({
               onNavigate('start_interview', msg, {
                 targetJobId: matches[0].job.id,
                 targetRole: matches[0].job.title,
-                  matchedJob: {
-                    id: matches[0].job.id,
-                    title: matches[0].job.title,
-                    company: matches[0].job.company,
-                    city: matches[0].job.city,
-                  },
-                  interviewConfig: buildInterviewConfigFromMatch(matches[0]),
-                })
-              }
-            >
-              <Sparkles className="size-3" />
-            用 Top1 岗位创建面试
+                matchedJob: {
+                  id: matches[0].job.id,
+                  title: matches[0].job.title,
+                  company: matches[0].job.company,
+                  city: matches[0].job.city,
+                },
+                interviewConfig: buildInterviewConfigFromMatch(matches[0]),
+              })
+            }
+          >
+            <Sparkles className="size-3" />用 Top1 岗位创建面试
           </Button>
         ) : null}
       </div>
@@ -1915,10 +2108,12 @@ function ResumeReviewBubbleSection({
 
   const decidedCount = Object.keys(decisions).length;
   const totalCount = localItems.length;
-  const allDecided = totalCount > 0 && localItems.every((item) => {
-    const d = decisions[item._localKey];
-    return d === 'accept' || d === 'reject';
-  });
+  const allDecided =
+    totalCount > 0 &&
+    localItems.every((item) => {
+      const d = decisions[item._localKey];
+      return d === 'accept' || d === 'reject';
+    });
   const progressPct = totalCount > 0 ? Math.round((decidedCount / totalCount) * 100) : 0;
 
   function sectionLabel(section: string, reviewType?: string) {
@@ -2062,9 +2257,7 @@ function ResumeReviewBubbleSection({
         onMessageUpdate(messageIndex, (current) => ({
           ...current,
           resumeData: response,
-          actions: [
-            ...(current.actions ?? []).filter((a) => a.actionType !== 'generate_resume'),
-          ],
+          actions: [...(current.actions ?? []).filter((a) => a.actionType !== 'generate_resume')],
         }));
       } else if (response.status === 'needs_review') {
         // New review items surfaced — carry over decisions by backend item.id
@@ -2127,7 +2320,9 @@ function ResumeReviewBubbleSection({
         {finalizedResume.suggestions?.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1">
             {finalizedResume.suggestions.slice(0, 3).map((s) => (
-              <Badge key={s} variant="secondary">{s.slice(0, 30)}</Badge>
+              <Badge key={s} variant="secondary">
+                {s.slice(0, 30)}
+              </Badge>
             ))}
           </div>
         )}
@@ -2154,7 +2349,9 @@ function ResumeReviewBubbleSection({
                   a.download = fileName;
                   a.click();
                   URL.revokeObjectURL(url);
-                } catch { /* ignore */ }
+                } catch {
+                  /* ignore */
+                }
               })();
             }}
           >
@@ -2171,9 +2368,7 @@ function ResumeReviewBubbleSection({
     return (
       <div className="mt-3 rounded-xl bg-slate-50 p-3 text-xs">
         <p className="font-medium text-amber-700">
-          {resumeData?.reviewPhase === 'supplementary'
-            ? '补充核验：部分调整需要再次确认'
-            : '简历草稿已生成'}
+          {resumeData?.reviewPhase === 'supplementary' ? '补充核验：部分调整需要再次确认' : '简历草稿已生成'}
         </p>
         <p className="mt-1 text-slate-500">
           {resumeData?.targetedResume?.title ?? resumeData?.baseResume?.title ?? ''}
@@ -2212,12 +2407,11 @@ function ResumeReviewBubbleSection({
 
       {/* Progress bar */}
       <div className="mt-2 flex items-center gap-2 text-[11px] text-amber-700">
-        <span>已处理 {decidedCount}/{totalCount} 项</span>
+        <span>
+          已处理 {decidedCount}/{totalCount} 项
+        </span>
         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-amber-200">
-          <div
-            className="h-full rounded-full bg-amber-500 transition-all"
-            style={{ width: `${progressPct}%` }}
-          />
+          <div className="h-full rounded-full bg-amber-500 transition-all" style={{ width: `${progressPct}%` }} />
         </div>
         <span>{progressPct}%</span>
       </div>
@@ -2244,9 +2438,7 @@ function ResumeReviewBubbleSection({
               >
                 {/* Top row: risk + section + decision status */}
                 <div className="flex items-center gap-1.5">
-                  <span className={cn('rounded px-1 py-0 text-[10px] font-medium', risk.cls)}>
-                    {risk.label}
-                  </span>
+                  <span className={cn('rounded px-1 py-0 text-[10px] font-medium', risk.cls)}>{risk.label}</span>
                   <span className="text-[10px] text-slate-400">{sectionLabel(item.section, item.reviewType)}</span>
                   {decision === 'accept' && (
                     <span className="ml-auto flex items-center gap-0.5 text-[10px] font-medium text-emerald-600">
@@ -2282,14 +2474,21 @@ function ResumeReviewBubbleSection({
 
                 {/* Suggested sentence */}
                 <div className="mt-1 rounded bg-white/70 p-1.5 text-[11px] leading-relaxed text-slate-800">
-                  <span className={cn(
-                    "font-medium",
-                    item.reviewType === 'enrichment' ? 'text-purple-600' :
-                    item.reviewType === 'fact_check' ? 'text-amber-600' : 'text-amber-600',
-                  )}>
-                    {item.reviewType === 'enrichment' ? 'AI 丰富化建议（含虚构内容）：' :
-                     item.reviewType === 'fact_check' ? 'AI 建议新增（需确认）：' :
-                     '建议：'}
+                  <span
+                    className={cn(
+                      'font-medium',
+                      item.reviewType === 'enrichment'
+                        ? 'text-purple-600'
+                        : item.reviewType === 'fact_check'
+                          ? 'text-amber-600'
+                          : 'text-amber-600',
+                    )}
+                  >
+                    {item.reviewType === 'enrichment'
+                      ? 'AI 丰富化建议（含虚构内容）：'
+                      : item.reviewType === 'fact_check'
+                        ? 'AI 建议新增（需确认）：'
+                        : '建议：'}
                   </span>
                   <span className="inline chat-markdown">
                     <Markdown
@@ -2312,7 +2511,9 @@ function ResumeReviewBubbleSection({
                       <div className="flex flex-wrap gap-1">
                         <span className="text-[10px] text-red-400">✚ 未找到证据：</span>
                         {item.addedClaims.slice(0, 5).map((c, i) => (
-                          <span key={i} className="rounded bg-red-50 px-1.5 py-0 text-[10px] text-red-600">{c}</span>
+                          <span key={i} className="rounded bg-red-50 px-1.5 py-0 text-[10px] text-red-600">
+                            {c}
+                          </span>
                         ))}
                       </div>
                     )}
@@ -2328,13 +2529,9 @@ function ResumeReviewBubbleSection({
                     )}
                   </div>
                 ) : item.reviewType === 'enrichment' ? (
-                  <p className="mt-1 text-[10px] leading-relaxed text-slate-400">
-                    {item.reason}
-                  </p>
+                  <p className="mt-1 text-[10px] leading-relaxed text-slate-400">{item.reason}</p>
                 ) : (
-                  <p className="mt-1 text-[10px] leading-relaxed text-slate-400">
-                    {item.reason}
-                  </p>
+                  <p className="mt-1 text-[10px] leading-relaxed text-slate-400">{item.reason}</p>
                 )}
 
                 {/* Evidence snippets / fabricated details (non-fact-check) */}
@@ -2366,9 +2563,7 @@ function ResumeReviewBubbleSection({
                           : '请补充具体的技术细节、数据或背景…'
                       }
                       value={supplementTexts[item._localKey] ?? ''}
-                      onChange={(e) =>
-                        setSupplementTexts((prev) => ({ ...prev, [item._localKey]: e.target.value }))
-                      }
+                      onChange={(e) => setSupplementTexts((prev) => ({ ...prev, [item._localKey]: e.target.value }))}
                       disabled={isRewriting}
                     />
                     <div className="mt-1.5 flex gap-1.5">
@@ -2379,11 +2574,7 @@ function ResumeReviewBubbleSection({
                         onClick={() => handleSupplementSubmit(item._localKey, item.id)}
                         disabled={isRewriting || !(supplementTexts[item._localKey] ?? '').trim()}
                       >
-                        {isRewriting ? (
-                          <Loader2 className="size-3 animate-spin" />
-                        ) : (
-                          <RefreshCw className="size-3" />
-                        )}
+                        {isRewriting ? <Loader2 className="size-3 animate-spin" /> : <RefreshCw className="size-3" />}
                         提交补充
                       </Button>
                       <Button
@@ -2476,29 +2667,16 @@ function ResumeReviewBubbleSection({
           onClick={handleFinalize}
           disabled={!allDecided || finalizing}
         >
-          {finalizing ? (
-            <Loader2 className="size-3 animate-spin" />
-          ) : (
-            <Check className="size-3" />
-          )}
+          {finalizing ? <Loader2 className="size-3 animate-spin" /> : <Check className="size-3" />}
           完成审阅并生成终稿
         </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          className="gap-1 text-xs"
-          onClick={navigateWithReviewState}
-        >
+        <Button size="sm" variant="outline" className="gap-1 text-xs" onClick={navigateWithReviewState}>
           <FileText className="size-3" />
           进入简历优化页
         </Button>
-        {finalizeError && (
-          <p className="text-[10px] text-red-500">{finalizeError}</p>
-        )}
+        {finalizeError && <p className="text-[10px] text-red-500">{finalizeError}</p>}
         {!allDecided && totalCount > 0 && (
-          <p className="text-[10px] text-amber-600">
-            请处理全部 {totalCount} 项后生成终稿
-          </p>
+          <p className="text-[10px] text-amber-600">请处理全部 {totalCount} 项后生成终稿</p>
         )}
       </div>
     </div>
@@ -2524,11 +2702,7 @@ function MessageBubble({
   resumeText: string | null;
   profile: { targetRole: string; skills: string[]; name: string };
   onAction: (action: ChatAction, meta?: MessageMeta) => void;
-  onNavigate: (
-    actionType: string,
-    meta?: MessageMeta,
-    flowExtra?: InterviewFlowExtra,
-  ) => void;
+  onNavigate: (actionType: string, meta?: MessageMeta, flowExtra?: InterviewFlowExtra) => void;
   onMessageUpdate: (index: number, updater: (msg: MessageMeta) => MessageMeta) => void;
   onStreamTrace: (steps: import('../lib/types').TraceStep[]) => void;
 }) {
@@ -2539,7 +2713,9 @@ function MessageBubble({
           <Bot className="size-4" />
         </span>
       )}
-      <div className={`min-w-0 max-w-[80%] overflow-hidden rounded-2xl px-4 py-3 text-sm leading-6 ${msg.role === 'user' ? 'rounded-br-md bg-slate-900 text-white' : 'rounded-bl-md border border-slate-200 bg-white text-slate-900 shadow-sm'}`}>
+      <div
+        className={`min-w-0 max-w-[80%] overflow-hidden rounded-2xl px-4 py-3 text-sm leading-6 ${msg.role === 'user' ? 'rounded-br-md bg-slate-900 text-white' : 'rounded-bl-md border border-slate-200 bg-white text-slate-900 shadow-sm'}`}
+      >
         {msg.role === 'assistant' ? (
           msg.content ? (
             <AssistantMarkdown content={msg.content} sources={msg.sources} />
@@ -2581,8 +2757,8 @@ function MessageBubble({
           <MatchResultsBubbleSection matches={msg.matchData.matches} msg={msg} onNavigate={onNavigate} />
         ) : null}
 
-        {msg.resumeData && (
-          msg.resumeData.status === 'needs_review' ? (
+        {msg.resumeData &&
+          (msg.resumeData.status === 'needs_review' ? (
             <ResumeReviewBubbleSection
               msg={msg}
               messageIndex={messageIndex}
@@ -2596,24 +2772,33 @@ function MessageBubble({
           ) : (
             <div className="mt-3 rounded-xl bg-slate-50 p-3 text-xs">
               <>
-                <p className="font-medium text-slate-900">{(msg.resumeData.optimizedResume ?? msg.resumeData.targetedResume).title}</p>
-                <p className="mt-1 text-slate-500 line-clamp-2">{(msg.resumeData.optimizedResume ?? msg.resumeData.targetedResume).markdown.slice(0, 150)}…</p>
+                <p className="font-medium text-slate-900">
+                  {(msg.resumeData.optimizedResume ?? msg.resumeData.targetedResume).title}
+                </p>
+                <p className="mt-1 text-slate-500 line-clamp-2">
+                  {(msg.resumeData.optimizedResume ?? msg.resumeData.targetedResume).markdown.slice(0, 150)}…
+                </p>
                 {msg.resumeData.suggestions.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {msg.resumeData.suggestions.slice(0, 3).map((s) => (
-                      <Badge key={s} variant="secondary">{s.slice(0, 20)}</Badge>
+                      <Badge key={s} variant="secondary">
+                        {s.slice(0, 20)}
+                      </Badge>
                     ))}
                   </div>
                 )}
-                <Button size="sm" variant="outline" className="mt-2 gap-1.5 text-xs" onClick={() => onNavigate('generate_resume', msg)}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="mt-2 gap-1.5 text-xs"
+                  onClick={() => onNavigate('generate_resume', msg)}
+                >
                   <FileText className="size-3" />
                   查看简历详情
                 </Button>
               </>
             </div>
-          )
-        )}
-
+          ))}
       </div>
       {msg.role === 'user' && (
         <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-slate-200 text-slate-600">
@@ -2625,7 +2810,7 @@ function MessageBubble({
 }
 
 function CitationMarker({ sourceId, sources }: { sourceId: number; sources: CitationSource[] }) {
-  const source = sources.find(s => s.id === sourceId);
+  const source = sources.find((s) => s.id === sourceId);
   if (!source) {
     return <sup>[{sourceId}]</sup>;
   }
@@ -2654,9 +2839,7 @@ function CitationMarker({ sourceId, sources }: { sourceId: number; sources: Cita
       <span className="citation-tooltip">
         <span className="citation-tooltip-title">{source.title}</span>
         {location ? <span className="citation-tooltip-url">{location}</span> : null}
-        {source.snippet && (
-          <span className="citation-tooltip-snippet">{source.snippet}</span>
-        )}
+        {source.snippet && <span className="citation-tooltip-snippet">{source.snippet}</span>}
       </span>
     </sup>
   );
@@ -2698,10 +2881,7 @@ function AssistantMarkdown({ content, sources }: { content: string; sources?: Ci
 
   return (
     <div className="chat-markdown min-w-0 max-w-full overflow-hidden break-words [overflow-wrap:anywhere]">
-      <Markdown
-        remarkPlugins={[remarkGfm]}
-        components={markdownComponents}
-      >
+      <Markdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
         {renderedContent}
       </Markdown>
       {showSourceList ? <CitationSourcesList sources={sourceItems} /> : null}
@@ -2768,8 +2948,13 @@ function CitationSourcesList({ sources }: { sources: CitationSource[] }) {
       <p className="text-xs font-semibold text-slate-500">参考来源</p>
       <div className="mt-2 space-y-2">
         {sources.map((source, index) => {
-          const location = source.url || [source.collection, source.section].filter(Boolean).join(' / ') || source.kind || 'local source';
-          const className = "flex min-w-0 max-w-full items-start gap-2 overflow-hidden rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-2 text-xs text-slate-700 transition hover:border-brand-200 hover:bg-brand-50";
+          const location =
+            source.url ||
+            [source.collection, source.section].filter(Boolean).join(' / ') ||
+            source.kind ||
+            'local source';
+          const className =
+            'flex min-w-0 max-w-full items-start gap-2 overflow-hidden rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-2 text-xs text-slate-700 transition hover:border-brand-200 hover:bg-brand-50';
           const body = (
             <>
               <span className="mt-0.5 shrink-0 rounded bg-white px-1.5 py-0.5 font-semibold text-brand-700">
@@ -2786,13 +2971,7 @@ function CitationSourcesList({ sources }: { sources: CitationSource[] }) {
             </>
           );
           return source.url ? (
-            <a
-              key={sourceKey(source, index)}
-              href={source.url}
-              target="_blank"
-              rel="noreferrer"
-              className={className}
-            >
+            <a key={sourceKey(source, index)} href={source.url} target="_blank" rel="noreferrer" className={className}>
               {body}
             </a>
           ) : (

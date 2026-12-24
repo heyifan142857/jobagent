@@ -48,7 +48,10 @@ export function jobBasicsPreviewLines(item: MatchItem): string[] {
     if (city) lines.push(`地点：${city}`);
     const edu = j.educationRequirement?.trim();
     if (edu) lines.push(`学历要求：${edu}`);
-    const skills = (j.skills || []).map((s) => String(s).trim()).filter(Boolean).slice(0, 8);
+    const skills = (j.skills || [])
+      .map((s) => String(s).trim())
+      .filter(Boolean)
+      .slice(0, 8);
     if (skills.length) lines.push(`技能：${skills.join('、')}`);
     const desc = (j.description || '').trim();
     if (desc) {

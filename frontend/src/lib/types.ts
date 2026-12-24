@@ -192,8 +192,13 @@ export type ResumeTypoCheck = {
 export type ResumeVagueCheck = {
   sentence: string;
   section: string;
-  vaguenessType: 'weak_verb' | 'no_metric' | 'cliche_self_assessment' |
-    'generic_skill_level' | 'missing_specifics' | 'generic_project';
+  vaguenessType:
+    | 'weak_verb'
+    | 'no_metric'
+    | 'cliche_self_assessment'
+    | 'generic_skill_level'
+    | 'missing_specifics'
+    | 'generic_project';
   confidence: number;
   suggestionHint: string;
   lineIndex: number;

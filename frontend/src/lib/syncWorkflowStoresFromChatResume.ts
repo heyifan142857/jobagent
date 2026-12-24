@@ -28,7 +28,12 @@ export const WORKFLOW_STORE_KEYS = {
   interviewUploadedFileName: 'jobagent:interview:uploadedFileName',
 } as const;
 
-const WORKFLOW_SESSION_PREFIXES = ['jobagent:start:', 'jobagent:resume:', 'jobagent:match:', 'jobagent:interview:'] as const;
+const WORKFLOW_SESSION_PREFIXES = [
+  'jobagent:start:',
+  'jobagent:resume:',
+  'jobagent:match:',
+  'jobagent:interview:',
+] as const;
 
 /** 新对话时清空各工作流页 sessionStorage，避免仍显示上一份简历。 */
 export function clearAllWorkflowSessionStorage(): void {

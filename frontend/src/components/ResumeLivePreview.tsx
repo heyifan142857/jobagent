@@ -38,9 +38,7 @@ export function ResumeLivePreview({ snapshot, isRunning, className }: ResumeLive
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-5 pt-4 pb-2">
         <div className="flex min-w-0 items-center gap-2">
           <FileText className="size-4 shrink-0 text-white/60" />
-          <p className="truncate text-sm font-semibold">
-            {snapshot?.title || '简历预览'}
-          </p>
+          <p className="truncate text-sm font-semibold">{snapshot?.title || '简历预览'}</p>
         </div>
         {isRunning && (
           <div className="flex min-w-0 shrink-0 items-center gap-1.5">
@@ -51,10 +49,12 @@ export function ResumeLivePreview({ snapshot, isRunning, className }: ResumeLive
           </div>
         )}
         {!isRunning && snapshot && (
-          <span className={cn(
-            'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium',
-            PHASE_BADGE_CLASS[snapshot.phase] || 'bg-slate-600',
-          )}>
+          <span
+            className={cn(
+              'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium',
+              PHASE_BADGE_CLASS[snapshot.phase] || 'bg-slate-600',
+            )}
+          >
             {PHASE_LABEL[snapshot.phase] || snapshot.phase}
           </span>
         )}
@@ -112,9 +112,7 @@ export function ResumeLivePreview({ snapshot, isRunning, className }: ResumeLive
         ) : snapshot.markdown ? (
           /* Markdown preview for base/targeted/rewritten/finalized phases */
           <div className="resume-preview resume-preview-dark min-w-0 text-xs leading-relaxed text-white/85">
-            <Markdown remarkPlugins={[remarkGfm]}>
-              {snapshot.markdown}
-            </Markdown>
+            <Markdown remarkPlugins={[remarkGfm]}>{snapshot.markdown}</Markdown>
           </div>
         ) : null}
       </div>
@@ -128,9 +126,7 @@ export function ResumeLivePreview({ snapshot, isRunning, className }: ResumeLive
           {snapshot.typoFixCount != null && snapshot.typoFixCount > 0 && (
             <span className="max-w-full break-words">{snapshot.typoFixCount} 处纠错</span>
           )}
-          {snapshot.phase === 'parsed' && (
-            <span className="max-w-full break-words">正在生成…</span>
-          )}
+          {snapshot.phase === 'parsed' && <span className="max-w-full break-words">正在生成…</span>}
         </div>
       )}
     </div>

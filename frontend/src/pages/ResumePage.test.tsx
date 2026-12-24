@@ -57,7 +57,11 @@ describe('ResumePage', () => {
 
   it('uploads resume and generates optimized resume', async () => {
     let uploadCalls = 0;
-    const generatePayloads: Array<{ resumeAssetId?: number; phase?: string; reviewDecisions?: Array<{ itemId: string; decision: string }> }> = [];
+    const generatePayloads: Array<{
+      resumeAssetId?: number;
+      phase?: string;
+      reviewDecisions?: Array<{ itemId: string; decision: string }>;
+    }> = [];
 
     fetchMock.mockImplementation((input, init) => {
       const url = String(input);
@@ -83,7 +87,11 @@ describe('ResumePage', () => {
         });
       }
       if (url.includes('/api/resumes/generate/stream')) {
-        const payload = JSON.parse(String(init?.body)) as { resumeAssetId?: number; phase?: string; reviewDecisions?: Array<{ itemId: string; decision: string }> };
+        const payload = JSON.parse(String(init?.body)) as {
+          resumeAssetId?: number;
+          phase?: string;
+          reviewDecisions?: Array<{ itemId: string; decision: string }>;
+        };
         generatePayloads.push(payload);
         if (payload.phase === 'finalize') {
           return ndjsonResponse([
@@ -117,23 +125,34 @@ describe('ResumePage', () => {
                 },
                 baseResume: { title: '基础版简历', markdown: '# 基础版简历\n\n## 项目\n\n- 负责接口实现和工具调用' },
                 targetedResume: { title: '定制版简历', markdown: 'targeted markdown' },
-                optimizedResume: { title: '最终优化版简历', markdown: '# 最终优化版简历\n\n## 项目\n\n- 设计并实现接口与工具调用模块。' },
+                optimizedResume: {
+                  title: '最终优化版简历',
+                  markdown: '# 最终优化版简历\n\n## 项目\n\n- 设计并实现接口与工具调用模块。',
+                },
                 gapAnalysis: { matched: ['Python'], missing: ['LangChain'], weakExpressions: [], score: 78 },
-                modifications: [{ original: '负责接口实现和工具调用', optimized: '设计并实现接口与工具调用模块。', reason: '强化动作表达' }],
-                reviewItems: [{
-                  id: 'review-1',
-                  section: 'project',
-                  originalSentence: '负责接口实现和工具调用',
-                  suggestedSentence: '设计并实现接口与工具调用模块。',
-                  reason: '强化动作表达',
-                  status: 'accepted',
-                  evidence: ['负责接口实现和工具调用'],
-                  riskLevel: 'low',
-                  index: 0,
-                  currentIndex: 0,
-                  totalCount: 1,
-                  decision: 'accept',
-                }],
+                modifications: [
+                  {
+                    original: '负责接口实现和工具调用',
+                    optimized: '设计并实现接口与工具调用模块。',
+                    reason: '强化动作表达',
+                  },
+                ],
+                reviewItems: [
+                  {
+                    id: 'review-1',
+                    section: 'project',
+                    originalSentence: '负责接口实现和工具调用',
+                    suggestedSentence: '设计并实现接口与工具调用模块。',
+                    reason: '强化动作表达',
+                    status: 'accepted',
+                    evidence: ['负责接口实现和工具调用'],
+                    riskLevel: 'low',
+                    index: 0,
+                    currentIndex: 0,
+                    totalCount: 1,
+                    decision: 'accept',
+                  },
+                ],
                 factChecks: [],
                 typoChecks: [],
                 scoreBreakdown: null,
@@ -141,13 +160,15 @@ describe('ResumePage', () => {
                 atsKeywords: ['Python', 'LangChain'],
                 qualityChecks: ['完成最终格式校验'],
                 suggestions: ['补充量化结果'],
-                trace: [{
-                  step: 'resume.finalize',
-                  status: 'completed',
-                  summary: '完成最终输出与真实性/结构校验。',
-                  toolCalls: [],
-                  warnings: [],
-                }],
+                trace: [
+                  {
+                    step: 'resume.finalize',
+                    status: 'completed',
+                    summary: '完成最终输出与真实性/结构校验。',
+                    toolCalls: [],
+                    warnings: [],
+                  },
+                ],
                 warnings: [],
               },
             },
@@ -185,25 +206,55 @@ describe('ResumePage', () => {
               baseResume: { title: '基础版简历', markdown: '# 基础版简历\n\n## 项目\n\n- 负责接口实现和工具调用' },
               targetedResume: { title: '定制版简历', markdown: 'targeted markdown' },
               optimizedResume: null,
-              gapAnalysis: { matched: ['Python'], missing: ['LangChain'], weakExpressions: ['负责接口实现和工具调用'], score: 72 },
-              modifications: [{ original: '负责接口实现和工具调用', optimized: '设计并实现接口与工具调用模块。', reason: '强化动作表达' }],
-              reviewItems: [{
-                id: 'review-1',
-                section: 'project',
-                originalSentence: '负责接口实现和工具调用',
-                suggestedSentence: '设计并实现接口与工具调用模块。',
-                reason: '强化动作表达',
-                status: 'pending_review',
-                evidence: ['负责接口实现和工具调用'],
-                riskLevel: 'low',
-                index: 0,
-                currentIndex: 0,
-                totalCount: 1,
-              }],
+              gapAnalysis: {
+                matched: ['Python'],
+                missing: ['LangChain'],
+                weakExpressions: ['负责接口实现和工具调用'],
+                score: 72,
+              },
+              modifications: [
+                {
+                  original: '负责接口实现和工具调用',
+                  optimized: '设计并实现接口与工具调用模块。',
+                  reason: '强化动作表达',
+                },
+              ],
+              reviewItems: [
+                {
+                  id: 'review-1',
+                  section: 'project',
+                  originalSentence: '负责接口实现和工具调用',
+                  suggestedSentence: '设计并实现接口与工具调用模块。',
+                  reason: '强化动作表达',
+                  status: 'pending_review',
+                  evidence: ['负责接口实现和工具调用'],
+                  riskLevel: 'low',
+                  index: 0,
+                  currentIndex: 0,
+                  totalCount: 1,
+                },
+              ],
               factChecks: [],
-              typoChecks: [{ original: 'Mysql', suggested: 'MySQL', typoType: 'technical_name', autoFixed: true, needsConfirmation: false, message: '技术名拼写已自动修正。' }],
+              typoChecks: [
+                {
+                  original: 'Mysql',
+                  suggested: 'MySQL',
+                  typoType: 'technical_name',
+                  autoFixed: true,
+                  needsConfirmation: false,
+                  message: '技术名拼写已自动修正。',
+                },
+              ],
               scoreBreakdown: {
-                skillDetails: [{ skill: 'Python', status: 'matched', evidenceSentences: ['我用 Python 和 FastAPI 做过面试助手原型。'], matchMethod: 'exact_skill', reason: '技能关键词命中' }],
+                skillDetails: [
+                  {
+                    skill: 'Python',
+                    status: 'matched',
+                    evidenceSentences: ['我用 Python 和 FastAPI 做过面试助手原型。'],
+                    matchMethod: 'exact_skill',
+                    reason: '技能关键词命中',
+                  },
+                ],
                 scoreBreakdown: { skillCoverage: 80, projectRelevance: 15 },
               },
               needsUserInput: [],
@@ -230,7 +281,10 @@ describe('ResumePage', () => {
     renderWithRouter(<ResumePage />);
 
     await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
-    await userEvent.upload(screen.getByLabelText('上传简历'), new File(['resume'], 'resume.txt', { type: 'text/plain' }));
+    await userEvent.upload(
+      screen.getByLabelText('上传简历'),
+      new File(['resume'], 'resume.txt', { type: 'text/plain' }),
+    );
     expect(uploadCalls).toBe(0);
     expect(screen.queryByLabelText('标题')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('项目经历与亮点')).not.toBeInTheDocument();
@@ -390,7 +444,10 @@ describe('ResumePage', () => {
 
     const firstRender = renderWithRouter(<ResumePage />);
     await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
-    await userEvent.upload(screen.getByLabelText('上传简历'), new File(['resume'], 'resume.txt', { type: 'text/plain' }));
+    await userEvent.upload(
+      screen.getByLabelText('上传简历'),
+      new File(['resume'], 'resume.txt', { type: 'text/plain' }),
+    );
     expect(screen.getByText('resume.txt')).toBeInTheDocument();
 
     firstRender.unmount();
@@ -431,25 +488,28 @@ describe('ResumePage', () => {
               },
               baseResume: {
                 title: 'Markdown 测试简历',
-                markdown: '# Markdown 测试简历\n\n## 技能\n\n- **Python** - 熟练使用 FastAPI\n- **React** - 前端开发\n\n## 项目\n\n- 面试助手原型',
+                markdown:
+                  '# Markdown 测试简历\n\n## 技能\n\n- **Python** - 熟练使用 FastAPI\n- **React** - 前端开发\n\n## 项目\n\n- 面试助手原型',
               },
               targetedResume: { title: '定制版', markdown: 'targeted' },
               optimizedResume: null,
               gapAnalysis: { matched: ['Python'], missing: [], weakExpressions: [], score: 70 },
               modifications: [],
-              reviewItems: [{
-                id: 'review-a',
-                section: 'project',
-                originalSentence: '面试助手原型',
-                suggestedSentence: '**MyBatis**：熟悉 MyBatis 框架，能结合 Spring Boot 进行数据持久化。',
-                reason: '补充量化结果',
-                status: 'pending_review',
-                evidence: ['面试助手原型'],
-                riskLevel: 'low',
-                index: 0,
-                currentIndex: 0,
-                totalCount: 1,
-              }],
+              reviewItems: [
+                {
+                  id: 'review-a',
+                  section: 'project',
+                  originalSentence: '面试助手原型',
+                  suggestedSentence: '**MyBatis**：熟悉 MyBatis 框架，能结合 Spring Boot 进行数据持久化。',
+                  reason: '补充量化结果',
+                  status: 'pending_review',
+                  evidence: ['面试助手原型'],
+                  riskLevel: 'low',
+                  index: 0,
+                  currentIndex: 0,
+                  totalCount: 1,
+                },
+              ],
               factChecks: [],
               typoChecks: [],
               scoreBreakdown: null,
@@ -502,78 +562,80 @@ describe('ResumePage', () => {
 
     renderWithRouter(<ResumePage />, {
       routerProps: {
-        initialEntries: [{
-          pathname: '/',
-          state: {
-            fromChat: true,
-            resumeReviewDecisions: {
-              old_a: 'accept',
-              old_b: 'reject',
-              'review-c': 'accept',
-            },
-            resumeSupplementTexts: {},
-            resumeResult: {
-              candidateId: 1,
-              baseResumeAssetId: 11,
-              targetedResumeAssetId: 12,
-              optimizedResumeAssetId: null,
-              status: 'needs_review',
-              reviewSessionId: 'test-progress-session',
-              structuredResume: {
-                headline: 'AI 应用方向学生',
-                summary: '摘要',
-                skills: ['Python'],
-                education: [],
-                projects: [],
-                experience: [],
-                internships: [],
+        initialEntries: [
+          {
+            pathname: '/',
+            state: {
+              fromChat: true,
+              resumeReviewDecisions: {
+                old_a: 'accept',
+                old_b: 'reject',
+                'review-c': 'accept',
               },
-              baseResume: { title: '简历', markdown: '# 简历\n\n## 项目\n\n- 第一项\n- 第二项' },
-              targetedResume: { title: '定制版', markdown: 'targeted' },
-              reviewPreviewResume: { title: '审阅版', markdown: '# 简历\n\n## 项目\n\n- 第一项\n- 第二项' },
-              optimizedResume: null,
-              gapAnalysis: { matched: ['Python'], missing: [], weakExpressions: [], score: 70 },
-              modifications: [],
-              reviewItems: [
-                {
-                  id: 'review-c',
-                  section: 'project',
-                  originalSentence: '第一项',
-                  suggestedSentence: '优化第一项。',
-                  reason: '强化动作表达',
-                  status: 'pending_review',
-                  evidence: [],
-                  riskLevel: 'medium',
-                  index: 0,
-                  currentIndex: 0,
-                  totalCount: 2,
+              resumeSupplementTexts: {},
+              resumeResult: {
+                candidateId: 1,
+                baseResumeAssetId: 11,
+                targetedResumeAssetId: 12,
+                optimizedResumeAssetId: null,
+                status: 'needs_review',
+                reviewSessionId: 'test-progress-session',
+                structuredResume: {
+                  headline: 'AI 应用方向学生',
+                  summary: '摘要',
+                  skills: ['Python'],
+                  education: [],
+                  projects: [],
+                  experience: [],
+                  internships: [],
                 },
-                {
-                  id: 'review-d',
-                  section: 'project',
-                  originalSentence: '第二项',
-                  suggestedSentence: '优化第二项。',
-                  reason: '强化动作表达',
-                  status: 'pending_review',
-                  evidence: [],
-                  riskLevel: 'medium',
-                  index: 1,
-                  currentIndex: 1,
-                  totalCount: 2,
-                },
-              ],
-              factChecks: [],
-              typoChecks: [],
-              scoreBreakdown: null,
-              needsUserInput: [],
-              atsKeywords: [],
-              qualityChecks: [],
-              suggestions: [],
-              trace: [],
-              warnings: [],
+                baseResume: { title: '简历', markdown: '# 简历\n\n## 项目\n\n- 第一项\n- 第二项' },
+                targetedResume: { title: '定制版', markdown: 'targeted' },
+                reviewPreviewResume: { title: '审阅版', markdown: '# 简历\n\n## 项目\n\n- 第一项\n- 第二项' },
+                optimizedResume: null,
+                gapAnalysis: { matched: ['Python'], missing: [], weakExpressions: [], score: 70 },
+                modifications: [],
+                reviewItems: [
+                  {
+                    id: 'review-c',
+                    section: 'project',
+                    originalSentence: '第一项',
+                    suggestedSentence: '优化第一项。',
+                    reason: '强化动作表达',
+                    status: 'pending_review',
+                    evidence: [],
+                    riskLevel: 'medium',
+                    index: 0,
+                    currentIndex: 0,
+                    totalCount: 2,
+                  },
+                  {
+                    id: 'review-d',
+                    section: 'project',
+                    originalSentence: '第二项',
+                    suggestedSentence: '优化第二项。',
+                    reason: '强化动作表达',
+                    status: 'pending_review',
+                    evidence: [],
+                    riskLevel: 'medium',
+                    index: 1,
+                    currentIndex: 1,
+                    totalCount: 2,
+                  },
+                ],
+                factChecks: [],
+                typoChecks: [],
+                scoreBreakdown: null,
+                needsUserInput: [],
+                atsKeywords: [],
+                qualityChecks: [],
+                suggestions: [],
+                trace: [],
+                warnings: [],
+              },
             },
           },
-        }],
+        ],
       },
     });
 
@@ -595,83 +657,93 @@ describe('ResumePage', () => {
 
     renderWithRouter(<ResumePage />, {
       routerProps: {
-        initialEntries: [{
-          pathname: '/',
-          state: {
-            fromChat: true,
-            resumeResult: {
-              candidateId: 1,
-              baseResumeAssetId: 11,
-              targetedResumeAssetId: 12,
-              optimizedResumeAssetId: 13,
-              status: 'completed',
-              reviewSessionId: 'test-completed-session',
-              structuredResume: {
-                headline: 'AI 应用方向学生',
-                summary: '摘要',
-                skills: ['Python'],
-                education: [],
-                projects: [],
-                experience: [],
-                internships: [],
+        initialEntries: [
+          {
+            pathname: '/',
+            state: {
+              fromChat: true,
+              resumeResult: {
+                candidateId: 1,
+                baseResumeAssetId: 11,
+                targetedResumeAssetId: 12,
+                optimizedResumeAssetId: 13,
+                status: 'completed',
+                reviewSessionId: 'test-completed-session',
+                structuredResume: {
+                  headline: 'AI 应用方向学生',
+                  summary: '摘要',
+                  skills: ['Python'],
+                  education: [],
+                  projects: [],
+                  experience: [],
+                  internships: [],
+                },
+                baseResume: { title: '基础版', markdown: 'base' },
+                targetedResume: { title: '定制版', markdown: 'targeted' },
+                optimizedResume: {
+                  title: '很长很长的最终优化版简历标题用于验证结果栏不会被聊天跳转后的终稿撑开',
+                  markdown: '# 终稿\n\n- ' + '非常长的项目描述'.repeat(20),
+                },
+                gapAnalysis: {
+                  matched: ['Python'.repeat(30)],
+                  missing: ['LangChain'.repeat(30)],
+                  weakExpressions: ['负责项目开发'.repeat(30)],
+                  score: 88,
+                },
+                modifications: [
+                  {
+                    original: '原句'.repeat(40),
+                    optimized: '优化后句子'.repeat(40),
+                    reason: '原因'.repeat(40),
+                  },
+                ],
+                reviewItems: [
+                  {
+                    id: 'review-long',
+                    section: 'project',
+                    originalSentence: '原始审阅句子'.repeat(30),
+                    suggestedSentence: '建议审阅句子'.repeat(30),
+                    reason: '审阅原因'.repeat(30),
+                    status: 'accepted',
+                    evidence: [],
+                    riskLevel: 'low',
+                    index: 0,
+                    decision: 'accept',
+                  },
+                ],
+                factChecks: [],
+                typoChecks: [
+                  {
+                    original: 'Mysql',
+                    suggested: 'MySQL',
+                    typoType: 'technical_name',
+                    autoFixed: true,
+                    needsConfirmation: false,
+                    message: '自动修复提示'.repeat(30),
+                  },
+                ],
+                scoreBreakdown: {
+                  skillDetails: [
+                    {
+                      skill: 'Python'.repeat(30),
+                      status: 'matched',
+                      evidenceSentences: ['证据句子'.repeat(30)],
+                      matchMethod: 'exact_skill',
+                      reason: '技能命中原因'.repeat(30),
+                    },
+                  ],
+                  scoreBreakdown: { skillCoverage: 80 },
+                },
+                needsUserInput: [],
+                atsKeywords: ['关键词'.repeat(40)],
+                qualityChecks: ['质量检查'.repeat(40)],
+                suggestions: ['进一步建议'.repeat(40)],
+                trace: [],
+                warnings: ['警告'.repeat(40)],
               },
-              baseResume: { title: '基础版', markdown: 'base' },
-              targetedResume: { title: '定制版', markdown: 'targeted' },
-              optimizedResume: {
-                title: '很长很长的最终优化版简历标题用于验证结果栏不会被聊天跳转后的终稿撑开',
-                markdown: '# 终稿\n\n- ' + '非常长的项目描述'.repeat(20),
-              },
-              gapAnalysis: {
-                matched: ['Python'.repeat(30)],
-                missing: ['LangChain'.repeat(30)],
-                weakExpressions: ['负责项目开发'.repeat(30)],
-                score: 88,
-              },
-              modifications: [{
-                original: '原句'.repeat(40),
-                optimized: '优化后句子'.repeat(40),
-                reason: '原因'.repeat(40),
-              }],
-              reviewItems: [{
-                id: 'review-long',
-                section: 'project',
-                originalSentence: '原始审阅句子'.repeat(30),
-                suggestedSentence: '建议审阅句子'.repeat(30),
-                reason: '审阅原因'.repeat(30),
-                status: 'accepted',
-                evidence: [],
-                riskLevel: 'low',
-                index: 0,
-                decision: 'accept',
-              }],
-              factChecks: [],
-              typoChecks: [{
-                original: 'Mysql',
-                suggested: 'MySQL',
-                typoType: 'technical_name',
-                autoFixed: true,
-                needsConfirmation: false,
-                message: '自动修复提示'.repeat(30),
-              }],
-              scoreBreakdown: {
-                skillDetails: [{
-                  skill: 'Python'.repeat(30),
-                  status: 'matched',
-                  evidenceSentences: ['证据句子'.repeat(30)],
-                  matchMethod: 'exact_skill',
-                  reason: '技能命中原因'.repeat(30),
-                }],
-                scoreBreakdown: { skillCoverage: 80 },
-              },
-              needsUserInput: [],
-              atsKeywords: ['关键词'.repeat(40)],
-              qualityChecks: ['质量检查'.repeat(40)],
-              suggestions: ['进一步建议'.repeat(40)],
-              trace: [],
-              warnings: ['警告'.repeat(40)],
             },
           },
-        }],
+        ],
       },
     });
 
@@ -693,7 +765,9 @@ describe('ResumePage', () => {
     expect(resultContent).toHaveClass('min-w-0');
 
     expect(screen.getByText('匹配分析').closest('article')).toHaveClass('min-w-0');
-    expect(screen.getByText('已匹配').parentElement?.parentElement).toHaveClass('md:grid-cols-[repeat(3,minmax(0,1fr))]');
+    expect(screen.getByText('已匹配').parentElement?.parentElement).toHaveClass(
+      'md:grid-cols-[repeat(3,minmax(0,1fr))]',
+    );
     expect(screen.getByText('审阅决策汇总（1 条）').closest('article')).toHaveClass('min-w-0');
     expect(screen.getByText('修改内容').closest('article')).toHaveClass('min-w-0');
     expect(screen.getByText('最终校验').closest('article')).toHaveClass('min-w-0');
@@ -782,19 +856,21 @@ describe('ResumePage', () => {
               optimizedResume: null,
               gapAnalysis: { matched: ['Python'], missing: [], weakExpressions: [], score: 70 },
               modifications: [],
-              reviewItems: [{
-                id: 'review-b',
-                section: 'project',
-                originalSentence: '面试助手原型',
-                suggestedSentence: '实现面试助手原型系统。',
-                reason: '强化动作表达',
-                status: 'pending_review',
-                evidence: ['面试助手原型'],
-                riskLevel: 'low',
-                index: 0,
-                currentIndex: 0,
-                totalCount: 1,
-              }],
+              reviewItems: [
+                {
+                  id: 'review-b',
+                  section: 'project',
+                  originalSentence: '面试助手原型',
+                  suggestedSentence: '实现面试助手原型系统。',
+                  reason: '强化动作表达',
+                  status: 'pending_review',
+                  evidence: ['面试助手原型'],
+                  riskLevel: 'low',
+                  index: 0,
+                  currentIndex: 0,
+                  totalCount: 1,
+                },
+              ],
               factChecks: [],
               typoChecks: [],
               scoreBreakdown: null,

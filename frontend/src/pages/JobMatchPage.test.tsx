@@ -126,7 +126,10 @@ describe('JobMatchPage', () => {
     renderWithRouter(<JobMatchPage />);
 
     await chooseSearchableOption('目标岗位', 'Java后端开发工程师');
-    await userEvent.upload(screen.getByLabelText('上传简历'), new File(['resume'], 'resume.txt', { type: 'text/plain' }));
+    await userEvent.upload(
+      screen.getByLabelText('上传简历'),
+      new File(['resume'], 'resume.txt', { type: 'text/plain' }),
+    );
     await waitFor(() => expect(previewCalls).toBe(1));
     expect(screen.getByRole('button', { name: /Java/ })).toBeInTheDocument();
 
@@ -176,7 +179,10 @@ describe('JobMatchPage', () => {
     renderWithRouter(<JobMatchPage />);
 
     await chooseSearchableOption('目标岗位', 'Java后端开发工程师');
-    await userEvent.upload(screen.getByLabelText('上传简历'), new File(['resume'], 'resume.txt', { type: 'text/plain' }));
+    await userEvent.upload(
+      screen.getByLabelText('上传简历'),
+      new File(['resume'], 'resume.txt', { type: 'text/plain' }),
+    );
     await waitFor(() => expect(previewCalls).toBe(1));
 
     await userEvent.click(screen.getByRole('button', { name: '开始匹配' }));

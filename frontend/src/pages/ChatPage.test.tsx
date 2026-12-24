@@ -74,16 +74,26 @@ describe('ChatPage', () => {
     fetchMock.mockImplementation((input, init) => {
       if (!String(input).includes('/api/chat/stream')) return jsonResponse([]);
       requests.push(JSON.parse(String(init?.body)));
-      return ndjsonResponse([{ event: 'result', result: {
-        message: '请确认', actions: requests.length === 1 ? [action] : [], trace: [], warnings: [],
-      } }]);
+      return ndjsonResponse([
+        {
+          event: 'result',
+          result: {
+            message: '请确认',
+            actions: requests.length === 1 ? [action] : [],
+            trace: [],
+            warnings: [],
+          },
+        },
+      ]);
     });
     renderWithRouter(<ChatPage />);
     await userEvent.type(await screen.findByPlaceholderText(/告诉我你想做什么/), '帮我匹配{Enter}');
     await userEvent.click(await screen.findByRole('button', { name: '确认匹配' }));
-    await waitFor(() => expect(requests[1]).toMatchObject({
-      confirmedAction: { actionType: action.actionType, confirmationId: action.confirmationId },
-    }));
+    await waitFor(() =>
+      expect(requests[1]).toMatchObject({
+        confirmedAction: { actionType: action.actionType, confirmationId: action.confirmationId },
+      }),
+    );
   });
 
   it('clears all sessions only after confirmation and keeps chat visible on failure', async () => {
@@ -96,9 +106,17 @@ describe('ChatPage', () => {
         return deletes.length === 1 ? jsonResponse({}, 500) : jsonResponse({ deletedCount: 34 });
       }
       if (url.includes('/api/chat/stream')) {
-        return ndjsonResponse([{ event: 'result', result: {
-          message: '要清空的聊天记录', actions: [], trace: [], warnings: [],
-        } }]);
+        return ndjsonResponse([
+          {
+            event: 'result',
+            result: {
+              message: '要清空的聊天记录',
+              actions: [],
+              trace: [],
+              warnings: [],
+            },
+          },
+        ]);
       }
       return jsonResponse([]);
     });

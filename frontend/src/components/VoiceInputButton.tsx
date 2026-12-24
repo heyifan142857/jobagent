@@ -85,15 +85,7 @@ export function VoiceInputButton({ onTranscription, disabled }: VoiceInputButton
         }
         onClick={handleToggle}
         disabled={isDisabled || isLoading}
-        title={
-          !supported
-            ? '浏览器不支持语音输入'
-            : error
-              ? error
-              : isRecording
-                ? '点击停止录音'
-                : '点击开始语音输入'
-        }
+        title={!supported ? '浏览器不支持语音输入' : error ? error : isRecording ? '点击停止录音' : '点击开始语音输入'}
       >
         {isLoading ? (
           <Loader2 className="size-4 animate-spin" />

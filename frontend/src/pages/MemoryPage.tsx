@@ -1,5 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Archive, BookOpen, Briefcase, ChevronDown, ChevronUp, Clock3, Eye, FileText, Library, Pencil, RefreshCcw, Save, Star, Target, User, X } from 'lucide-react';
+import {
+  Archive,
+  BookOpen,
+  Briefcase,
+  ChevronDown,
+  ChevronUp,
+  Clock3,
+  Eye,
+  FileText,
+  Library,
+  Pencil,
+  RefreshCcw,
+  Save,
+  Star,
+  Target,
+  User,
+  X,
+} from 'lucide-react';
 
 import {
   archiveResumeAsset,
@@ -13,7 +30,14 @@ import {
   updateResumeAsset,
   updateMemoryProfile,
 } from '../lib/api';
-import type { InterviewWeakPointItem, InterviewWeakPointStatus, PendingMemoryUpdate, ResumeAsset, UserProfile, UserProfileEvent } from '../lib/types';
+import type {
+  InterviewWeakPointItem,
+  InterviewWeakPointStatus,
+  PendingMemoryUpdate,
+  ResumeAsset,
+  UserProfile,
+  UserProfileEvent,
+} from '../lib/types';
 import { PendingUpdateCard } from '../components/PendingUpdateCard';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -41,9 +65,7 @@ const SECTIONS: FieldSection[] = [
     key: 'personal',
     label: '基本信息',
     icon: User,
-    fields: [
-      { path: 'basicInfo.name', label: '姓名', kind: 'text', section: 'personal' },
-    ],
+    fields: [{ path: 'basicInfo.name', label: '姓名', kind: 'text', section: 'personal' }],
   },
   {
     key: 'career',
@@ -100,7 +122,7 @@ function formatValue(value: unknown): string {
   if (Array.isArray(value)) {
     if (!value.length) return '空';
     if (typeof value[0] === 'object' && value[0] !== null) {
-      return (value as Array<Record<string, unknown>>).map(v => String(v.label || v.name || '?')).join('\n');
+      return (value as Array<Record<string, unknown>>).map((v) => String(v.label || v.name || '?')).join('\n');
     }
     return value.join('、');
   }
@@ -137,7 +159,11 @@ function fmtTime(iso?: string): string {
 }
 
 function resumeAssetTitle(asset: ResumeAsset): string {
-  return asset.title || asset.fileName || `${asset.sourceType === 'GENERATED_OPTIMIZED' ? '优化简历' : '历史简历'} #${asset.id}`;
+  return (
+    asset.title ||
+    asset.fileName ||
+    `${asset.sourceType === 'GENERATED_OPTIMIZED' ? '优化简历' : '历史简历'} #${asset.id}`
+  );
 }
 
 function resumeAssetBody(asset: ResumeAsset): string {
@@ -224,7 +250,11 @@ export function MemoryPage() {
       setProfile(profilePayload.profile);
       setPending(pendingItems);
       setEvents(eventItems);
-      setDrafts(Object.fromEntries(ALL_FIELDS.map((field) => [field.path, stringifyValue(valueAt(profilePayload.profile, field.path))])));
+      setDrafts(
+        Object.fromEntries(
+          ALL_FIELDS.map((field) => [field.path, stringifyValue(valueAt(profilePayload.profile, field.path))]),
+        ),
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : '记忆信息加载失败');
     } finally {
@@ -288,8 +318,8 @@ export function MemoryPage() {
         title: resumeEditDraft.title.trim(),
         targetRole: resumeEditDraft.targetRole.trim(),
       });
-      setResumeAssets((items) => items.map((item) => item.id === assetId ? { ...item, ...updated } : item));
-      setSelectedResumeAsset((current) => current?.id === assetId ? { ...current, ...updated } : current);
+      setResumeAssets((items) => items.map((item) => (item.id === assetId ? { ...item, ...updated } : item)));
+      setSelectedResumeAsset((current) => (current?.id === assetId ? { ...current, ...updated } : current));
       setResumeEditId(null);
     } catch (err) {
       setResumeAssetsError(err instanceof Error ? err.message : '保存简历信息失败');
@@ -328,12 +358,18 @@ export function MemoryPage() {
     }
   }
 
-  const summary = useMemo(() => ({
-    skills: profile?.skills?.length ?? 0,
-    targets: profile?.careerGoals?.targetRoles?.length ?? 0,
-    weakPoints: profile?.interviewWeakPointItems?.filter(i => i.status === 'active' || i.status === 'improving').length ?? profile?.interviewWeakPoints?.length ?? 0,
-    pending: pending.length,
-  }), [profile, pending.length]);
+  const summary = useMemo(
+    () => ({
+      skills: profile?.skills?.length ?? 0,
+      targets: profile?.careerGoals?.targetRoles?.length ?? 0,
+      weakPoints:
+        profile?.interviewWeakPointItems?.filter((i) => i.status === 'active' || i.status === 'improving').length ??
+        profile?.interviewWeakPoints?.length ??
+        0,
+      pending: pending.length,
+    }),
+    [profile, pending.length],
+  );
 
   const initialDrafts = useMemo(
     () => Object.fromEntries(ALL_FIELDS.map((f) => [f.path, stringifyValue(valueAt(profile, f.path))])),
@@ -365,13 +401,14 @@ export function MemoryPage() {
         updatedProfile = result.profile;
       }
       setProfile(updatedProfile);
-      const [pendingItems, eventItems] = await Promise.all([
-        fetchPendingMemoryUpdates(),
-        fetchMemoryEvents(80),
-      ]);
+      const [pendingItems, eventItems] = await Promise.all([fetchPendingMemoryUpdates(), fetchMemoryEvents(80)]);
       setPending(pendingItems);
       setEvents(eventItems);
-      setDrafts(Object.fromEntries(ALL_FIELDS.map((field) => [field.path, stringifyValue(valueAt(updatedProfile, field.path))])));
+      setDrafts(
+        Object.fromEntries(
+          ALL_FIELDS.map((field) => [field.path, stringifyValue(valueAt(updatedProfile, field.path))]),
+        ),
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : '保存失败');
     } finally {
@@ -381,7 +418,7 @@ export function MemoryPage() {
 
   function startEditingWeakPoints() {
     const items = profile?.interviewWeakPointItems || [];
-    setWeakPointDraft(items.map(item => item.label).join('\n'));
+    setWeakPointDraft(items.map((item) => item.label).join('\n'));
     setEditingWeakPoints(true);
   }
 
@@ -389,11 +426,14 @@ export function MemoryPage() {
     setSavingPaths(new Set(['interviewWeakPointItems']));
     setError('');
     try {
-      const labels = weakPointDraft.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const labels = weakPointDraft
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
       const now = new Date().toISOString();
       const existing = profile?.interviewWeakPointItems || [];
       const existingMap = new Map(existing.map((item: InterviewWeakPointItem) => [item.label, item]));
-      const items: InterviewWeakPointItem[] = labels.map(label => {
+      const items: InterviewWeakPointItem[] = labels.map((label) => {
         const old = existingMap.get(label);
         if (old) return { ...old };
         return {
@@ -439,10 +479,19 @@ export function MemoryPage() {
     setError('');
     try {
       const structured = {
-        stableFacts: summaryDraft.stableFacts?.split(/\r?\n/).map(l => l.trim()).filter(Boolean) || [],
+        stableFacts:
+          summaryDraft.stableFacts
+            ?.split(/\r?\n/)
+            .map((l) => l.trim())
+            .filter(Boolean) || [],
         rollingSummary: summaryDraft.rollingSummary || '',
-        recentFocus: summaryDraft.recentFocus?.split(/\r?\n/).map(l => l.trim()).filter(Boolean) || [],
-        lastCompactedAt: (profile?.memorySummaryStructured as Record<string, unknown>)?.lastCompactedAt || new Date().toISOString(),
+        recentFocus:
+          summaryDraft.recentFocus
+            ?.split(/\r?\n/)
+            .map((l) => l.trim())
+            .filter(Boolean) || [],
+        lastCompactedAt:
+          (profile?.memorySummaryStructured as Record<string, unknown>)?.lastCompactedAt || new Date().toISOString(),
       };
       const result = await updateMemoryProfile({
         path: 'memorySummaryStructured',
@@ -475,11 +524,22 @@ export function MemoryPage() {
             <CardDescription>查看长期画像、处理待确认更新，并审计记忆写入历史。</CardDescription>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => { void openResumeDialog(); }}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                void openResumeDialog();
+              }}
+            >
               <Library className="size-4" />
               历史简历管理
             </Button>
-            <Button variant="outline" onClick={() => { void loadAll(); }} disabled={loading}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                void loadAll();
+              }}
+              disabled={loading}
+            >
               <RefreshCcw className="size-4" />
               {loading ? '加载中' : '刷新'}
             </Button>
@@ -533,16 +593,19 @@ export function MemoryPage() {
               <CardDescription>列表字段支持一行一个，也可用英文逗号分隔。</CardDescription>
             </div>
             {dirtyFields.length > 0 && (
-              <Button onClick={() => { void saveAllFields(); }} disabled={isSaving()}>
+              <Button
+                onClick={() => {
+                  void saveAllFields();
+                }}
+                disabled={isSaving()}
+              >
                 <Save className="size-4" />
                 {isSaving() ? '保存中…' : `保存全部 (${dirtyFields.length})`}
               </Button>
             )}
           </CardHeader>
           <CardContent className="grid gap-6">
-            {error && (
-              <div className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div>
-            )}
+            {error && <div className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div>}
 
             {SECTIONS.map((section) => {
               const Icon = section.icon;
@@ -557,7 +620,10 @@ export function MemoryPage() {
                   </div>
                   <div className="grid gap-3">
                     {section.fields.map((field) => (
-                      <div key={field.path} className="rounded-xl border border-slate-100 bg-slate-50/60 px-4 py-3 transition hover:border-slate-200">
+                      <div
+                        key={field.path}
+                        className="rounded-xl border border-slate-100 bg-slate-50/60 px-4 py-3 transition hover:border-slate-200"
+                      >
                         <Label className="mb-1.5 block text-xs font-medium text-slate-600">{field.label}</Label>
                         {field.kind === 'list' ? (
                           <Textarea
@@ -589,9 +655,25 @@ export function MemoryPage() {
                   size="sm"
                   variant="outline"
                   disabled={isSaving('interviewWeakPointItems')}
-                  onClick={editingWeakPoints ? () => { void saveWeakPoints(); } : startEditingWeakPoints}
+                  onClick={
+                    editingWeakPoints
+                      ? () => {
+                          void saveWeakPoints();
+                        }
+                      : startEditingWeakPoints
+                  }
                 >
-                  {editingWeakPoints ? <><Save className="size-3.5" />保存</> : <><Pencil className="size-3.5" />编辑</>}
+                  {editingWeakPoints ? (
+                    <>
+                      <Save className="size-3.5" />
+                      保存
+                    </>
+                  ) : (
+                    <>
+                      <Pencil className="size-3.5" />
+                      编辑
+                    </>
+                  )}
                 </Button>
               </div>
 
@@ -605,14 +687,20 @@ export function MemoryPage() {
                     placeholder="量化结果表达不足&#10;项目复盘不够具体"
                   />
                   <div className="flex gap-2">
-                    <Button size="sm" variant="outline" onClick={() => setEditingWeakPoints(false)}>取消</Button>
+                    <Button size="sm" variant="outline" onClick={() => setEditingWeakPoints(false)}>
+                      取消
+                    </Button>
                   </div>
                 </div>
               ) : profile?.interviewWeakPointItems && profile.interviewWeakPointItems.length > 0 ? (
                 <div className="mt-3 grid gap-3">
                   {(() => {
-                    const activeItems = profile.interviewWeakPointItems!.filter(item => item.status === 'active' || item.status === 'improving');
-                    const historyItems = profile.interviewWeakPointItems!.filter(item => item.status === 'resolved' || item.status === 'stale' || item.status === 'dismissed');
+                    const activeItems = profile.interviewWeakPointItems!.filter(
+                      (item) => item.status === 'active' || item.status === 'improving',
+                    );
+                    const historyItems = profile.interviewWeakPointItems!.filter(
+                      (item) => item.status === 'resolved' || item.status === 'stale' || item.status === 'dismissed',
+                    );
                     return (
                       <>
                         {activeItems.length === 0 ? (
@@ -627,12 +715,18 @@ export function MemoryPage() {
                               className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-700"
                               onClick={() => setShowWeakPointHistory((v) => !v)}
                             >
-                              {showWeakPointHistory ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+                              {showWeakPointHistory ? (
+                                <ChevronUp className="size-3.5" />
+                              ) : (
+                                <ChevronDown className="size-3.5" />
+                              )}
                               历史弱点 ({historyItems.length})
                             </button>
                             {showWeakPointHistory && (
                               <div className="mt-2 grid gap-2">
-                                {historyItems.map((item) => <WeakPointDetail key={item.id} item={item} />)}
+                                {historyItems.map((item) => (
+                                  <WeakPointDetail key={item.id} item={item} />
+                                ))}
                               </div>
                             )}
                           </div>
@@ -656,9 +750,25 @@ export function MemoryPage() {
                   size="sm"
                   variant="outline"
                   disabled={isSaving('memorySummaryStructured')}
-                  onClick={editingSummary ? () => { void saveSummary(); } : startEditingSummary}
+                  onClick={
+                    editingSummary
+                      ? () => {
+                          void saveSummary();
+                        }
+                      : startEditingSummary
+                  }
                 >
-                  {editingSummary ? <><Save className="size-3.5" />保存</> : <><Pencil className="size-3.5" />编辑</>}
+                  {editingSummary ? (
+                    <>
+                      <Save className="size-3.5" />
+                      保存
+                    </>
+                  ) : (
+                    <>
+                      <Pencil className="size-3.5" />
+                      编辑
+                    </>
+                  )}
                 </Button>
               </div>
 
@@ -669,7 +779,7 @@ export function MemoryPage() {
                     <Textarea
                       value={summaryDraft.stableFacts ?? ''}
                       rows={3}
-                      onChange={(e) => setSummaryDraft(d => ({ ...d, stableFacts: e.target.value }))}
+                      onChange={(e) => setSummaryDraft((d) => ({ ...d, stableFacts: e.target.value }))}
                     />
                   </div>
                   <div>
@@ -677,7 +787,7 @@ export function MemoryPage() {
                     <Textarea
                       value={summaryDraft.rollingSummary ?? ''}
                       rows={3}
-                      onChange={(e) => setSummaryDraft(d => ({ ...d, rollingSummary: e.target.value }))}
+                      onChange={(e) => setSummaryDraft((d) => ({ ...d, rollingSummary: e.target.value }))}
                     />
                   </div>
                   <div>
@@ -685,10 +795,12 @@ export function MemoryPage() {
                     <Textarea
                       value={summaryDraft.recentFocus ?? ''}
                       rows={3}
-                      onChange={(e) => setSummaryDraft(d => ({ ...d, recentFocus: e.target.value }))}
+                      onChange={(e) => setSummaryDraft((d) => ({ ...d, recentFocus: e.target.value }))}
                     />
                   </div>
-                  <Button size="sm" variant="outline" onClick={() => setEditingSummary(false)}>取消</Button>
+                  <Button size="sm" variant="outline" onClick={() => setEditingSummary(false)}>
+                    取消
+                  </Button>
                 </div>
               ) : profile?.memorySummaryStructured ? (
                 <div className="mt-3 space-y-2 text-sm">
@@ -715,19 +827,20 @@ export function MemoryPage() {
                           <div>
                             <span className="text-xs font-medium text-slate-500">近期关注</span>
                             <ul className="list-disc pl-5 text-slate-700">
-                              {focus.map((f, i) => <li key={i}>{f}</li>)}
+                              {focus.map((f, i) => (
+                                <li key={i}>{f}</li>
+                              ))}
                             </ul>
                           </div>
                         )}
-                        {!facts.length && !rolling && !focus.length && (
-                          <p className="text-slate-500">暂无摘要信息。</p>
-                        )}
+                        {!facts.length && !rolling && !focus.length && <p className="text-slate-500">暂无摘要信息。</p>}
                       </>
                     );
                   })()}
                   {profile?.memorySummary && (
                     <div className="mt-2 rounded bg-slate-50 p-2 text-xs text-slate-500">
-                      <span className="font-medium">同步摘要：</span>{profile.memorySummary}
+                      <span className="font-medium">同步摘要：</span>
+                      {profile.memorySummary}
                     </div>
                   )}
                 </div>
@@ -747,13 +860,17 @@ export function MemoryPage() {
             <CardContent className="grid gap-3">
               {pending.length === 0 ? (
                 <p className="text-sm text-slate-500">暂无待确认更新。</p>
-              ) : pending.map((item) => (
-                <PendingUpdateCard
-                  key={item.id}
-                  item={item}
-                  onDecided={() => { void loadAll(); }}
-                />
-              ))}
+              ) : (
+                pending.map((item) => (
+                  <PendingUpdateCard
+                    key={item.id}
+                    item={item}
+                    onDecided={() => {
+                      void loadAll();
+                    }}
+                  />
+                ))
+              )}
             </CardContent>
           </Card>
 
@@ -765,23 +882,25 @@ export function MemoryPage() {
             <CardContent className="grid max-h-80 gap-3 overflow-y-auto pr-2">
               {events.length === 0 ? (
                 <p className="text-sm text-slate-500">暂无审计事件。</p>
-              ) : events.map((event) => (
-                <div key={event.id} className="rounded-xl border border-slate-100 bg-white p-3 text-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium text-slate-800">{event.path}</span>
-                    <Badge variant="secondary">{event.operation}</Badge>
+              ) : (
+                events.map((event) => (
+                  <div key={event.id} className="rounded-xl border border-slate-100 bg-white p-3 text-sm">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-medium text-slate-800">{event.path}</span>
+                      <Badge variant="secondary">{event.operation}</Badge>
+                    </div>
+                    <p className="mt-2 flex items-center gap-1 text-xs text-slate-400">
+                      <Clock3 className="size-3" />
+                      {event.createdAt}
+                    </p>
+                    <div className="mt-2 grid gap-1 text-xs">
+                      <p className="text-slate-500">旧值：{formatValue(event.oldValue)}</p>
+                      <p className="text-slate-700">新值：{formatValue(event.newValue)}</p>
+                    </div>
+                    {event.reason ? <p className="mt-2 text-xs text-slate-400">{event.reason}</p> : null}
                   </div>
-                  <p className="mt-2 flex items-center gap-1 text-xs text-slate-400">
-                    <Clock3 className="size-3" />
-                    {event.createdAt}
-                  </p>
-                  <div className="mt-2 grid gap-1 text-xs">
-                    <p className="text-slate-500">旧值：{formatValue(event.oldValue)}</p>
-                    <p className="text-slate-700">新值：{formatValue(event.newValue)}</p>
-                  </div>
-                  {event.reason ? <p className="mt-2 text-xs text-slate-400">{event.reason}</p> : null}
-                </div>
-              ))}
+                ))
+              )}
             </CardContent>
           </Card>
         </div>
@@ -804,7 +923,14 @@ export function MemoryPage() {
                 <p className="mt-1 text-xs text-slate-500">管理所有上传、生成和归档的简历版本。</p>
               </div>
               <div className="flex items-center gap-2">
-                <Button size="sm" variant="outline" onClick={() => { void loadResumeAssets(); }} disabled={resumeAssetsLoading}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    void loadResumeAssets();
+                  }}
+                  disabled={resumeAssetsLoading}
+                >
                   <RefreshCcw className="size-3.5" />
                   {resumeAssetsLoading ? '加载中' : '刷新'}
                 </Button>
@@ -820,7 +946,9 @@ export function MemoryPage() {
             </div>
 
             {resumeAssetsError ? (
-              <div className="mx-5 mt-4 rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{resumeAssetsError}</div>
+              <div className="mx-5 mt-4 rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700">
+                {resumeAssetsError}
+              </div>
             ) : null}
 
             <div className="grid min-h-0 flex-1 gap-0 md:grid-cols-[minmax(280px,0.9fr)_minmax(0,1.1fr)]">
@@ -851,20 +979,35 @@ export function MemoryPage() {
                             <div className="grid gap-2">
                               <Input
                                 value={resumeEditDraft.title}
-                                onChange={(event) => setResumeEditDraft((draft) => ({ ...draft, title: event.target.value }))}
+                                onChange={(event) =>
+                                  setResumeEditDraft((draft) => ({ ...draft, title: event.target.value }))
+                                }
                                 placeholder="简历标题"
                               />
                               <Input
                                 value={resumeEditDraft.targetRole}
-                                onChange={(event) => setResumeEditDraft((draft) => ({ ...draft, targetRole: event.target.value }))}
+                                onChange={(event) =>
+                                  setResumeEditDraft((draft) => ({ ...draft, targetRole: event.target.value }))
+                                }
                                 placeholder="目标岗位"
                               />
                               <div className="flex flex-wrap gap-2">
-                                <Button size="sm" onClick={() => { void saveResumeAssetMeta(asset.id); }} disabled={busy}>
+                                <Button
+                                  size="sm"
+                                  onClick={() => {
+                                    void saveResumeAssetMeta(asset.id);
+                                  }}
+                                  disabled={busy}
+                                >
                                   <Save className="size-3.5" />
                                   保存
                                 </Button>
-                                <Button size="sm" variant="outline" onClick={() => setResumeEditId(null)} disabled={busy}>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => setResumeEditId(null)}
+                                  disabled={busy}
+                                >
                                   取消
                                 </Button>
                               </div>
@@ -873,9 +1016,13 @@ export function MemoryPage() {
                             <>
                               <div className="flex min-w-0 items-start justify-between gap-3">
                                 <div className="min-w-0">
-                                  <p className="truncate text-sm font-semibold text-slate-950">{resumeAssetTitle(asset)}</p>
+                                  <p className="truncate text-sm font-semibold text-slate-950">
+                                    {resumeAssetTitle(asset)}
+                                  </p>
                                   <div className="mt-1 flex flex-wrap gap-1.5">
-                                    <Badge variant={asset.isDefault ? 'success' : 'secondary'}>{asset.isDefault ? '默认' : resumeSourceLabel(asset.sourceType)}</Badge>
+                                    <Badge variant={asset.isDefault ? 'success' : 'secondary'}>
+                                      {asset.isDefault ? '默认' : resumeSourceLabel(asset.sourceType)}
+                                    </Badge>
                                     {asset.archivedAt ? <Badge variant="secondary">已归档</Badge> : null}
                                     {asset.targetRole ? <Badge variant="accent">{asset.targetRole}</Badge> : null}
                                   </div>
@@ -894,15 +1041,36 @@ export function MemoryPage() {
                                 {asset.createdAt ? ` · ${asset.createdAt.slice(0, 10)}` : ''}
                               </p>
                               <div className="mt-3 flex flex-wrap gap-2">
-                                <Button size="sm" variant="outline" onClick={() => { void viewResumeAsset(asset.id); }} disabled={busy}>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    void viewResumeAsset(asset.id);
+                                  }}
+                                  disabled={busy}
+                                >
                                   <Eye className="size-3.5" />
                                   查看
                                 </Button>
-                                <Button size="sm" variant="outline" onClick={() => { void setDefaultResume(asset.id); }} disabled={busy || asset.isDefault || Boolean(asset.archivedAt)}>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    void setDefaultResume(asset.id);
+                                  }}
+                                  disabled={busy || asset.isDefault || Boolean(asset.archivedAt)}
+                                >
                                   <Star className="size-3.5" />
                                   设默认
                                 </Button>
-                                <Button size="sm" variant="outline" onClick={() => { void toggleArchiveResume(asset); }} disabled={busy || asset.isDefault}>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    void toggleArchiveResume(asset);
+                                  }}
+                                  disabled={busy || asset.isDefault}
+                                >
                                   <Archive className="size-3.5" />
                                   {asset.archivedAt ? '恢复' : '归档'}
                                 </Button>
@@ -921,11 +1089,15 @@ export function MemoryPage() {
                   <div className="grid min-w-0 gap-4">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="break-words text-lg font-semibold text-slate-950">{resumeAssetTitle(selectedResumeAsset)}</p>
+                        <p className="break-words text-lg font-semibold text-slate-950">
+                          {resumeAssetTitle(selectedResumeAsset)}
+                        </p>
                         <p className="mt-1 text-xs text-slate-500">
                           {resumeSourceLabel(selectedResumeAsset.sourceType)}
                           {selectedResumeAsset.targetRole ? ` · ${selectedResumeAsset.targetRole}` : ''}
-                          {selectedResumeAsset.updatedAt ? ` · 更新于 ${selectedResumeAsset.updatedAt.slice(0, 10)}` : ''}
+                          {selectedResumeAsset.updatedAt
+                            ? ` · 更新于 ${selectedResumeAsset.updatedAt.slice(0, 10)}`
+                            : ''}
                         </p>
                       </div>
                       {selectedResumeAsset.isDefault ? <Badge variant="success">默认简历</Badge> : null}
@@ -940,7 +1112,9 @@ export function MemoryPage() {
                           {resumeAssetBody(selectedResumeAsset)}
                         </pre>
                       ) : (
-                        <p className="rounded-xl bg-white px-4 py-8 text-center text-sm text-slate-400">这条简历没有可预览正文。</p>
+                        <p className="rounded-xl bg-white px-4 py-8 text-center text-sm text-slate-400">
+                          这条简历没有可预览正文。
+                        </p>
                       )}
                     </div>
                   </div>

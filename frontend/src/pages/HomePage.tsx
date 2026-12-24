@@ -13,19 +13,28 @@ import { Button } from '../components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
 import { Label } from '../components/ui/label';
 import { Textarea } from '../components/ui/textarea';
-import { extractResumeUploadPreview, fetchJobs, generateResumeStream, replyInterviewStream, runMatchStream, startInterviewStream } from '../lib/api';
-import { readSessionFile, writeSessionFile } from '../lib/fileSession';
 import {
-  buildManualCandidateProfile,
-  buildManualResumeText,
-  getRoleOptions,
-  getSkillOptions,
-} from '../lib/profile';
+  extractResumeUploadPreview,
+  fetchJobs,
+  generateResumeStream,
+  replyInterviewStream,
+  runMatchStream,
+  startInterviewStream,
+} from '../lib/api';
+import { readSessionFile, writeSessionFile } from '../lib/fileSession';
+import { buildManualCandidateProfile, buildManualResumeText, getRoleOptions, getSkillOptions } from '../lib/profile';
 import { useChatContext, useChatProfile } from '../lib/chatContext';
 import { WORKFLOW_STORE_KEYS } from '../lib/syncWorkflowStoresFromChatResume';
 import { readSessionState, useSessionState } from '../lib/sessionState';
 import { normalizeTargetRole } from '../lib/targetRole';
-import type { InterviewResponse, JobSummary, MatchResponse, ResumeResponse, ResumeUploadPreviewResponse, TraceStep } from '../lib/types';
+import type {
+  InterviewResponse,
+  JobSummary,
+  MatchResponse,
+  ResumeResponse,
+  ResumeUploadPreviewResponse,
+  TraceStep,
+} from '../lib/types';
 import { MATCH_RESULT_LIMIT } from '../lib/matchDefaults';
 import { upsertTraceStep } from '../lib/utils';
 
@@ -59,7 +68,10 @@ export function HomePage() {
   const [targetRole, setTargetRole] = useSessionState('jobagent:start:targetRole', '');
   const [inputMode, setInputMode] = useSessionState<InputMode>('jobagent:start:inputMode', 'upload');
   const [selectedSkills, setSelectedSkills] = useSessionState<string[]>('jobagent:start:selectedSkills', []);
-  const [uploadPreview, setUploadPreview] = useSessionState<ResumeUploadPreviewResponse | null>('jobagent:start:uploadPreview', null);
+  const [uploadPreview, setUploadPreview] = useSessionState<ResumeUploadPreviewResponse | null>(
+    'jobagent:start:uploadPreview',
+    null,
+  );
   const [uploadedFileName, setUploadedFileName] = useSessionState('jobagent:start:uploadedFileName', '');
   const [selectedUploadFile, setSelectedUploadFile] = useState<File | null>(() => readSessionFile(startUploadFileKey));
   const [manualSummary, setManualSummary] = useSessionState('jobagent:start:manualSummary', '');
@@ -71,7 +83,10 @@ export function HomePage() {
   const [durationMs, setDurationMs] = useState<number | null>(null);
   const [matchResult, setMatchResult] = useSessionState<MatchResponse | null>('jobagent:start:matchResult', null);
   const [resumeResult, setResumeResult] = useSessionState<ResumeResponse | null>('jobagent:start:resumeResult', null);
-  const [interviewResult, setInterviewResult] = useSessionState<InterviewResponse | null>('jobagent:start:interviewResult', null);
+  const [interviewResult, setInterviewResult] = useSessionState<InterviewResponse | null>(
+    'jobagent:start:interviewResult',
+    null,
+  );
   const [interviewAnswer, setInterviewAnswer] = useState('');
   const [interviewReplyBusy, setInterviewReplyBusy] = useState(false);
   const [streamTrace, setStreamTrace] = useState<TraceStep[]>([]);
@@ -79,7 +94,9 @@ export function HomePage() {
   const workflowStartedAtRef = useRef<number | null>(null);
 
   useEffect(() => {
-    fetchJobs().then(setJobs).catch(() => setJobs([]));
+    fetchJobs()
+      .then(setJobs)
+      .catch(() => setJobs([]));
   }, []);
 
   /** 对话内上传简历后同步到本页 sessionStorage；已挂载时靠 tick 拉取最新预览 */
@@ -120,8 +137,14 @@ export function HomePage() {
     if (chatProfile.resumeUploaded) {
       setUploadedFileName((prev) => prev || chatProfile.uploadFileName || '来自对话');
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chatResumeText, chatProfile.resumeUploaded, chatProfile.targetRole, chatProfile.skills, chatProfile.uploadFileName]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    chatResumeText,
+    chatProfile.resumeUploaded,
+    chatProfile.targetRole,
+    chatProfile.skills,
+    chatProfile.uploadFileName,
+  ]);
 
   const roleOptions = useMemo(() => getRoleOptions(jobs), [jobs]);
   const skillOptions = useMemo(() => getSkillOptions(jobs, targetRole), [jobs, targetRole]);
@@ -196,12 +219,7 @@ export function HomePage() {
       setError('请先上传简历。');
       return false;
     }
-    if (
-      inputMode === 'manual' &&
-      !manualSummary.trim() &&
-      !manualProjects.trim() &&
-      !manualResumeText.trim()
-    ) {
+    if (inputMode === 'manual' && !manualSummary.trim() && !manualProjects.trim() && !manualResumeText.trim()) {
       setError('请至少填写一段个人介绍、项目经历或简历文本。');
       return false;
     }
@@ -410,7 +428,11 @@ export function HomePage() {
                 <div className="flex w-fit flex-wrap rounded-lg bg-slate-100 p-1">
                   <button
                     type="button"
-                    className={inputMode === 'upload' ? 'rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 shadow-sm' : 'rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900'}
+                    className={
+                      inputMode === 'upload'
+                        ? 'rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 shadow-sm'
+                        : 'rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900'
+                    }
                     onClick={() => {
                       setInputMode('upload');
                       setError(null);
@@ -420,7 +442,11 @@ export function HomePage() {
                   </button>
                   <button
                     type="button"
-                    className={inputMode === 'manual' ? 'rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 shadow-sm' : 'rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900'}
+                    className={
+                      inputMode === 'manual'
+                        ? 'rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 shadow-sm'
+                        : 'rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900'
+                    }
                     onClick={() => {
                       setInputMode('manual');
                       setError(null);
@@ -522,8 +548,17 @@ export function HomePage() {
               </div>
             ) : null}
 
-            <Button size="lg" variant="accent" onClick={handleRunMatch} disabled={loadingUpload || activeAction !== null}>
-              {activeAction === 'match' ? '正在进行岗位匹配…' : matchResult ? '重新从岗位匹配开始' : '开始第 1 步：岗位匹配'}
+            <Button
+              size="lg"
+              variant="accent"
+              onClick={handleRunMatch}
+              disabled={loadingUpload || activeAction !== null}
+            >
+              {activeAction === 'match'
+                ? '正在进行岗位匹配…'
+                : matchResult
+                  ? '重新从岗位匹配开始'
+                  : '开始第 1 步：岗位匹配'}
               <ArrowRight className="size-4" />
             </Button>
           </CardContent>
@@ -532,9 +567,7 @@ export function HomePage() {
         <Card className="border-brand-200/70 bg-brand-50/40 self-start">
           <CardHeader>
             <CardTitle>这次会依次完成什么</CardTitle>
-            <CardDescription>
-              每完成一步都会先展示结果，再由你决定是否继续下一步。
-            </CardDescription>
+            <CardDescription>每完成一步都会先展示结果，再由你决定是否继续下一步。</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="rounded-xl border border-brand-100 bg-white p-4">
@@ -543,7 +576,9 @@ export function HomePage() {
             </div>
             <div className="rounded-xl border border-brand-100 bg-white p-4">
               <p className="text-sm font-medium text-slate-900">2. 简历优化</p>
-              <p className="mt-1 text-sm leading-6 text-slate-500">会自动接着上一步结果，把简历改成更适合目标方向的版本。</p>
+              <p className="mt-1 text-sm leading-6 text-slate-500">
+                会自动接着上一步结果，把简历改成更适合目标方向的版本。
+              </p>
             </div>
             <div className="rounded-xl border border-brand-100 bg-white p-4">
               <p className="text-sm font-medium text-slate-900">3. 模拟面试</p>
@@ -611,7 +646,9 @@ export function HomePage() {
               )}
 
               {matchResult?.warnings.length ? (
-                <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">{matchResult.warnings.join('；')}</div>
+                <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                  {matchResult.warnings.join('；')}
+                </div>
               ) : null}
 
               {matchResult && !resumeResult ? (
@@ -647,7 +684,9 @@ export function HomePage() {
                     </div>
 
                     {resumeResult.warnings.length ? (
-                      <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">{resumeResult.warnings.join('；')}</div>
+                      <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                        {resumeResult.warnings.join('；')}
+                      </div>
                     ) : null}
 
                     {!interviewResult ? (
@@ -689,13 +728,15 @@ export function HomePage() {
                           <article
                             key={`${turn.speaker}-${index}`}
                             className={`rounded-2xl px-3 py-2 text-sm leading-6 ${
-                              turn.speaker === 'agent'
-                                ? 'bg-slate-50 text-slate-800'
-                                : 'ml-4 bg-slate-950 text-white'
+                              turn.speaker === 'agent' ? 'bg-slate-50 text-slate-800' : 'ml-4 bg-slate-950 text-white'
                             }`}
                           >
                             <div className="mb-1 flex items-center gap-2 text-xs opacity-80">
-                              {turn.speaker === 'agent' ? <MessageSquareMore className="size-3.5" /> : <Building2 className="size-3.5" />}
+                              {turn.speaker === 'agent' ? (
+                                <MessageSquareMore className="size-3.5" />
+                              ) : (
+                                <Building2 className="size-3.5" />
+                              )}
                               <strong>{turn.speaker === 'agent' ? '面试官' : '你'}</strong>
                             </div>
                             <p>{turn.content}</p>
@@ -719,7 +760,9 @@ export function HomePage() {
                           <Button
                             type="button"
                             size="sm"
-                            onClick={() => { void handleInterviewReply('continue'); }}
+                            onClick={() => {
+                              void handleInterviewReply('continue');
+                            }}
                             disabled={interviewReplyBusy || activeAction !== null}
                           >
                             {interviewReplyBusy ? '提交中…' : '提交并下一题'}
@@ -728,7 +771,9 @@ export function HomePage() {
                             type="button"
                             size="sm"
                             variant="secondary"
-                            onClick={() => { void handleInterviewReply('finish'); }}
+                            onClick={() => {
+                              void handleInterviewReply('finish');
+                            }}
                             disabled={interviewReplyBusy || activeAction !== null}
                           >
                             提交并结束面试
@@ -747,7 +792,9 @@ export function HomePage() {
                             </Badge>
                           ))}
                         </div>
-                        <p className="mt-4 text-sm leading-6 text-slate-700">{interviewResult.reflection.suggestions}</p>
+                        <p className="mt-4 text-sm leading-6 text-slate-700">
+                          {interviewResult.reflection.suggestions}
+                        </p>
                         <p className="mt-2 text-sm text-slate-500">{interviewResult.reflection.nextFocus}</p>
                         <Badge variant="success" className="mt-4">{`综合评分 ${interviewResult.overallScore}`}</Badge>
                       </div>
@@ -758,22 +805,29 @@ export function HomePage() {
                       variant="outline"
                       size="sm"
                       className="w-full"
-                      onClick={() => navigate('/interview', {
-                        state: {
-                          fromChat: false,
-                          reset: true,
-                          targetRole,
-                          resumeText: inputMode === 'upload' && uploadPreview ? uploadPreview.extractedText : buildManualResumeText(manualSummary, manualProjects, manualResumeText),
-                          skills: selectedSkills,
-                          interviewData: interviewResult,
-                        },
-                      })}
+                      onClick={() =>
+                        navigate('/interview', {
+                          state: {
+                            fromChat: false,
+                            reset: true,
+                            targetRole,
+                            resumeText:
+                              inputMode === 'upload' && uploadPreview
+                                ? uploadPreview.extractedText
+                                : buildManualResumeText(manualSummary, manualProjects, manualResumeText),
+                            skills: selectedSkills,
+                            interviewData: interviewResult,
+                          },
+                        })
+                      }
                     >
                       在模拟面试专页继续练习（可选）
                     </Button>
 
                     {interviewResult.warnings.length ? (
-                      <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">{interviewResult.warnings.join('；')}</div>
+                      <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                        {interviewResult.warnings.join('；')}
+                      </div>
                     ) : null}
                   </>
                 ) : (

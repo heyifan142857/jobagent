@@ -142,7 +142,11 @@ describe('InterviewPage', () => {
               nextQuestion: null,
               overallScore: 82,
               turns: [{ speaker: 'agent', content: '反馈', feedback: '建议补充量化成果', score: 82 }],
-              reflection: { weakPoints: ['量化结果不足'], suggestions: '使用 STAR 结构作答', nextFocus: '准备 2 个项目案例' },
+              reflection: {
+                weakPoints: ['量化结果不足'],
+                suggestions: '使用 STAR 结构作答',
+                nextFocus: '准备 2 个项目案例',
+              },
               trace: [
                 {
                   step: 'interview.evaluate_answer',
@@ -175,7 +179,10 @@ describe('InterviewPage', () => {
 
     await chooseSearchableOption('目标岗位', '产品经理');
     await chooseSearchableOption('练习方向（可选）', '星图互动 · 产品经理 · 上海');
-    await userEvent.upload(screen.getByLabelText('上传简历'), new File(['resume'], 'resume.txt', { type: 'text/plain' }));
+    await userEvent.upload(
+      screen.getByLabelText('上传简历'),
+      new File(['resume'], 'resume.txt', { type: 'text/plain' }),
+    );
     expect(uploadCalls).toBe(0);
 
     await userEvent.click(screen.getByRole('button', { name: '开始模拟面试' }));
@@ -347,19 +354,21 @@ describe('InterviewPage', () => {
       </StrictMode>,
       {
         routerProps: {
-          initialEntries: [{
-            pathname: '/interview',
-            state: {
-              fromChat: true,
-              reset: true,
-              chatSessionId: 9,
-              targetRole: '前端开发工程师',
-              resumeText: 'React 项目经验。',
-              skills: ['React'],
-              launchMode: structured ? 'page_structured' : undefined,
-              interviewLaunchId: 'launch-from-chat-1',
+          initialEntries: [
+            {
+              pathname: '/interview',
+              state: {
+                fromChat: true,
+                reset: true,
+                chatSessionId: 9,
+                targetRole: '前端开发工程师',
+                resumeText: 'React 项目经验。',
+                skills: ['React'],
+                launchMode: structured ? 'page_structured' : undefined,
+                interviewLaunchId: 'launch-from-chat-1',
+              },
             },
-          }],
+          ],
         },
       },
     );

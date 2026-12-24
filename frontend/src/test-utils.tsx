@@ -8,10 +8,7 @@ type RenderWithRouterOptions = Omit<RenderOptions, 'wrapper'> & {
   routerProps?: MemoryRouterProps;
 };
 
-export function renderWithRouter(
-  ui: ReactElement,
-  { routerProps, ...options }: RenderWithRouterOptions = {},
-) {
+export function renderWithRouter(ui: ReactElement, { routerProps, ...options }: RenderWithRouterOptions = {}) {
   function Wrapper({ children }: { children: ReactNode }) {
     return (
       <MemoryRouter {...routerProps}>

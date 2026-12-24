@@ -45,7 +45,7 @@ export function upsertTraceStep(currentTrace: TraceStep[], incomingStep: TraceSt
       item.status === incomingStep.status &&
       item.summary === incomingStep.summary &&
       JSON.stringify(item.toolCalls ?? []) === JSON.stringify(incomingStep.toolCalls ?? []) &&
-      JSON.stringify(item.metadata ?? {}) === JSON.stringify(incomingStep.metadata ?? {})
+      JSON.stringify(item.metadata ?? {}) === JSON.stringify(incomingStep.metadata ?? {}),
   );
 
   if (duplicateIndex !== -1) {
@@ -56,7 +56,7 @@ export function upsertTraceStep(currentTrace: TraceStep[], incomingStep: TraceSt
   // 对于 completed 状态的步骤，尝试替换已有的同名 running 步骤
   // 如果没有可替换的，则追加（支持循环中多次出现同名步骤，如 agent.think）
   const sameStepIndex = currentTrace.findIndex(
-    (item) => item.step === incomingStep.step && (item.status === 'running' || item.status === 'pending')
+    (item) => item.step === incomingStep.step && (item.status === 'running' || item.status === 'pending'),
   );
 
   if (sameStepIndex !== -1) {

@@ -175,7 +175,17 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     } catch {
       // quota exceeded, ignore
     }
-  }, [agentPreferences, input, messages, profile, resumeText, sessionId, pendingViews, workflowResumeSyncTick, chatDurationMs]);
+  }, [
+    agentPreferences,
+    input,
+    messages,
+    profile,
+    resumeText,
+    sessionId,
+    pendingViews,
+    workflowResumeSyncTick,
+    chatDurationMs,
+  ]);
 
   const clearAll = useCallback(() => {
     setMessages([]);

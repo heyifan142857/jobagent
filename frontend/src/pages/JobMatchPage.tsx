@@ -17,12 +17,7 @@ import { extractResumeUploadPreview, fetchJobs, runMatchStream } from '../lib/ap
 import { useChatContext, useChatProfile } from '../lib/chatContext';
 import { readSessionState } from '../lib/sessionState';
 import { WORKFLOW_STORE_KEYS } from '../lib/syncWorkflowStoresFromChatResume';
-import {
-  buildManualCandidateProfile,
-  buildManualResumeText,
-  getRoleOptions,
-  getSkillOptions,
-} from '../lib/profile';
+import { buildManualCandidateProfile, buildManualResumeText, getRoleOptions, getSkillOptions } from '../lib/profile';
 import { useSessionState } from '../lib/sessionState';
 import type { JobSummary, MatchResponse, ResumeUploadPreviewResponse, TraceStep } from '../lib/types';
 import { MATCH_RESULT_LIMIT } from '../lib/matchDefaults';
@@ -34,22 +29,43 @@ type InputMode = 'upload' | 'manual';
 export function JobMatchPage() {
   const location = useLocation();
   const navigate = useNavigate();
-  const fromChatState = location.state as { fromChat?: boolean; reset?: boolean; targetRole?: string; resumeText?: string; skills?: string[]; matchResult?: MatchResponse } | null;
+  const fromChatState = location.state as {
+    fromChat?: boolean;
+    reset?: boolean;
+    targetRole?: string;
+    resumeText?: string;
+    skills?: string[];
+    matchResult?: MatchResponse;
+  } | null;
   const { profile: chatProfile, resumeText: chatResumeText } = useChatProfile();
   const { workflowResumeSyncTick } = useChatContext();
 
   const hasChatResume = !!(fromChatState?.resumeText ?? chatResumeText);
 
   const [jobs, setJobs] = useState<JobSummary[]>([]);
-  const [targetRole, setTargetRole] = useSessionState('jobagent:match:targetRole', fromChatState?.targetRole ?? chatProfile.targetRole ?? '');
-  const [inputMode, setInputMode] = useSessionState<InputMode>('jobagent:match:inputMode', hasChatResume ? 'manual' : 'upload');
-  const [selectedSkills, setSelectedSkills] = useSessionState<string[]>('jobagent:match:selectedSkills', fromChatState?.skills ?? chatProfile.skills ?? []);
+  const [targetRole, setTargetRole] = useSessionState(
+    'jobagent:match:targetRole',
+    fromChatState?.targetRole ?? chatProfile.targetRole ?? '',
+  );
+  const [inputMode, setInputMode] = useSessionState<InputMode>(
+    'jobagent:match:inputMode',
+    hasChatResume ? 'manual' : 'upload',
+  );
+  const [selectedSkills, setSelectedSkills] = useSessionState<string[]>(
+    'jobagent:match:selectedSkills',
+    fromChatState?.skills ?? chatProfile.skills ?? [],
+  );
   const [uploadPreview, setUploadPreview] = useState<ResumeUploadPreviewResponse | null>(null);
-  const [uploadedFileName, setUploadedFileName] = useState(chatProfile.resumeUploaded ? (chatProfile.uploadFileName ?? '来自对话') : '');
+  const [uploadedFileName, setUploadedFileName] = useState(
+    chatProfile.resumeUploaded ? (chatProfile.uploadFileName ?? '来自对话') : '',
+  );
   const [selectedUploadFile, setSelectedUploadFile] = useState<File | null>(null);
   const [manualSummary, setManualSummary] = useSessionState('jobagent:match:manualSummary', '');
   const [manualProjects, setManualProjects] = useSessionState('jobagent:match:manualProjects', '');
-  const [manualResumeText, setManualResumeText] = useSessionState('jobagent:match:manualResumeText', chatResumeText ?? '');
+  const [manualResumeText, setManualResumeText] = useSessionState(
+    'jobagent:match:manualResumeText',
+    chatResumeText ?? '',
+  );
   const [result, setResult] = useSessionState<MatchResponse | null>('jobagent:match:result', null);
   const [loadingUpload, setLoadingUpload] = useState(false);
   const [loadingMatch, setLoadingMatch] = useState(false);
@@ -59,7 +75,9 @@ export function JobMatchPage() {
   const [matchListPage, setMatchListPage] = useState(1);
 
   useEffect(() => {
-    fetchJobs().then(setJobs).catch(() => setJobs([]));
+    fetchJobs()
+      .then(setJobs)
+      .catch(() => setJobs([]));
   }, []);
 
   /** 对话内上传简历后写入 sessionStorage；已挂载时靠 tick 同步匹配页表单 */
@@ -87,7 +105,7 @@ export function JobMatchPage() {
     setError(null);
     setStreamTrace([]);
     setDurationMs(null);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workflowResumeSyncTick]);
 
   // 从 Chat 页面跳入并携带匹配结果时，直接展示
@@ -96,7 +114,7 @@ export function JobMatchPage() {
       setResult(fromChatState.matchResult);
       setStreamTrace(fromChatState.matchResult.trace ?? []);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fromChatState?.matchResult]);
 
   // 从 Chat 重新跳入时，重置非持久化状态
@@ -111,7 +129,7 @@ export function JobMatchPage() {
       setLoadingUpload(false);
       setLoadingMatch(false);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fromChatState?.reset]);
 
   const roleOptions = useMemo(() => getRoleOptions(jobs), [jobs]);
@@ -245,7 +263,11 @@ export function JobMatchPage() {
                 <div className="flex w-fit flex-wrap rounded-lg bg-slate-100 p-1">
                   <button
                     type="button"
-                    className={inputMode === 'upload' ? 'rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 shadow-sm' : 'rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900'}
+                    className={
+                      inputMode === 'upload'
+                        ? 'rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 shadow-sm'
+                        : 'rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900'
+                    }
                     onClick={() => {
                       setInputMode('upload');
                       setError(null);
@@ -255,7 +277,11 @@ export function JobMatchPage() {
                   </button>
                   <button
                     type="button"
-                    className={inputMode === 'manual' ? 'rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 shadow-sm' : 'rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900'}
+                    className={
+                      inputMode === 'manual'
+                        ? 'rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 shadow-sm'
+                        : 'rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900'
+                    }
                     onClick={() => {
                       setInputMode('manual');
                       setError(null);

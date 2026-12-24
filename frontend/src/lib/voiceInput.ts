@@ -151,9 +151,7 @@ export class VoiceInput {
 
       if (result.pgs === 'rpl' && result.rg) {
         const [start, end] = result.rg;
-        this.textSegments = this.textSegments.filter(
-          (seg) => seg.sn < start || seg.sn > end,
-        );
+        this.textSegments = this.textSegments.filter((seg) => seg.sn < start || seg.sn > end);
         if (text) {
           this.textSegments.push({ sn: result.sn, text });
         }

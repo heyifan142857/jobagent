@@ -247,21 +247,24 @@ describe('ToolManagementPage', () => {
           rebuild: false,
           urls: ['https://example.com/careers'],
         });
-        return jsonResponse({
-          task: {
-            taskId: 'task-1',
-            status: 'queued',
-            collectionName: 'career_docs',
-            sourceType: 'url',
-            totalItems: 1,
-            processedItems: 0,
-            documentCount: 0,
-            chunkCount: 0,
-            error: '',
-            createdAt: '2026-06-12 10:00:00',
-            updatedAt: '2026-06-12 10:00:00',
+        return jsonResponse(
+          {
+            task: {
+              taskId: 'task-1',
+              status: 'queued',
+              collectionName: 'career_docs',
+              sourceType: 'url',
+              totalItems: 1,
+              processedItems: 0,
+              documentCount: 0,
+              chunkCount: 0,
+              error: '',
+              createdAt: '2026-06-12 10:00:00',
+              updatedAt: '2026-06-12 10:00:00',
+            },
           },
-        }, 202);
+          202,
+        );
       }
       if (url.includes('/api/rag/imports')) {
         return jsonResponse({ tasks: [] });
@@ -283,10 +286,7 @@ describe('ToolManagementPage', () => {
     await userEvent.click(screen.getByRole('button', { name: '开始导入' }));
 
     await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/api/rag/imports',
-        expect.objectContaining({ method: 'POST' }),
-      );
+      expect(fetchMock).toHaveBeenCalledWith('/api/rag/imports', expect.objectContaining({ method: 'POST' }));
     });
     expect(screen.getByText('career_docs')).toBeInTheDocument();
     expect(screen.getAllByText('排队中').length).toBeGreaterThan(0);

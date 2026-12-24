@@ -9,13 +9,18 @@ function jsonResponse(payload: unknown, status = 200) {
 
 describe('TraceTimeline', () => {
   it('uses a user-facing elapsed-time label and never rounds positive work down to zero', () => {
-    vi.stubGlobal('fetch', vi.fn(() => jsonResponse({
-      llmConfigured: true,
-      llmModel: 'test',
-      zizaiJobsEnabled: false,
-      zizaiConfigured: false,
-      zizaiMissing: false,
-    })));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        jsonResponse({
+          llmConfigured: true,
+          llmModel: 'test',
+          zizaiJobsEnabled: false,
+          zizaiConfigured: false,
+          zizaiMissing: false,
+        }),
+      ),
+    );
 
     render(
       <TraceTimeline
@@ -37,13 +42,15 @@ describe('TraceTimeline', () => {
   });
 
   it('shows missing runtime API notices for every timeline instance', async () => {
-    const fetchMock = vi.fn(() => jsonResponse({
-      llmConfigured: false,
-      llmModel: '',
-      zizaiJobsEnabled: true,
-      zizaiConfigured: false,
-      zizaiMissing: true,
-    }));
+    const fetchMock = vi.fn(() =>
+      jsonResponse({
+        llmConfigured: false,
+        llmModel: '',
+        zizaiJobsEnabled: true,
+        zizaiConfigured: false,
+        zizaiMissing: true,
+      }),
+    );
     vi.stubGlobal('fetch', fetchMock);
 
     render(
@@ -69,13 +76,18 @@ describe('TraceTimeline', () => {
   });
 
   it('renders trace metadata for web search activity', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => jsonResponse({
-      llmConfigured: true,
-      llmModel: 'test',
-      zizaiJobsEnabled: false,
-      zizaiConfigured: false,
-      zizaiMissing: false,
-    })));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        jsonResponse({
+          llmConfigured: true,
+          llmModel: 'test',
+          zizaiJobsEnabled: false,
+          zizaiConfigured: false,
+          zizaiMissing: false,
+        }),
+      ),
+    );
 
     render(
       <TraceTimeline
@@ -104,13 +116,18 @@ describe('TraceTimeline', () => {
   });
 
   it('renders webpage fetch metadata with a wrapped source link', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => jsonResponse({
-      llmConfigured: true,
-      llmModel: 'test',
-      zizaiJobsEnabled: false,
-      zizaiConfigured: false,
-      zizaiMissing: false,
-    })));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        jsonResponse({
+          llmConfigured: true,
+          llmModel: 'test',
+          zizaiJobsEnabled: false,
+          zizaiConfigured: false,
+          zizaiMissing: false,
+        }),
+      ),
+    );
 
     const url = 'https://join.qq.com/post.html?query=p_2,p_1';
 
@@ -147,20 +164,21 @@ describe('TraceTimeline', () => {
   });
 
   it('shows a running placeholder before backend trace arrives', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => jsonResponse({
-      llmConfigured: true,
-      llmModel: 'test',
-      zizaiJobsEnabled: false,
-      zizaiConfigured: false,
-      zizaiMissing: false,
-    })));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        jsonResponse({
+          llmConfigured: true,
+          llmModel: 'test',
+          zizaiJobsEnabled: false,
+          zizaiConfigured: false,
+          zizaiMissing: false,
+        }),
+      ),
+    );
 
     render(
-      <TraceTimeline
-        isRunning
-        trace={[]}
-        expectedSteps={[{ step: 'agent.plan', summary: '正在理解你的问题' }]}
-      />,
+      <TraceTimeline isRunning trace={[]} expectedSteps={[{ step: 'agent.plan', summary: '正在理解你的问题' }]} />,
     );
 
     expect(screen.getByText('正在理解你的问题')).toBeInTheDocument();
@@ -168,13 +186,18 @@ describe('TraceTimeline', () => {
   });
 
   it('renders empty search metadata as no effective results', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => jsonResponse({
-      llmConfigured: true,
-      llmModel: 'test',
-      zizaiJobsEnabled: false,
-      zizaiConfigured: false,
-      zizaiMissing: false,
-    })));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        jsonResponse({
+          llmConfigured: true,
+          llmModel: 'test',
+          zizaiJobsEnabled: false,
+          zizaiConfigured: false,
+          zizaiMissing: false,
+        }),
+      ),
+    );
 
     render(
       <TraceTimeline
@@ -200,13 +223,18 @@ describe('TraceTimeline', () => {
   });
 
   it('uses readable labels for RAG knowledge search steps', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => jsonResponse({
-      llmConfigured: true,
-      llmModel: 'test',
-      zizaiJobsEnabled: false,
-      zizaiConfigured: false,
-      zizaiMissing: false,
-    })));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        jsonResponse({
+          llmConfigured: true,
+          llmModel: 'test',
+          zizaiJobsEnabled: false,
+          zizaiConfigured: false,
+          zizaiMissing: false,
+        }),
+      ),
+    );
 
     render(
       <TraceTimeline
@@ -233,13 +261,18 @@ describe('TraceTimeline', () => {
   });
 
   it('renders interview retrieval metadata with concrete questions and knowledge hits', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => jsonResponse({
-      llmConfigured: true,
-      llmModel: 'test',
-      zizaiJobsEnabled: false,
-      zizaiConfigured: false,
-      zizaiMissing: false,
-    })));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        jsonResponse({
+          llmConfigured: true,
+          llmModel: 'test',
+          zizaiJobsEnabled: false,
+          zizaiConfigured: false,
+          zizaiMissing: false,
+        }),
+      ),
+    );
 
     render(
       <TraceTimeline

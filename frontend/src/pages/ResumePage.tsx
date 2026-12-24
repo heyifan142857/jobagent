@@ -1,6 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Archive, ArrowLeft, CheckCircle2, Download, Eye, FileText, Loader2, MessageSquare, RefreshCcw, Sparkles, ThumbsDown } from 'lucide-react';
+import {
+  Archive,
+  ArrowLeft,
+  CheckCircle2,
+  Download,
+  Eye,
+  FileText,
+  Loader2,
+  MessageSquare,
+  RefreshCcw,
+  Sparkles,
+  ThumbsDown,
+} from 'lucide-react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -29,10 +41,26 @@ import {
 } from '../lib/api';
 import { readSessionState } from '../lib/sessionState';
 import { readSessionFile, writeSessionFile } from '../lib/fileSession';
-import { buildCandidateProfile, buildResumeText, getCompanyOptions, getRoleOptions, getSkillOptions } from '../lib/profile';
+import {
+  buildCandidateProfile,
+  buildResumeText,
+  getCompanyOptions,
+  getRoleOptions,
+  getSkillOptions,
+} from '../lib/profile';
 import { useSessionState } from '../lib/sessionState';
 import { normalizeTargetRole } from '../lib/targetRole';
-import type { JobSummary, ResumeAsset, ResumeResponse, ResumeReviewItem, ResumeSnapshot, ResumeUploadResponse, ResumeVariant, StructuredResume, TraceStep } from '../lib/types';
+import type {
+  JobSummary,
+  ResumeAsset,
+  ResumeResponse,
+  ResumeReviewItem,
+  ResumeSnapshot,
+  ResumeUploadResponse,
+  ResumeVariant,
+  StructuredResume,
+  TraceStep,
+} from '../lib/types';
 import { extractResumeSnapshot, uniqueValues, upsertTraceStep } from '../lib/utils';
 import { cn } from '../lib/utils';
 
@@ -79,7 +107,11 @@ function normalizeQualityChecks(items?: unknown[] | null): string[] {
 }
 
 function resumeAssetTitle(asset: ResumeAsset): string {
-  return asset.title || asset.fileName || `${asset.sourceType === 'GENERATED_OPTIMIZED' ? '优化简历' : '历史简历'} #${asset.id}`;
+  return (
+    asset.title ||
+    asset.fileName ||
+    `${asset.sourceType === 'GENERATED_OPTIMIZED' ? '优化简历' : '历史简历'} #${asset.id}`
+  );
 }
 
 function resumeAssetBody(asset: ResumeAsset): string {
@@ -104,7 +136,10 @@ function matchReviewToLines(
     for (let i = 0; i < lines.length; i++) {
       if (usedLines.has(i)) continue;
       const cleaned = lines[i].replace(/^[-*]\s*/, '').trim();
-      if (cleaned === original) { foundIndex = i; break; }
+      if (cleaned === original) {
+        foundIndex = i;
+        break;
+      }
     }
 
     // 2) Contains match
@@ -113,7 +148,8 @@ function matchReviewToLines(
         if (usedLines.has(i)) continue;
         const cleaned = lines[i].replace(/^[-*]\s*/, '').trim();
         if (cleaned.includes(original) || original.includes(cleaned)) {
-          foundIndex = i; break;
+          foundIndex = i;
+          break;
         }
       }
     }
@@ -123,9 +159,13 @@ function matchReviewToLines(
       const normOriginal = original.replace(/\s+/g, ' ').toLowerCase();
       for (let i = 0; i < lines.length; i++) {
         if (usedLines.has(i)) continue;
-        const normLine = lines[i].replace(/^[-*]\s*/, '').replace(/\s+/g, ' ').toLowerCase();
+        const normLine = lines[i]
+          .replace(/^[-*]\s*/, '')
+          .replace(/\s+/g, ' ')
+          .toLowerCase();
         if (normLine.includes(normOriginal) || normOriginal.includes(normLine)) {
-          foundIndex = i; break;
+          foundIndex = i;
+          break;
         }
       }
     }
@@ -171,10 +211,7 @@ function InlineReviewPreview({
   onSupplementTextChange,
 }: InlineReviewPreviewProps) {
   const lines = useMemo(() => baseMarkdown.split('\n'), [baseMarkdown]);
-  const { lineToItems, unlocated } = useMemo(
-    () => matchReviewToLines(lines, reviewItems),
-    [lines, reviewItems],
-  );
+  const { lineToItems, unlocated } = useMemo(() => matchReviewToLines(lines, reviewItems), [lines, reviewItems]);
 
   // Build derived lines with accept decisions applied
   const derivedLines = useMemo(() => {
@@ -193,13 +230,13 @@ function InlineReviewPreview({
 
   function riskBadgeVariant(risk: string, reviewType?: string) {
     if (reviewType === 'enrichment') return 'accent' as const;
-	    if (risk === 'high' || risk === 'medium') return 'warning' as const;
+    if (risk === 'high' || risk === 'medium') return 'warning' as const;
     return 'secondary' as const;
   }
 
   function riskLabel(risk: string, reviewType?: string) {
     if (reviewType === 'enrichment') return '虚构详情';
-	    if (risk === 'high') return '高风险';
+    if (risk === 'high') return '高风险';
     if (risk === 'medium') return '中风险';
     return '建议';
   }
@@ -217,7 +254,10 @@ function InlineReviewPreview({
       if (markdownBuffer.length > 0) {
         const mdText = markdownBuffer.join('\n');
         elements.push(
-          <div key={`md-${keyCounter++}`} className="resume-preview resume-preview-dark text-sm leading-6 text-white/82">
+          <div
+            key={`md-${keyCounter++}`}
+            className="resume-preview resume-preview-dark text-sm leading-6 text-white/82"
+          >
             <Markdown remarkPlugins={[remarkGfm]}>{mdText}</Markdown>
           </div>,
         );
@@ -234,7 +274,10 @@ function InlineReviewPreview({
         const singleLine = derivedLines[i];
         if (singleLine.trim()) {
           elements.push(
-            <div key={`md-line-${i}`} className="resume-preview-dark -mx-2 rounded-md border border-amber-400/25 bg-amber-400/8 px-2 py-0.5 text-sm leading-6 text-white/82">
+            <div
+              key={`md-line-${i}`}
+              className="resume-preview-dark -mx-2 rounded-md border border-amber-400/25 bg-amber-400/8 px-2 py-0.5 text-sm leading-6 text-white/82"
+            >
               <Markdown remarkPlugins={[remarkGfm]}>{singleLine}</Markdown>
             </div>,
           );
@@ -277,7 +320,10 @@ function InlineReviewPreview({
     // Unlocated items at the bottom
     if (unlocated.length > 0) {
       elements.push(
-        <div key="unlocated-header" className="mt-3 rounded-lg border border-dashed border-amber-400/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+        <div
+          key="unlocated-header"
+          className="mt-3 rounded-lg border border-dashed border-amber-400/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-300"
+        >
           ⚠ 以下审阅项未能精确定位到原文，请手动核对：
         </div>,
       );
@@ -307,7 +353,20 @@ function InlineReviewPreview({
     }
 
     return elements;
-  }, [derivedLines, lineToItems, decisions, supplementTexts, supplementInputItem, rewritingItemId, disabled, unlocated, onDecision, onRewriteSupplement, onShowSupplementInput, onSupplementTextChange]);
+  }, [
+    derivedLines,
+    lineToItems,
+    decisions,
+    supplementTexts,
+    supplementInputItem,
+    rewritingItemId,
+    disabled,
+    unlocated,
+    onDecision,
+    onRewriteSupplement,
+    onShowSupplementInput,
+    onSupplementTextChange,
+  ]);
 
   return <div className="text-sm">{rendered}</div>;
 }
@@ -348,28 +407,41 @@ function ReviewTag({
   const isDisabled = disabled || isRewriting;
 
   return (
-    <div className={cn(
-      'my-2 ml-4 min-w-0 rounded-xl border p-3 text-xs',
-      decision === 'accept' ? 'border-emerald-400/40 bg-emerald-500/10' :
-      decision === 'reject' ? 'border-slate-400/40 bg-slate-500/10' :
-      decision === 'supplement' ? 'border-blue-400/40 bg-blue-500/10' :
-      'border-amber-400/40 bg-amber-500/10',
-    )}>
+    <div
+      className={cn(
+        'my-2 ml-4 min-w-0 rounded-xl border p-3 text-xs',
+        decision === 'accept'
+          ? 'border-emerald-400/40 bg-emerald-500/10'
+          : decision === 'reject'
+            ? 'border-slate-400/40 bg-slate-500/10'
+            : decision === 'supplement'
+              ? 'border-blue-400/40 bg-blue-500/10'
+              : 'border-amber-400/40 bg-amber-500/10',
+      )}
+    >
       <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Badge variant={riskBadgeVariant(item.riskLevel, item.reviewType)} className="shrink-0 text-[10px]">
             {riskLabel(item.riskLevel, item.reviewType)}
           </Badge>
           {item.reviewType === 'enrichment' && (
-            <Badge variant="accent" className="shrink-0 text-[10px] bg-purple-500/20 text-purple-300 border-purple-400/30">
+            <Badge
+              variant="accent"
+              className="shrink-0 text-[10px] bg-purple-500/20 text-purple-300 border-purple-400/30"
+            >
               AI 丰富化
             </Badge>
           )}
           <span className="min-w-0 break-words text-white/50">
-            {item.reviewType === 'enrichment' ? '内容丰富化' :
-             item.section === 'project' ? '项目' :
-             item.section === 'internship' ? '实习' :
-             item.section === 'fact_check' ? '事实校验' : '摘要'}
+            {item.reviewType === 'enrichment'
+              ? '内容丰富化'
+              : item.section === 'project'
+                ? '项目'
+                : item.section === 'internship'
+                  ? '实习'
+                  : item.section === 'fact_check'
+                    ? '事实校验'
+                    : '摘要'}
           </span>
         </div>
         {isRewriting ? (
@@ -378,39 +450,44 @@ function ReviewTag({
             改写中…
           </span>
         ) : decision ? (
-          <span className={cn(
-            'min-w-0 break-words text-xs font-medium',
-            decision === 'accept' ? 'text-emerald-400' :
-            decision === 'reject' ? 'text-slate-400' :
-            'text-blue-400',
-          )}>
+          <span
+            className={cn(
+              'min-w-0 break-words text-xs font-medium',
+              decision === 'accept' ? 'text-emerald-400' : decision === 'reject' ? 'text-slate-400' : 'text-blue-400',
+            )}
+          >
             {decision === 'accept' ? '✓ 已同意' : decision === 'reject' ? '✗ 已拒绝' : '📝 已补充'}
           </span>
         ) : null}
       </div>
 
-      {(showOriginal || item.reviewType === 'fact_check') ? (
+      {showOriginal || item.reviewType === 'fact_check' ? (
         <div className="mb-2 min-w-0 rounded-lg bg-white/5 p-2">
-          <p className="text-[10px] text-white/40">
-            {item.reviewType === 'fact_check' ? '你的原文' : '原文'}
-          </p>
+          <p className="text-[10px] text-white/40">{item.reviewType === 'fact_check' ? '你的原文' : '原文'}</p>
           <p className="break-words text-white/70">
             {item.reviewType === 'fact_check'
-              ? (item.originalText || '（AI 新增内容，原文无可对应表述）')
+              ? item.originalText || '（AI 新增内容，原文无可对应表述）'
               : item.originalSentence}
           </p>
         </div>
       ) : null}
 
       <div className="mb-1.5 min-w-0 rounded-lg bg-white/5 p-2">
-        <p className={cn(
-          "text-[10px]",
-          item.reviewType === 'enrichment' ? 'text-purple-300/70' :
-          item.reviewType === 'fact_check' ? 'text-amber-300/70' : 'text-blue-300/70',
-        )}>
-          {item.reviewType === 'enrichment' ? 'AI 丰富化建议（含虚构内容）' :
-           item.reviewType === 'fact_check' ? 'AI 建议新增（需确认）' :
-           '建议修改'}
+        <p
+          className={cn(
+            'text-[10px]',
+            item.reviewType === 'enrichment'
+              ? 'text-purple-300/70'
+              : item.reviewType === 'fact_check'
+                ? 'text-amber-300/70'
+                : 'text-blue-300/70',
+          )}
+        >
+          {item.reviewType === 'enrichment'
+            ? 'AI 丰富化建议（含虚构内容）'
+            : item.reviewType === 'fact_check'
+              ? 'AI 建议新增（需确认）'
+              : '建议修改'}
         </p>
         <div className="min-w-0 text-sm font-medium leading-relaxed text-white/90 [&_em]:text-blue-300 [&_strong]:text-amber-300">
           <Markdown remarkPlugins={[remarkGfm]}>{item.suggestedSentence}</Markdown>
@@ -423,7 +500,9 @@ function ReviewTag({
             <div className="flex flex-wrap gap-1">
               <span className="text-[10px] text-red-400">✚ 未找到证据：</span>
               {item.addedClaims.slice(0, 5).map((c, i) => (
-                <span key={i} className="rounded bg-red-400/20 px-1.5 py-0 text-[10px] text-red-300">{c}</span>
+                <span key={i} className="rounded bg-red-400/20 px-1.5 py-0 text-[10px] text-red-300">
+                  {c}
+                </span>
               ))}
             </div>
           )}
@@ -448,7 +527,9 @@ function ReviewTag({
             ⚠ AI 虚构细节：{item.evidence.slice(0, 5).join('；')}
           </p>
         ) : (
-          <p className="mb-1.5 break-words text-[10px] text-emerald-400/70">证据：{item.evidence.slice(0, 2).join('；')}</p>
+          <p className="mb-1.5 break-words text-[10px] text-emerald-400/70">
+            证据：{item.evidence.slice(0, 2).join('；')}
+          </p>
         )
       ) : null}
 
@@ -469,10 +550,22 @@ function ReviewTag({
             disabled={isDisabled}
           />
           <div className="flex gap-2">
-            <Button size="sm" variant="default" className="min-w-0" onClick={onRewriteSupplement} disabled={isDisabled || !supplementText?.trim()}>
+            <Button
+              size="sm"
+              variant="default"
+              className="min-w-0"
+              onClick={onRewriteSupplement}
+              disabled={isDisabled || !supplementText?.trim()}
+            >
               {isRewriting ? '正在改写…' : '提交补充'}
             </Button>
-            <Button size="sm" variant="outline" className="min-w-0 bg-white/5 text-white/70 hover:bg-white/10" onClick={() => onShowSupplementInput(false)} disabled={isDisabled}>
+            <Button
+              size="sm"
+              variant="outline"
+              className="min-w-0 bg-white/5 text-white/70 hover:bg-white/10"
+              onClick={() => onShowSupplementInput(false)}
+              disabled={isDisabled}
+            >
               取消
             </Button>
           </div>
@@ -566,13 +659,22 @@ export function ResumePage() {
 
   const [jobs, setJobs] = useState<JobSummary[]>([]);
   const [externalJobs, setExternalJobs] = useState<JobSummary[]>([]);
-  const [targetRole, setTargetRole] = useSessionState('jobagent:resume:targetRole', fromChatState?.targetRole ?? chatProfile.targetRole ?? '');
+  const [targetRole, setTargetRole] = useSessionState(
+    'jobagent:resume:targetRole',
+    fromChatState?.targetRole ?? chatProfile.targetRole ?? '',
+  );
   const [targetCompany, setTargetCompany] = useSessionState('jobagent:resume:targetCompany', '');
   const [targetRoleQuery, setTargetRoleQuery] = useState('');
   const [targetCompanyQuery, setTargetCompanyQuery] = useState('');
   const [targetJobId, setTargetJobId] = useSessionState('jobagent:resume:targetJobId', '');
-  const [structuredResume, setStructuredResume] = useSessionState<StructuredResume>('jobagent:resume:structuredResume', emptyStructuredResume);
-  const [resumeText, setResumeText] = useSessionState('jobagent:resume:resumeText', fromChatState?.resumeText ?? chatResumeText ?? '');
+  const [structuredResume, setStructuredResume] = useSessionState<StructuredResume>(
+    'jobagent:resume:structuredResume',
+    emptyStructuredResume,
+  );
+  const [resumeText, setResumeText] = useSessionState(
+    'jobagent:resume:resumeText',
+    fromChatState?.resumeText ?? chatResumeText ?? '',
+  );
   const [uploadedFileName, setUploadedFileName] = useSessionState('jobagent:resume:uploadedFileName', '');
   const [uploadResult, setUploadResult] = useState<ResumeUploadResponse | null>(null);
   const [inputMode, setInputMode] = useSessionState<InputMode>(
@@ -595,8 +697,14 @@ export function ResumePage() {
   const [selectedResumeAssetId, setSelectedResumeAssetId] = useState<number | null>(null);
   // ── Review workflow state ──
   const [selectedVariant, setSelectedVariant] = useState<'base' | 'targeted' | 'optimized'>('optimized');
-  const [reviewDecisions, setReviewDecisions] = useSessionState<Record<string, 'accept' | 'reject' | 'supplement'>>('jobagent:resume:reviewDecisions', {});
-  const [supplementTexts, setSupplementTexts] = useSessionState<Record<string, string>>('jobagent:resume:supplementTexts', {});
+  const [reviewDecisions, setReviewDecisions] = useSessionState<Record<string, 'accept' | 'reject' | 'supplement'>>(
+    'jobagent:resume:reviewDecisions',
+    {},
+  );
+  const [supplementTexts, setSupplementTexts] = useSessionState<Record<string, string>>(
+    'jobagent:resume:supplementTexts',
+    {},
+  );
   const [showSupplementInput, setShowSupplementInput] = useState<string | null>(null);
   const [missingProjectData, setMissingProjectData] = useState<Record<string, string>>({});
   const finalizeStartedRef = useRef(false);
@@ -608,7 +716,9 @@ export function ResumePage() {
   const [liveSnapshot, setLiveSnapshot] = useState<ResumeSnapshot | null>(null);
 
   useEffect(() => {
-    fetchJobs().then(setJobs).catch(() => setJobs([]));
+    fetchJobs()
+      .then(setJobs)
+      .catch(() => setJobs([]));
   }, []);
 
   useEffect(() => {
@@ -660,14 +770,7 @@ export function ResumePage() {
     }
     setUploadResult(null);
     setSelectedUploadFile(null);
-  }, [
-    setInputMode,
-    setResumeText,
-    setStructuredResume,
-    setTargetRole,
-    setUploadedFileName,
-    workflowResumeSyncTick,
-  ]);
+  }, [setInputMode, setResumeText, setStructuredResume, setTargetRole, setUploadedFileName, workflowResumeSyncTick]);
 
   // 从 Chat 页面跳入并携带简历结果时，直接展示
   useEffect(() => {
@@ -735,7 +838,10 @@ export function ResumePage() {
   }
 
   function updateProjectExperience(value: string) {
-    const nextItems = value.split('\n').map((item) => item.trim()).filter(Boolean);
+    const nextItems = value
+      .split('\n')
+      .map((item) => item.trim())
+      .filter(Boolean);
     setStructuredResume((current) => ({
       ...current,
       projects: nextItems,
@@ -815,7 +921,11 @@ export function ResumePage() {
       return;
     }
     if (inputMode === 'manual' && !resumeInputText.trim()) {
-      setError(inputMode === 'manual' ? '请至少填写标题、摘要、教育、技能、项目或实习经历中的一项。' : '请先上传简历，或切换到手动填写补充简历内容。');
+      setError(
+        inputMode === 'manual'
+          ? '请至少填写标题、摘要、教育、技能、项目或实习经历中的一项。'
+          : '请先上传简历，或切换到手动填写补充简历内容。',
+      );
       return;
     }
 
@@ -879,7 +989,8 @@ export function ResumePage() {
         setReviewSessionId(response.reviewSessionId);
       }
       // In draft phase, use targeted resume for preview (no optimized yet)
-      const md = response.optimizedResume?.markdown ?? response.targetedResume?.markdown ?? response.baseResume?.markdown ?? '';
+      const md =
+        response.optimizedResume?.markdown ?? response.targetedResume?.markdown ?? response.baseResume?.markdown ?? '';
       setEditedMarkdown(md);
       // Default to targeted tab in draft mode (optimized is not available)
       if (response.status === 'needs_review' || response.status === 'needs_input') {
@@ -906,7 +1017,7 @@ export function ResumePage() {
     try {
       // Only send accept/reject decisions — supplement items have been rewritten
       // via the rewrite API and should be re-decided by the user
-      const currentItemIds = new Set((generated?.reviewItems ?? []).map(item => item.id));
+      const currentItemIds = new Set((generated?.reviewItems ?? []).map((item) => item.id));
       const decisions: { itemId: string; decision: 'accept' | 'reject' | 'supplement'; supplementText?: string }[] = [];
       for (const [itemId, decision] of Object.entries(reviewDecisions)) {
         if (!currentItemIds.has(itemId)) {
@@ -981,19 +1092,26 @@ export function ResumePage() {
     if (finalizeStartedRef.current) return;
     const items = generated.reviewItems ?? [];
     if (items.length === 0) return;
-    const allDecided = items.every(item => {
+    const allDecided = items.every((item) => {
       const decision = reviewDecisions[item.id];
       return decision === 'accept' || decision === 'reject';
     });
     if (allDecided) {
       finalizeStartedRef.current = true;
       // Use setTimeout to avoid state update during render
-      const timer = setTimeout(() => { void handleFinalizeRef.current?.(); }, 0);
+      const timer = setTimeout(() => {
+        void handleFinalizeRef.current?.();
+      }, 0);
       return () => clearTimeout(timer);
     }
   }, [reviewDecisions, generated]);
 
-  async function handleExport(title: string, markdown: string, format: 'DOCX' | 'PDF', variant: 'base' | 'targeted' | 'optimized') {
+  async function handleExport(
+    title: string,
+    markdown: string,
+    format: 'DOCX' | 'PDF',
+    variant: 'base' | 'targeted' | 'optimized',
+  ) {
     const exportKey = `${variant}-${format}`;
     setError(null);
     setLoadingExport(exportKey);
@@ -1032,11 +1150,12 @@ export function ResumePage() {
   }
 
   const currentResume = currentVariant();
-  const exportMarkdown = selectedVariant === 'optimized'
-    ? editedMarkdown || (currentResume?.markdown ?? '')
-    : currentResume?.markdown ?? '';
+  const exportMarkdown =
+    selectedVariant === 'optimized'
+      ? editedMarkdown || (currentResume?.markdown ?? '')
+      : (currentResume?.markdown ?? '');
 
-  const unhandledNeedsEvidence = reviewItems.filter(i => i.status === 'needs_evidence').length;
+  const unhandledNeedsEvidence = reviewItems.filter((i) => i.status === 'needs_evidence').length;
 
   function handleReviewDecision(itemId: string, decision: 'accept' | 'reject' | 'supplement') {
     if (decision === 'supplement') {
@@ -1044,7 +1163,7 @@ export function ResumePage() {
       setShowSupplementInput(itemId);
       return;
     }
-    setReviewDecisions(prev => ({ ...prev, [itemId]: decision }));
+    setReviewDecisions((prev) => ({ ...prev, [itemId]: decision }));
     setShowSupplementInput(null);
   }
 
@@ -1073,16 +1192,22 @@ export function ResumePage() {
 
       // Update the review item in the generated response with the new suggestedSentence
       if (generated?.reviewItems) {
-        const updatedItems = generated.reviewItems.map(item =>
+        const updatedItems = generated.reviewItems.map((item) =>
           item.id === itemId
-            ? { ...item, suggestedSentence: result.reviewItem.suggestedSentence, status: 'pending_review' as const, decision: null as null, supplementText }
+            ? {
+                ...item,
+                suggestedSentence: result.reviewItem.suggestedSentence,
+                status: 'pending_review' as const,
+                decision: null as null,
+                supplementText,
+              }
             : item,
         );
         setGenerated({ ...generated, reviewItems: updatedItems });
       }
 
       // Clear the decision so user must re-decide (accept/reject)
-      setReviewDecisions(prev => {
+      setReviewDecisions((prev) => {
         const next = { ...prev };
         delete next[itemId];
         return next;
@@ -1096,7 +1221,7 @@ export function ResumePage() {
   }
 
   function handleMissingProjectField(field: string, value: string) {
-    setMissingProjectData(prev => ({ ...prev, [field]: value }));
+    setMissingProjectData((prev) => ({ ...prev, [field]: value }));
   }
 
   async function handleMissingProjectSubmit() {
@@ -1105,7 +1230,9 @@ export function ResumePage() {
       missingProjectData.techStack ? `技术栈：${missingProjectData.techStack}` : '',
       missingProjectData.responsibilities ? `职责：${missingProjectData.responsibilities}` : '',
       missingProjectData.results ? `结果：${missingProjectData.results}` : '',
-    ].filter(Boolean).join('；');
+    ]
+      .filter(Boolean)
+      .join('；');
     if (!projectLine.trim()) {
       setError('请至少补充项目名称或项目职责。');
       return;
@@ -1125,8 +1252,8 @@ export function ResumePage() {
   }
 
   // ── Needs user input: missing project ──
-  if (generated && needsUserInput.length > 0 && needsUserInput.some(n => n.type === 'missing_project')) {
-    const missingReq = needsUserInput.find(n => n.type === 'missing_project')!;
+  if (generated && needsUserInput.length > 0 && needsUserInput.some((n) => n.type === 'missing_project')) {
+    const missingReq = needsUserInput.find((n) => n.type === 'missing_project')!;
     // Keep the historical left/right ratio; minmax(0, …) prevents the preview column from being widened by long resume content.
     return (
       <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]">
@@ -1139,19 +1266,35 @@ export function ResumePage() {
             <CardContent className="space-y-5">
               <div className="space-y-3">
                 <Label>项目名称</Label>
-                <Input placeholder="例如：在线商城系统" value={missingProjectData.projectName ?? ''} onChange={e => handleMissingProjectField('projectName', e.target.value)} />
+                <Input
+                  placeholder="例如：在线商城系统"
+                  value={missingProjectData.projectName ?? ''}
+                  onChange={(e) => handleMissingProjectField('projectName', e.target.value)}
+                />
               </div>
               <div className="space-y-3">
                 <Label>技术栈</Label>
-                <Input placeholder="例如：Spring Boot, React, PostgreSQL" value={missingProjectData.techStack ?? ''} onChange={e => handleMissingProjectField('techStack', e.target.value)} />
+                <Input
+                  placeholder="例如：Spring Boot, React, PostgreSQL"
+                  value={missingProjectData.techStack ?? ''}
+                  onChange={(e) => handleMissingProjectField('techStack', e.target.value)}
+                />
               </div>
               <div className="space-y-3">
                 <Label>个人职责</Label>
-                <Textarea placeholder="描述你在项目中的具体职责和贡献" value={missingProjectData.responsibilities ?? ''} onChange={e => handleMissingProjectField('responsibilities', e.target.value)} />
+                <Textarea
+                  placeholder="描述你在项目中的具体职责和贡献"
+                  value={missingProjectData.responsibilities ?? ''}
+                  onChange={(e) => handleMissingProjectField('responsibilities', e.target.value)}
+                />
               </div>
               <div className="space-y-3">
                 <Label>可验证结果</Label>
-                <Textarea placeholder="描述项目成果、指标或业务收益（可选）" value={missingProjectData.results ?? ''} onChange={e => handleMissingProjectField('results', e.target.value)} />
+                <Textarea
+                  placeholder="描述项目成果、指标或业务收益（可选）"
+                  value={missingProjectData.results ?? ''}
+                  onChange={(e) => handleMissingProjectField('results', e.target.value)}
+                />
               </div>
               <Button size="lg" onClick={() => void handleMissingProjectSubmit()}>
                 提交补充后重新生成
@@ -1166,8 +1309,12 @@ export function ResumePage() {
           </CardHeader>
           <CardContent className="min-w-0">
             {generated.baseResume?.markdown ? (
-              <div className="resume-preview min-w-0 text-sm leading-6"><Markdown>{generated.baseResume.markdown}</Markdown></div>
-            ) : <p className="text-sm text-slate-500">暂无内容</p>}
+              <div className="resume-preview min-w-0 text-sm leading-6">
+                <Markdown>{generated.baseResume.markdown}</Markdown>
+              </div>
+            ) : (
+              <p className="text-sm text-slate-500">暂无内容</p>
+            )}
           </CardContent>
         </Card>
       </div>
@@ -1177,9 +1324,7 @@ export function ResumePage() {
   const variantTabClass = (variant: 'base' | 'targeted' | 'optimized') =>
     cn(
       'rounded-xl px-4 py-2 text-sm font-medium transition-colors',
-      selectedVariant === variant
-        ? 'bg-slate-900 text-white'
-        : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
+      selectedVariant === variant ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200',
     );
 
   // Layout contract: left form stays slightly wider than the right result column. Do not replace this with equal 1fr columns.
@@ -1235,7 +1380,11 @@ export function ResumePage() {
               <div className="flex w-fit flex-wrap rounded-lg bg-slate-100 p-1">
                 <button
                   type="button"
-                  className={inputMode === 'upload' ? 'rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 shadow-sm' : 'rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900'}
+                  className={
+                    inputMode === 'upload'
+                      ? 'rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 shadow-sm'
+                      : 'rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900'
+                  }
                   onClick={() => {
                     setInputMode('upload');
                     setError(null);
@@ -1245,7 +1394,11 @@ export function ResumePage() {
                 </button>
                 <button
                   type="button"
-                  className={inputMode === 'manual' ? 'rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 shadow-sm' : 'rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900'}
+                  className={
+                    inputMode === 'manual'
+                      ? 'rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 shadow-sm'
+                      : 'rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900'
+                  }
                   onClick={() => {
                     setInputMode('manual');
                     setError(null);
@@ -1278,58 +1431,66 @@ export function ResumePage() {
                   <p className="text-sm font-semibold text-slate-950">历史简历</p>
                   <p className="mt-1 text-xs text-slate-500">可载入已上传或已生成的简历版本。</p>
                 </div>
-                <Button type="button" size="sm" variant="outline" onClick={() => void refreshResumeAssets()} disabled={assetsLoading}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void refreshResumeAssets()}
+                  disabled={assetsLoading}
+                >
                   <RefreshCcw className="size-4" />
                   {assetsLoading ? '刷新中' : '刷新'}
                 </Button>
               </div>
               <div className="mt-4 grid max-h-80 gap-2 overflow-y-auto pr-1">
-                {resumeAssets.length ? resumeAssets.map((asset) => (
-                  <div
-                    key={asset.id}
-                    className={cn(
-                      'grid gap-3 rounded-2xl border bg-white p-3 md:grid-cols-[1fr_auto]',
-                      selectedResumeAssetId === asset.id ? 'border-amber-300 bg-amber-50/60' : 'border-slate-200',
-                    )}
-                  >
-                    <button
-                      type="button"
-                      className="min-w-0 text-left"
-                      onClick={() => applyResumeAsset(asset)}
+                {resumeAssets.length ? (
+                  resumeAssets.map((asset) => (
+                    <div
+                      key={asset.id}
+                      className={cn(
+                        'grid gap-3 rounded-2xl border bg-white p-3 md:grid-cols-[1fr_auto]',
+                        selectedResumeAssetId === asset.id ? 'border-amber-300 bg-amber-50/60' : 'border-slate-200',
+                      )}
                     >
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="truncate text-sm font-medium text-slate-900">{resumeAssetTitle(asset)}</p>
-                        {asset.isDefault ? <Badge variant="success">默认</Badge> : null}
-                        <Badge variant="secondary">{asset.sourceType === 'GENERATED_OPTIMIZED' ? '优化版' : '上传'}</Badge>
+                      <button type="button" className="min-w-0 text-left" onClick={() => applyResumeAsset(asset)}>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="truncate text-sm font-medium text-slate-900">{resumeAssetTitle(asset)}</p>
+                          {asset.isDefault ? <Badge variant="success">默认</Badge> : null}
+                          <Badge variant="secondary">
+                            {asset.sourceType === 'GENERATED_OPTIMIZED' ? '优化版' : '上传'}
+                          </Badge>
+                        </div>
+                        <p className="mt-1 line-clamp-1 text-xs text-slate-500">
+                          {asset.targetRole ||
+                            asset.targetJobId ||
+                            (asset.createdAt ? `创建于 ${asset.createdAt.slice(0, 10)}` : '历史版本')}
+                        </p>
+                      </button>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void handleSetDefaultAsset(asset.id)}
+                          disabled={assetActionId === asset.id || asset.isDefault}
+                          title="设为默认简历"
+                        >
+                          <CheckCircle2 className="size-4" />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void handleArchiveAsset(asset.id)}
+                          disabled={assetActionId === asset.id}
+                          title="归档简历"
+                        >
+                          <Archive className="size-4" />
+                        </Button>
                       </div>
-                      <p className="mt-1 line-clamp-1 text-xs text-slate-500">
-                        {asset.targetRole || asset.targetJobId || (asset.createdAt ? `创建于 ${asset.createdAt.slice(0, 10)}` : '历史版本')}
-                      </p>
-                    </button>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void handleSetDefaultAsset(asset.id)}
-                        disabled={assetActionId === asset.id || asset.isDefault}
-                        title="设为默认简历"
-                      >
-                        <CheckCircle2 className="size-4" />
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void handleArchiveAsset(asset.id)}
-                        disabled={assetActionId === asset.id}
-                        title="归档简历"
-                      >
-                        <Archive className="size-4" />
-                      </Button>
                     </div>
-                  </div>
-                )) : (
+                  ))
+                ) : (
                   <p className="rounded-2xl border border-dashed border-slate-200 bg-white px-3 py-4 text-sm text-slate-400">
                     {assetsLoading ? '正在加载历史简历…' : '暂无历史简历'}
                   </p>
@@ -1356,7 +1517,9 @@ export function ResumePage() {
                       id="resume-education"
                       placeholder="例如：软件工程本科在读"
                       value={structuredResume.education[0] ?? ''}
-                      onChange={(event) => updateStructured('education', event.target.value ? [event.target.value] : [])}
+                      onChange={(event) =>
+                        updateStructured('education', event.target.value ? [event.target.value] : [])
+                      }
                     />
                   </div>
                 </div>
@@ -1395,14 +1558,24 @@ export function ResumePage() {
                     id="resume-internships"
                     placeholder="每行写一段实习经历，例如：在某公司参与后台管理系统开发，负责接口联调与页面优化。"
                     value={(structuredResume.internships ?? []).join('\n')}
-                    onChange={(event) => updateStructured('internships', event.target.value.split('\n').map((item) => item.trim()).filter(Boolean))}
+                    onChange={(event) =>
+                      updateStructured(
+                        'internships',
+                        event.target.value
+                          .split('\n')
+                          .map((item) => item.trim())
+                          .filter(Boolean),
+                      )
+                    }
                   />
                 </div>
               </>
             ) : null}
 
             {uploadResult?.warnings.length ? (
-              <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">{uploadResult.warnings.join('；')}</div>
+              <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                {uploadResult.warnings.join('；')}
+              </div>
             ) : null}
 
             <div className="flex flex-wrap gap-3">
@@ -1468,43 +1641,47 @@ export function ResumePage() {
                       onDecision={handleReviewDecision}
                       onRewriteSupplement={handleRewriteSupplement}
                       onShowSupplementInput={setShowSupplementInput}
-                      onSupplementTextChange={(itemId, text) => setSupplementTexts(prev => ({ ...prev, [itemId]: text }))}
+                      onSupplementTextChange={(itemId, text) =>
+                        setSupplementTexts((prev) => ({ ...prev, [itemId]: text }))
+                      }
                     />
                   </div>
 
                   {/* Progress footer */}
                   {(() => {
-                    const currentItemIds = new Set(reviewItems.map(i => i.id));
+                    const currentItemIds = new Set(reviewItems.map((i) => i.id));
                     const currentDecisions = Object.entries(reviewDecisions).filter(
                       ([id, decision]) => currentItemIds.has(id) && (decision === 'accept' || decision === 'reject'),
                     );
                     const processedCount = currentDecisions.length;
-                    const pendingCount = reviewItems.filter(i => {
+                    const pendingCount = reviewItems.filter((i) => {
                       const decision = reviewDecisions[i.id];
                       return decision !== 'accept' && decision !== 'reject';
                     }).length;
                     return (
-                  <div className="mt-4 flex min-w-0 flex-wrap items-center gap-3 border-t border-white/10 pt-4 text-xs">
-                    <span className="rounded-full bg-amber-400/20 px-2 py-0.5 font-medium text-amber-300">
-                      {pendingCount} 条待审
-                    </span>
-                    <span className="text-white/50">
-                      {processedCount}/{reviewItems.length} 已处理
-                    </span>
-                    {processedCount > 0 ? (
-                      <div className="h-1.5 w-32 max-w-full rounded-full bg-white/10 sm:ml-auto">
-                        <div
-                          className="h-full rounded-full bg-emerald-500 transition-all"
-                          style={{ width: `${Math.round((processedCount / Math.max(reviewItems.length, 1)) * 100)}%` }}
-                        />
+                      <div className="mt-4 flex min-w-0 flex-wrap items-center gap-3 border-t border-white/10 pt-4 text-xs">
+                        <span className="rounded-full bg-amber-400/20 px-2 py-0.5 font-medium text-amber-300">
+                          {pendingCount} 条待审
+                        </span>
+                        <span className="text-white/50">
+                          {processedCount}/{reviewItems.length} 已处理
+                        </span>
+                        {processedCount > 0 ? (
+                          <div className="h-1.5 w-32 max-w-full rounded-full bg-white/10 sm:ml-auto">
+                            <div
+                              className="h-full rounded-full bg-emerald-500 transition-all"
+                              style={{
+                                width: `${Math.round((processedCount / Math.max(reviewItems.length, 1)) * 100)}%`,
+                              }}
+                            />
+                          </div>
+                        ) : null}
+                        {finalizeLoading ? null : (
+                          <span className="min-w-0 break-words text-white/40 sm:ml-auto">
+                            {pendingCount === 0 ? '所有项已处理，正在自动生成终稿…' : '全部处理后自动生成终稿'}
+                          </span>
+                        )}
                       </div>
-                    ) : null}
-                    {finalizeLoading ? null : (
-                      <span className="min-w-0 break-words text-white/40 sm:ml-auto">
-                        {pendingCount === 0 ? '所有项已处理，正在自动生成终稿…' : '全部处理后自动生成终稿'}
-                      </span>
-                    )}
-                  </div>
                     );
                   })()}
                 </article>
@@ -1512,9 +1689,13 @@ export function ResumePage() {
                 <>
                   {/* ── Completed mode: three tabs ── */}
                   <div className="flex min-w-0 flex-wrap gap-2">
-                    <button className={variantTabClass('base')} onClick={() => setSelectedVariant('base')}>基础版</button>
-                    <button className={variantTabClass('targeted')} onClick={() => setSelectedVariant('targeted')}>定制版</button>
-                    {(generated.status === 'completed' || generated.optimizedResume) ? (
+                    <button className={variantTabClass('base')} onClick={() => setSelectedVariant('base')}>
+                      基础版
+                    </button>
+                    <button className={variantTabClass('targeted')} onClick={() => setSelectedVariant('targeted')}>
+                      定制版
+                    </button>
+                    {generated.status === 'completed' || generated.optimizedResume ? (
                       <button className={variantTabClass('optimized')} onClick={() => setSelectedVariant('optimized')}>
                         优化版
                       </button>
@@ -1530,7 +1711,9 @@ export function ResumePage() {
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <p className="min-w-0 break-words text-lg font-semibold">{currentResume.title}</p>
                       <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-                        <Badge variant="accent">{selectedVariant === 'base' ? '基础' : selectedVariant === 'targeted' ? '定制' : '优化'}版</Badge>
+                        <Badge variant="accent">
+                          {selectedVariant === 'base' ? '基础' : selectedVariant === 'targeted' ? '定制' : '优化'}版
+                        </Badge>
                         <Button
                           type="button"
                           size="sm"
@@ -1545,7 +1728,9 @@ export function ResumePage() {
                           type="button"
                           size="sm"
                           variant="secondary"
-                          onClick={() => void handleExport(currentResume.title, exportMarkdown, 'DOCX', selectedVariant)}
+                          onClick={() =>
+                            void handleExport(currentResume.title, exportMarkdown, 'DOCX', selectedVariant)
+                          }
                           disabled={loadingExport !== null}
                         >
                           <Download className="size-4" />
@@ -1591,19 +1776,43 @@ export function ResumePage() {
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-slate-500">已匹配</p>
                       <div className="mt-2 flex min-w-0 flex-wrap gap-2">
-                        {gapAnalysis.matched.length ? gapAnalysis.matched.map((item) => <Badge key={item} variant="secondary" className="max-w-full break-words">{item}</Badge>) : <span className="text-sm text-slate-400">暂无</span>}
+                        {gapAnalysis.matched.length ? (
+                          gapAnalysis.matched.map((item) => (
+                            <Badge key={item} variant="secondary" className="max-w-full break-words">
+                              {item}
+                            </Badge>
+                          ))
+                        ) : (
+                          <span className="text-sm text-slate-400">暂无</span>
+                        )}
                       </div>
                     </div>
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-slate-500">缺失项</p>
                       <div className="mt-2 flex min-w-0 flex-wrap gap-2">
-                        {gapAnalysis.missing.length ? gapAnalysis.missing.map((item) => <Badge key={item} variant="secondary" className="max-w-full break-words">{item}</Badge>) : <span className="text-sm text-slate-400">暂无</span>}
+                        {gapAnalysis.missing.length ? (
+                          gapAnalysis.missing.map((item) => (
+                            <Badge key={item} variant="secondary" className="max-w-full break-words">
+                              {item}
+                            </Badge>
+                          ))
+                        ) : (
+                          <span className="text-sm text-slate-400">暂无</span>
+                        )}
                       </div>
                     </div>
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-slate-500">弱表达</p>
                       <div className="mt-2 min-w-0 space-y-2 text-sm leading-5 text-slate-600">
-                        {gapAnalysis.weakExpressions.length ? gapAnalysis.weakExpressions.slice(0, 3).map((item) => <p key={item} className="break-words">{item}</p>) : <p className="text-slate-400">暂无明显弱表达</p>}
+                        {gapAnalysis.weakExpressions.length ? (
+                          gapAnalysis.weakExpressions.slice(0, 3).map((item) => (
+                            <p key={item} className="break-words">
+                              {item}
+                            </p>
+                          ))
+                        ) : (
+                          <p className="text-slate-400">暂无明显弱表达</p>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1614,10 +1823,16 @@ export function ResumePage() {
                       <div className="grid min-w-0 gap-2 text-sm">
                         {scoreBreakdown.skillDetails.slice(0, 10).map((sd) => (
                           <div key={sd.skill} className="flex min-w-0 items-start gap-2 rounded-xl bg-slate-50 p-2">
-                            <Badge variant={sd.status === 'matched' ? 'success' : 'secondary'} className="shrink-0">{sd.status === 'matched' ? '✓' : '✗'}</Badge>
+                            <Badge variant={sd.status === 'matched' ? 'success' : 'secondary'} className="shrink-0">
+                              {sd.status === 'matched' ? '✓' : '✗'}
+                            </Badge>
                             <div className="min-w-0">
                               <p className="break-words font-medium text-slate-900">{sd.skill}</p>
-                              {sd.evidenceSentences?.length > 0 ? <p className="mt-0.5 text-xs text-slate-500 line-clamp-2">证据：{sd.evidenceSentences[0]}</p> : null}
+                              {sd.evidenceSentences?.length > 0 ? (
+                                <p className="mt-0.5 text-xs text-slate-500 line-clamp-2">
+                                  证据：{sd.evidenceSentences[0]}
+                                </p>
+                              ) : null}
                               <p className="mt-0.5 break-words text-xs text-slate-400">{sd.reason}</p>
                             </div>
                           </div>
@@ -1627,7 +1842,17 @@ export function ResumePage() {
                         <div className="mt-3 flex min-w-0 flex-wrap gap-2 text-xs text-slate-500">
                           {Object.entries(scoreBreakdown.scoreBreakdown).map(([key, val]) => (
                             <span key={key} className="max-w-full break-words rounded-lg bg-slate-100 px-2 py-1">
-                              {key === 'skillCoverage' ? '技能覆盖' : key === 'projectRelevance' ? '项目相关' : key === 'quantifiedResults' ? '量化结果' : key === 'weakExpressions' ? '弱表达' : '结构完整性'}：{val > 0 ? '+' : ''}{val}
+                              {key === 'skillCoverage'
+                                ? '技能覆盖'
+                                : key === 'projectRelevance'
+                                  ? '项目相关'
+                                  : key === 'quantifiedResults'
+                                    ? '量化结果'
+                                    : key === 'weakExpressions'
+                                      ? '弱表达'
+                                      : '结构完整性'}
+                              ：{val > 0 ? '+' : ''}
+                              {val}
                             </span>
                           ))}
                         </div>
@@ -1637,7 +1862,6 @@ export function ResumePage() {
                 </article>
               ) : null}
 
-
               {/* When status is completed, show review items summary with decisions */}
               {reviewItems.length > 0 && generated.status === 'completed' ? (
                 <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5">
@@ -1646,9 +1870,18 @@ export function ResumePage() {
                     {reviewItems.map((item) => {
                       const decision = reviewDecisions[item.id] ?? item.decision;
                       return (
-                        <div key={item.id} className="flex min-w-0 items-start gap-2 rounded-xl bg-slate-50 p-3 text-sm">
+                        <div
+                          key={item.id}
+                          className="flex min-w-0 items-start gap-2 rounded-xl bg-slate-50 p-3 text-sm"
+                        >
                           <span className="mt-0.5 shrink-0">
-                            {decision === 'accept' ? '✅' : decision === 'reject' ? '❌' : decision === 'supplement' ? '📝' : '⏳'}
+                            {decision === 'accept'
+                              ? '✅'
+                              : decision === 'reject'
+                                ? '❌'
+                                : decision === 'supplement'
+                                  ? '📝'
+                                  : '⏳'}
                           </span>
                           <div className="min-w-0">
                             <p className="truncate font-medium text-slate-900">{item.suggestedSentence}</p>
@@ -1667,7 +1900,10 @@ export function ResumePage() {
                   <p className="text-sm font-semibold text-slate-950">修改内容</p>
                   <div className="mt-4 grid min-w-0 gap-3">
                     {modifications.slice(0, 5).map((item) => (
-                      <div key={`${item.original}-${item.optimized}`} className="min-w-0 rounded-2xl bg-slate-50 p-4 text-sm leading-6">
+                      <div
+                        key={`${item.original}-${item.optimized}`}
+                        className="min-w-0 rounded-2xl bg-slate-50 p-4 text-sm leading-6"
+                      >
                         <p className="break-words text-slate-500">原句：{item.original}</p>
                         <p className="mt-1 break-words font-medium text-slate-900">优化：{item.optimized}</p>
                         <p className="mt-1 break-words text-xs text-slate-500">{item.reason}</p>
@@ -1678,40 +1914,54 @@ export function ResumePage() {
               ) : null}
 
               {/* ── 最终校验（结构化） ── */}
-              {(qualityChecks.length > 0 || factChecks.length > 0 || typoChecks.length > 0) ? (
+              {qualityChecks.length > 0 || factChecks.length > 0 || typoChecks.length > 0 ? (
                 <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5">
                   <p className="text-sm font-semibold text-slate-950">最终校验</p>
 
                   {/* Fact checks */}
-                  {factChecks.filter(fc => !fc.passed).length > 0 ? (
+                  {factChecks.filter((fc) => !fc.passed).length > 0 ? (
                     <div className="mt-3 min-w-0">
                       <p className="mb-2 text-xs font-medium text-rose-600">事实风险</p>
-                      {factChecks.filter(fc => !fc.passed).map((fc, idx) => (
-                        <div key={idx} className="mb-2 min-w-0 rounded-xl bg-rose-50 p-3 text-sm text-rose-800">
-                          <p className="break-words">句子：{fc.optimizedSentence}</p>
-                          <p className="mt-0.5 break-words text-xs text-rose-600">{fc.message}</p>
-                        </div>
-                      ))}
+                      {factChecks
+                        .filter((fc) => !fc.passed)
+                        .map((fc, idx) => (
+                          <div key={idx} className="mb-2 min-w-0 rounded-xl bg-rose-50 p-3 text-sm text-rose-800">
+                            <p className="break-words">句子：{fc.optimizedSentence}</p>
+                            <p className="mt-0.5 break-words text-xs text-rose-600">{fc.message}</p>
+                          </div>
+                        ))}
                     </div>
                   ) : null}
 
                   {/* Typo checks */}
-                  {typoChecks.filter(tc => tc.needsConfirmation).length > 0 ? (
+                  {typoChecks.filter((tc) => tc.needsConfirmation).length > 0 ? (
                     <div className="mt-3 min-w-0">
                       <p className="mb-2 text-xs font-medium text-amber-600">待确认错别字</p>
-                      {typoChecks.filter(tc => tc.needsConfirmation).map((tc, idx) => (
-                        <div key={idx} className="mb-2 min-w-0 break-words rounded-xl bg-amber-50 p-3 text-sm text-amber-800">{tc.message}</div>
-                      ))}
+                      {typoChecks
+                        .filter((tc) => tc.needsConfirmation)
+                        .map((tc, idx) => (
+                          <div
+                            key={idx}
+                            className="mb-2 min-w-0 break-words rounded-xl bg-amber-50 p-3 text-sm text-amber-800"
+                          >
+                            {tc.message}
+                          </div>
+                        ))}
                     </div>
                   ) : null}
 
-                  {typoChecks.filter(tc => tc.autoFixed).length > 0 ? (
+                  {typoChecks.filter((tc) => tc.autoFixed).length > 0 ? (
                     <div className="mt-3 min-w-0">
                       <p className="mb-2 text-xs font-medium text-emerald-600">已自动修复</p>
                       <div className="flex min-w-0 flex-wrap gap-2">
-                        {typoChecks.filter(tc => tc.autoFixed).slice(0, 5).map((tc, idx) => (
-                          <Badge key={idx} variant="secondary" className="max-w-full break-words">{tc.message}</Badge>
-                        ))}
+                        {typoChecks
+                          .filter((tc) => tc.autoFixed)
+                          .slice(0, 5)
+                          .map((tc, idx) => (
+                            <Badge key={idx} variant="secondary" className="max-w-full break-words">
+                              {tc.message}
+                            </Badge>
+                          ))}
                       </div>
                     </div>
                   ) : null}
@@ -1719,7 +1969,11 @@ export function ResumePage() {
                   {/* Quality checks (string compat) */}
                   {qualityChecks.length > 0 ? (
                     <div className="mt-3 min-w-0 space-y-2 text-sm leading-6 text-slate-600">
-                      {qualityChecks.map((item, index) => <p key={`${index}-${item}`} className="break-words">{item}</p>)}
+                      {qualityChecks.map((item, index) => (
+                        <p key={`${index}-${item}`} className="break-words">
+                          {item}
+                        </p>
+                      ))}
                     </div>
                   ) : null}
                 </article>
@@ -1730,7 +1984,9 @@ export function ResumePage() {
                 <p className="text-sm font-semibold text-slate-950">AI 进一步建议</p>
                 <div className="mt-4 flex min-w-0 flex-wrap gap-2">
                   {generated.suggestions.map((item) => (
-                    <Badge key={item} variant="secondary" className="max-w-full break-words">{item}</Badge>
+                    <Badge key={item} variant="secondary" className="max-w-full break-words">
+                      {item}
+                    </Badge>
                   ))}
                 </div>
               </article>
@@ -1739,13 +1995,19 @@ export function ResumePage() {
                 <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5">
                   <p className="text-sm font-semibold text-slate-950">ATS 关键词</p>
                   <div className="mt-4 flex min-w-0 flex-wrap gap-2">
-                    {atsKeywords.map((item) => <Badge key={item} variant="secondary" className="max-w-full break-words">{item}</Badge>)}
+                    {atsKeywords.map((item) => (
+                      <Badge key={item} variant="secondary" className="max-w-full break-words">
+                        {item}
+                      </Badge>
+                    ))}
                   </div>
                 </article>
               ) : null}
 
               {generated.warnings.length ? (
-                <div className="min-w-0 break-words rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">{generated.warnings.join('；')}</div>
+                <div className="min-w-0 break-words rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                  {generated.warnings.join('；')}
+                </div>
               ) : null}
 
               {unhandledNeedsEvidence > 0 && selectedVariant === 'optimized' ? (
@@ -1755,7 +2017,12 @@ export function ResumePage() {
               ) : null}
 
               {fromChatState?.fromChat && generated ? (
-                <Button size="lg" variant="accent" className="max-w-full whitespace-normal" onClick={() => navigate('/chat', { state: { fromChat: true } })}>
+                <Button
+                  size="lg"
+                  variant="accent"
+                  className="max-w-full whitespace-normal"
+                  onClick={() => navigate('/chat', { state: { fromChat: true } })}
+                >
                   <ArrowLeft className="size-4" />
                   返回对话继续
                 </Button>

@@ -34,7 +34,7 @@ async function handleResponse<T>(response: Response): Promise<T> {
 async function readErrorMessage(response: Response): Promise<string> {
   const contentType = response.headers.get('content-type') ?? '';
   if (contentType.includes('application/json')) {
-    const payload = await response.json().catch(() => null) as { message?: string; detail?: string } | null;
+    const payload = (await response.json().catch(() => null)) as { message?: string; detail?: string } | null;
     if (payload?.message) {
       return payload.message;
     }
@@ -164,9 +164,7 @@ export async function fetchRuntimeStatus(): Promise<RuntimeStatus> {
     zizaiMissing?: boolean | string;
     zizaiProvider?: string;
     zizaiApiBaseUrl?: string;
-  }>(
-    await fetch(`${API_BASE}/api/runtime`),
-  );
+  }>(await fetch(`${API_BASE}/api/runtime`));
   const zizaiJobsEnabled = payload.zizaiJobsEnabled === true || payload.zizaiJobsEnabled === 'true';
   const zizaiConfigured = payload.zizaiConfigured === true || payload.zizaiConfigured === 'true';
   return {
@@ -174,7 +172,8 @@ export async function fetchRuntimeStatus(): Promise<RuntimeStatus> {
     llmModel: payload.llmModel ?? '',
     zizaiJobsEnabled,
     zizaiConfigured,
-    zizaiMissing: payload.zizaiMissing === true || payload.zizaiMissing === 'true' || (zizaiJobsEnabled && !zizaiConfigured),
+    zizaiMissing:
+      payload.zizaiMissing === true || payload.zizaiMissing === 'true' || (zizaiJobsEnabled && !zizaiConfigured),
     zizaiProvider: payload.zizaiProvider ?? 'zizaiwork',
     zizaiApiBaseUrl: payload.zizaiApiBaseUrl ?? '',
   };
@@ -187,7 +186,10 @@ export async function fetchMemoryConfig(): Promise<{ sharedMemory: boolean; prof
   return { sharedMemory: payload.config?.shared_memory ?? true, profileWrite: payload.config?.profile_write ?? true };
 }
 
-export async function updateMemoryConfig(config: { sharedMemory?: boolean; profileWrite?: boolean }): Promise<{ sharedMemory: boolean; profileWrite: boolean }> {
+export async function updateMemoryConfig(config: {
+  sharedMemory?: boolean;
+  profileWrite?: boolean;
+}): Promise<{ sharedMemory: boolean; profileWrite: boolean }> {
   const body: Record<string, boolean> = {};
   if (typeof config.sharedMemory === 'boolean') body.shared_memory = config.sharedMemory;
   if (typeof config.profileWrite === 'boolean') body.profile_write = config.profileWrite;
@@ -198,14 +200,25 @@ export async function updateMemoryConfig(config: { sharedMemory?: boolean; profi
       body: JSON.stringify(body),
     }),
   );
-  return { sharedMemory: payload.config?.shared_memory ?? config.sharedMemory ?? true, profileWrite: payload.config?.profile_write ?? config.profileWrite ?? true };
+  return {
+    sharedMemory: payload.config?.shared_memory ?? config.sharedMemory ?? true,
+    profileWrite: payload.config?.profile_write ?? config.profileWrite ?? true,
+  };
 }
 
-export async function fetchMemoryProfile(): Promise<{ profile: UserProfile; config: { shared_memory?: boolean; profile_write?: boolean } }> {
+export async function fetchMemoryProfile(): Promise<{
+  profile: UserProfile;
+  config: { shared_memory?: boolean; profile_write?: boolean };
+}> {
   return handleResponse(await fetch(`${API_BASE}/api/memory/profile`));
 }
 
-export async function updateMemoryProfile(payload: { path: string; value?: unknown; operation?: 'add' | 'update' | 'remove' | 'merge'; reason?: string }): Promise<{ profile: UserProfile; event: UserProfileEvent }> {
+export async function updateMemoryProfile(payload: {
+  path: string;
+  value?: unknown;
+  operation?: 'add' | 'update' | 'remove' | 'merge';
+  reason?: string;
+}): Promise<{ profile: UserProfile; event: UserProfileEvent }> {
   return handleResponse(
     await fetch(`${API_BASE}/api/memory/profile`, {
       method: 'PATCH',
@@ -223,9 +236,7 @@ export async function fetchMemoryEvents(limit = 50): Promise<UserProfileEvent[]>
 }
 
 export async function fetchAgentTools(): Promise<AgentToolInfo[]> {
-  const payload = await handleResponse<{ tools: AgentToolInfo[] }>(
-    await fetch(`${API_BASE}/api/tools/agent`),
-  );
+  const payload = await handleResponse<{ tools: AgentToolInfo[] }>(await fetch(`${API_BASE}/api/tools/agent`));
   return payload.tools;
 }
 
@@ -282,9 +293,7 @@ export async function deleteRagCollection(collectionName: string): Promise<{ nam
 }
 
 export async function fetchRagImportTasks(): Promise<RagImportTask[]> {
-  const payload = await handleResponse<{ tasks: RagImportTask[] }>(
-    await fetch(`${API_BASE}/api/rag/imports`),
-  );
+  const payload = await handleResponse<{ tasks: RagImportTask[] }>(await fetch(`${API_BASE}/api/rag/imports`));
   return payload.tasks;
 }
 
@@ -352,11 +361,13 @@ export async function fetchExternalJobs(query: string, limit = 12) {
 }
 
 export async function runFullWorkflow(payload: unknown): Promise<WorkflowResponse> {
-  return handleResponse(await fetch(`${API_BASE}/api/workflows/full-cycle`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  }));
+  return handleResponse(
+    await fetch(`${API_BASE}/api/workflows/full-cycle`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  );
 }
 
 export async function runFullWorkflowStream(payload: unknown, options: StreamOptions<WorkflowResponse>) {
@@ -371,11 +382,13 @@ export async function runFullWorkflowStream(payload: unknown, options: StreamOpt
 }
 
 export async function runMatch(payload: unknown): Promise<MatchResponse> {
-  return handleResponse(await fetch(`${API_BASE}/api/jobs/match`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  }));
+  return handleResponse(
+    await fetch(`${API_BASE}/api/jobs/match`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  );
 }
 
 export async function runMatchStream(payload: unknown, options: StreamOptions<MatchResponse>) {
@@ -406,10 +419,12 @@ export async function parseResumeUpload(
   if (options?.quick) {
     formData.append('quick', 'true');
   }
-  return handleResponse(await fetchUpload(`${API_BASE}/api/resumes/parse-upload`, {
-    method: 'POST',
-    body: formData,
-  }));
+  return handleResponse(
+    await fetchUpload(`${API_BASE}/api/resumes/parse-upload`, {
+      method: 'POST',
+      body: formData,
+    }),
+  );
 }
 
 export async function fetchResumeUploadStatus(uploadTaskId: string): Promise<{
@@ -422,24 +437,31 @@ export async function fetchResumeUploadStatus(uploadTaskId: string): Promise<{
   return handleResponse(await fetch(`${API_BASE}/api/resumes/upload-status/${encodeURIComponent(uploadTaskId)}`));
 }
 
-export async function extractResumeUploadPreview(file: File, targetRole?: string): Promise<ResumeUploadPreviewResponse> {
+export async function extractResumeUploadPreview(
+  file: File,
+  targetRole?: string,
+): Promise<ResumeUploadPreviewResponse> {
   const formData = new FormData();
   formData.append('file', file);
   if (targetRole) {
     formData.append('targetRole', targetRole);
   }
-  return handleResponse(await fetchUpload(`${API_BASE}/api/resumes/extract-upload-preview`, {
-    method: 'POST',
-    body: formData,
-  }));
+  return handleResponse(
+    await fetchUpload(`${API_BASE}/api/resumes/extract-upload-preview`, {
+      method: 'POST',
+      body: formData,
+    }),
+  );
 }
 
 export async function generateResume(payload: unknown): Promise<ResumeResponse> {
-  return handleResponse(await fetch(`${API_BASE}/api/resumes/generate`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  }));
+  return handleResponse(
+    await fetch(`${API_BASE}/api/resumes/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  );
 }
 
 export async function generateResumeStream(payload: unknown, options: StreamOptions<ResumeResponse>) {
@@ -481,7 +503,11 @@ export async function exportResume(payload: { title: string; markdown: string; f
   };
 }
 
-export async function fetchResumeAssets(options?: { candidateId?: number | null; includeArchived?: boolean; limit?: number }): Promise<ResumeAsset[]> {
+export async function fetchResumeAssets(options?: {
+  candidateId?: number | null;
+  includeArchived?: boolean;
+  limit?: number;
+}): Promise<ResumeAsset[]> {
   const params = new URLSearchParams();
   params.set('limit', String(options?.limit ?? 20));
   if (options?.candidateId != null) {
@@ -497,12 +523,17 @@ export async function fetchResumeAsset(assetId: number): Promise<ResumeAsset> {
   return handleResponse(await fetch(`${API_BASE}/api/resumes/${assetId}`));
 }
 
-export async function updateResumeAsset(assetId: number, payload: { title?: string; targetRole?: string }): Promise<ResumeAsset> {
-  return handleResponse(await fetch(`${API_BASE}/api/resumes/${assetId}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  }));
+export async function updateResumeAsset(
+  assetId: number,
+  payload: { title?: string; targetRole?: string },
+): Promise<ResumeAsset> {
+  return handleResponse(
+    await fetch(`${API_BASE}/api/resumes/${assetId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  );
 }
 
 export async function setDefaultResumeAsset(assetId: number): Promise<ResumeAsset> {
@@ -528,11 +559,13 @@ function parseDownloadFileName(contentDisposition: string) {
 }
 
 export async function startInterview(payload: unknown): Promise<InterviewResponse> {
-  return handleResponse(await fetch(`${API_BASE}/api/interviews/start`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  }));
+  return handleResponse(
+    await fetch(`${API_BASE}/api/interviews/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  );
 }
 
 export async function startInterviewStream(payload: unknown, options: StreamOptions<InterviewResponse>) {
@@ -547,11 +580,13 @@ export async function startInterviewStream(payload: unknown, options: StreamOpti
 }
 
 export async function replyInterview(sessionId: number, payload: unknown): Promise<InterviewResponse> {
-  return handleResponse(await fetch(`${API_BASE}/api/interviews/${sessionId}/reply`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  }));
+  return handleResponse(
+    await fetch(`${API_BASE}/api/interviews/${sessionId}/reply`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  );
 }
 
 export async function fetchInterviewSessions(options?: {
@@ -578,12 +613,17 @@ export async function fetchInterviewSession(sessionId: number): Promise<Intervie
   return handleResponse(await fetch(`${API_BASE}/api/interviews/${sessionId}`));
 }
 
-export async function updateInterviewSession(sessionId: number, payload: { title?: string; tags?: string[] }): Promise<InterviewResponse> {
-  return handleResponse(await fetch(`${API_BASE}/api/interviews/${sessionId}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  }));
+export async function updateInterviewSession(
+  sessionId: number,
+  payload: { title?: string; tags?: string[] },
+): Promise<InterviewResponse> {
+  return handleResponse(
+    await fetch(`${API_BASE}/api/interviews/${sessionId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  );
 }
 
 export async function archiveInterviewSession(sessionId: number): Promise<InterviewResponse> {
@@ -594,7 +634,11 @@ export async function restoreInterviewSession(sessionId: number): Promise<Interv
   return handleResponse(await fetch(`${API_BASE}/api/interviews/${sessionId}/restore`, { method: 'POST' }));
 }
 
-export async function replyInterviewStream(sessionId: number, payload: unknown, options: StreamOptions<InterviewResponse>) {
+export async function replyInterviewStream(
+  sessionId: number,
+  payload: unknown,
+  options: StreamOptions<InterviewResponse>,
+) {
   return handleStreamResponse(
     await fetch(`${API_BASE}/api/interviews/${sessionId}/reply/stream`, {
       method: 'POST',
@@ -620,11 +664,13 @@ export async function earlyExitInterview(
 }
 
 export async function sendChat(payload: unknown): Promise<ChatResponse> {
-  return handleResponse(await fetch(`${API_BASE}/api/chat`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  }));
+  return handleResponse(
+    await fetch(`${API_BASE}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  );
 }
 
 export async function sendChatStream(payload: unknown, options: StreamOptions<ChatResponse>) {
@@ -639,7 +685,9 @@ export async function sendChatStream(payload: unknown, options: StreamOptions<Ch
 }
 
 export async function fetchChatSessions(limit = 20, includeArchived = false): Promise<ChatSessionSummary[]> {
-  return handleResponse(await fetch(`${API_BASE}/api/chat/sessions?limit=${limit}&includeArchived=${includeArchived ? 'true' : 'false'}`));
+  return handleResponse(
+    await fetch(`${API_BASE}/api/chat/sessions?limit=${limit}&includeArchived=${includeArchived ? 'true' : 'false'}`),
+  );
 }
 
 export async function fetchChatSession(sessionId: number): Promise<ChatSessionDetail> {
@@ -648,19 +696,30 @@ export async function fetchChatSession(sessionId: number): Promise<ChatSessionDe
 
 export async function updateChatSession(
   sessionId: number,
-  payload: { title?: string; pinned?: boolean; stage?: string | null; tags?: string[]; memorySharingEnabled?: boolean; profileWriteEnabled?: boolean },
+  payload: {
+    title?: string;
+    pinned?: boolean;
+    stage?: string | null;
+    tags?: string[];
+    memorySharingEnabled?: boolean;
+    profileWriteEnabled?: boolean;
+  },
 ): Promise<ChatSessionSummary> {
-  return handleResponse(await fetch(`${API_BASE}/api/chat/sessions/${sessionId}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  }));
+  return handleResponse(
+    await fetch(`${API_BASE}/api/chat/sessions/${sessionId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  );
 }
 
 export async function archiveChatSession(sessionId: number): Promise<void> {
-  await handleResponse(await fetch(`${API_BASE}/api/chat/sessions/${sessionId}/archive`, {
-    method: 'POST',
-  }));
+  await handleResponse(
+    await fetch(`${API_BASE}/api/chat/sessions/${sessionId}/archive`, {
+      method: 'POST',
+    }),
+  );
 }
 
 export async function deleteAllChatSessions(): Promise<{ deletedCount: number }> {
@@ -668,20 +727,25 @@ export async function deleteAllChatSessions(): Promise<{ deletedCount: number }>
 }
 
 export async function deleteChatSession(sessionId: number): Promise<void> {
-  await handleResponse(await fetch(`${API_BASE}/api/chat/sessions/${sessionId}`, {
-    method: 'DELETE',
-  }));
+  await handleResponse(
+    await fetch(`${API_BASE}/api/chat/sessions/${sessionId}`, {
+      method: 'DELETE',
+    }),
+  );
 }
 
 export async function restoreChatSession(sessionId: number): Promise<void> {
-  await handleResponse(await fetch(`${API_BASE}/api/chat/sessions/${sessionId}/restore`, {
-    method: 'POST',
-  }));
+  await handleResponse(
+    await fetch(`${API_BASE}/api/chat/sessions/${sessionId}/restore`, {
+      method: 'POST',
+    }),
+  );
 }
 
-export async function fetchPendingMemoryUpdates(
-  params?: { evidence?: string; sourceType?: string },
-): Promise<PendingMemoryUpdate[]> {
+export async function fetchPendingMemoryUpdates(params?: {
+  evidence?: string;
+  sourceType?: string;
+}): Promise<PendingMemoryUpdate[]> {
   const qs = new URLSearchParams();
   if (params?.evidence) qs.set('evidence', params.evidence);
   if (params?.sourceType) qs.set('sourceType', params.sourceType);

@@ -1,23 +1,19 @@
+import { lazy, Suspense, useEffect } from 'react';
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom';
-import {
-  Brain,
-  FileText,
-  MessageSquare,
-  Sparkles,
-  Target,
-  Wrench,
-  Zap,
-} from 'lucide-react';
+import { Brain, FileText, Loader2, MessageSquare, Sparkles, Target, Wrench, Zap } from 'lucide-react';
 
 import { ChatProvider } from './lib/chatContext';
 import { cn } from './lib/utils';
-import { ChatPage } from './pages/ChatPage';
-import { HomePage } from './pages/HomePage';
-import { InterviewPage } from './pages/InterviewPage';
-import { JobMatchPage } from './pages/JobMatchPage';
-import { MemoryPage } from './pages/MemoryPage';
-import { ResumePage } from './pages/ResumePage';
-import { ToolManagementPage } from './pages/ToolManagementPage';
+
+const ChatPage = lazy(() => import('./pages/ChatPage').then((m) => ({ default: m.ChatPage })));
+const HomePage = lazy(() => import('./pages/HomePage').then((m) => ({ default: m.HomePage })));
+const InterviewPage = lazy(() => import('./pages/InterviewPage').then((m) => ({ default: m.InterviewPage })));
+const JobMatchPage = lazy(() => import('./pages/JobMatchPage').then((m) => ({ default: m.JobMatchPage })));
+const MemoryPage = lazy(() => import('./pages/MemoryPage').then((m) => ({ default: m.MemoryPage })));
+const ResumePage = lazy(() => import('./pages/ResumePage').then((m) => ({ default: m.ResumePage })));
+const ToolManagementPage = lazy(() =>
+  import('./pages/ToolManagementPage').then((m) => ({ default: m.ToolManagementPage })),
+);
 
 const navItems = [
   { to: '/chat', label: '智能对话', icon: MessageSquare },
@@ -29,13 +25,31 @@ const navItems = [
   { to: '/tools', label: '工具管理', icon: Wrench },
 ];
 
+function isInsideDropzone(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && Boolean(target.closest('[data-dropzone]'));
+}
+
 export function App() {
+  useEffect(() => {
+    function preventOutsideDrop(event: DragEvent) {
+      if (!isInsideDropzone(event.target)) {
+        event.preventDefault();
+      }
+    }
+    document.addEventListener('dragover', preventOutsideDrop);
+    document.addEventListener('drop', preventOutsideDrop);
+    return () => {
+      document.removeEventListener('dragover', preventOutsideDrop);
+      document.removeEventListener('drop', preventOutsideDrop);
+    };
+  }, []);
+
   return (
     <ChatProvider>
       <div className="min-h-screen bg-slate-50">
         <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
           <div className="mx-auto w-full max-w-7xl px-4 md:px-6">
-            <div className="flex items-center justify-between gap-4 py-3 lg:py-0 lg:h-16">
+            <div className="flex items-center justify-between gap-4 py-3 lg:h-16 lg:py-0">
               <NavLink to="/chat" className="flex shrink-0 items-center gap-2.5">
                 <img
                   src="/jobagent-logo.png"
@@ -43,15 +57,12 @@ export function App() {
                   className="size-9 rounded-xl bg-slate-900 object-cover p-1"
                 />
                 <div className="flex flex-col">
-                  <span className="text-base font-semibold leading-tight tracking-tight text-slate-900">JobAgent</span>
+                  <span className="text-base leading-tight font-semibold tracking-tight text-slate-900">JobAgent</span>
                   <span className="text-xs leading-tight text-slate-500">面向计算机学生的求职练习助手</span>
                 </div>
               </NavLink>
 
-              <nav
-                aria-label="主导航"
-                className="hidden items-center gap-1 lg:flex"
-              >
+              <nav aria-label="主导航" className="hidden items-center gap-1 lg:flex">
                 {navItems.map((item) => (
                   <NavLink
                     key={item.to}
@@ -98,16 +109,25 @@ export function App() {
         </header>
 
         <main className="mx-auto w-full max-w-7xl px-4 py-5 md:px-6 md:py-6">
-          <Routes>
-            <Route path="/" element={<Navigate to="/chat" replace />} />
-            <Route path="/start" element={<HomePage />} />
-            <Route path="/match" element={<JobMatchPage />} />
-            <Route path="/resume" element={<ResumePage />} />
-            <Route path="/interview" element={<InterviewPage />} />
-            <Route path="/memory" element={<MemoryPage />} />
-            <Route path="/chat" element={<ChatPage />} />
-            <Route path="/tools" element={<ToolManagementPage />} />
-          </Routes>
+          <Suspense
+            fallback={
+              <div className="flex items-center justify-center gap-2 py-24 text-sm text-slate-500" role="status">
+                <Loader2 className="size-4 animate-spin text-brand-500" />
+                页面加载中…
+              </div>
+            }
+          >
+            <Routes>
+              <Route path="/" element={<Navigate to="/chat" replace />} />
+              <Route path="/start" element={<HomePage />} />
+              <Route path="/match" element={<JobMatchPage />} />
+              <Route path="/resume" element={<ResumePage />} />
+              <Route path="/interview" element={<InterviewPage />} />
+              <Route path="/memory" element={<MemoryPage />} />
+              <Route path="/chat" element={<ChatPage />} />
+              <Route path="/tools" element={<ToolManagementPage />} />
+            </Routes>
+          </Suspense>
         </main>
       </div>
     </ChatProvider>

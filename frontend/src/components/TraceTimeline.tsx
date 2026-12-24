@@ -95,9 +95,9 @@ const STEP_LABELS: Record<string, string> = {
   'agent.tool.parse_resume_text': '解析简历文本',
   'agent.tool.score_match': '匹配评分',
   // ── Profile update steps ──
-  'profile_update_committed': '档案更新已保存',
-  'profile_update_proposed': '档案更新建议',
-  'profile_read': '读取档案信息',
+  profile_update_committed: '档案更新已保存',
+  profile_update_proposed: '档案更新建议',
+  profile_read: '读取档案信息',
 };
 
 const TOOL_LABELS: Record<string, string> = {
@@ -188,7 +188,7 @@ function metadataNumber(value: unknown) {
 }
 
 function metadataRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
 
 function TraceMetadata({ metadata }: { metadata?: Record<string, unknown> }) {
@@ -236,7 +236,18 @@ function TraceMetadata({ metadata }: { metadata?: Record<string, unknown> }) {
       const score = metadataNumber(record.score);
       return { title, section, collection, url, snippet, score };
     })
-    .filter((item): item is { title: string; section: string; collection: string; url: string; snippet: string; score: number | null } => Boolean(item && (item.title || item.snippet || item.url)))
+    .filter(
+      (
+        item,
+      ): item is {
+        title: string;
+        section: string;
+        collection: string;
+        url: string;
+        snippet: string;
+        score: number | null;
+      } => Boolean(item && (item.title || item.snippet || item.url)),
+    )
     .slice(0, 5);
   const rawResults = Array.isArray(metadata.results) ? metadata.results : [];
   const decisionSource = metadataText(metadata.decisionSource);
@@ -244,7 +255,12 @@ function TraceMetadata({ metadata }: { metadata?: Record<string, unknown> }) {
   const planObjective = metadataText(planStep?.objective);
   const planStepIndex = metadataNumber(planStep?.stepIndex);
   const score = metadataNumber(metadata.score);
-  const covered = metadataText(metadata.covered) === 'true' ? '已覆盖' : metadataText(metadata.covered) === 'false' ? '需补充' : metadataText(metadata.covered);
+  const covered =
+    metadataText(metadata.covered) === 'true'
+      ? '已覆盖'
+      : metadataText(metadata.covered) === 'false'
+        ? '需补充'
+        : metadataText(metadata.covered);
   const coverage = metadataNumber(metadata.coverage);
   const results = rawResults
     .map((item) => {
@@ -260,24 +276,35 @@ function TraceMetadata({ metadata }: { metadata?: Record<string, unknown> }) {
       return { title: title || url, url };
     })
     .filter((item): item is { title: string; url: string } => Boolean(item));
-  const renderMethodLabel = renderMethod === 'js_fallback'
-    ? 'JS 渲染'
-    : renderMethod === 'static'
-      ? '静态抓取'
-      : renderMethod;
-  const hasPageMetadata = toolName === 'fetch_webpage'
-    || Boolean(pageTitle)
-    || Boolean(pageUrl)
-    || Boolean(renderMethod)
-    || statusCode !== null
-    || contentLength !== null
-    || Boolean(jsRenderError)
-    || Boolean(jsRenderSkipped);
+  const renderMethodLabel =
+    renderMethod === 'js_fallback' ? 'JS 渲染' : renderMethod === 'static' ? '静态抓取' : renderMethod;
+  const hasPageMetadata =
+    toolName === 'fetch_webpage' ||
+    Boolean(pageTitle) ||
+    Boolean(pageUrl) ||
+    Boolean(renderMethod) ||
+    statusCode !== null ||
+    contentLength !== null ||
+    Boolean(jsRenderError) ||
+    Boolean(jsRenderSkipped);
 
-  const hasInterviewRetrievalMetadata = Boolean(questionBank || knowledge || sampleQuestions.length || knowledgeHits.length);
+  const hasInterviewRetrievalMetadata = Boolean(
+    questionBank || knowledge || sampleQuestions.length || knowledgeHits.length,
+  );
 
-  if (!fileName && !query && resultCount === null && results.length === 0 && !hasPageMetadata && !hasInterviewRetrievalMetadata
-      && !decisionSource && !planObjective && score === null && !covered && coverage === null) {
+  if (
+    !fileName &&
+    !query &&
+    resultCount === null &&
+    results.length === 0 &&
+    !hasPageMetadata &&
+    !hasInterviewRetrievalMetadata &&
+    !decisionSource &&
+    !planObjective &&
+    score === null &&
+    !covered &&
+    coverage === null
+  ) {
     return null;
   }
 
@@ -349,14 +376,12 @@ function TraceMetadata({ metadata }: { metadata?: Record<string, unknown> }) {
               {jsRenderError}
             </p>
           ) : null}
-          {jsRenderSkipped ? (
-            <p className="min-w-0 text-amber-800">{jsRenderSkipped}</p>
-          ) : null}
+          {jsRenderSkipped ? <p className="min-w-0 text-amber-800">{jsRenderSkipped}</p> : null}
         </div>
       ) : null}
       {results.length ? (
         <div className="space-y-1">
-          {results.map((result, index) => (
+          {results.map((result, index) =>
             result.url ? (
               <a
                 key={`${result.url}-${index}`}
@@ -369,23 +394,31 @@ function TraceMetadata({ metadata }: { metadata?: Record<string, unknown> }) {
                 <ExternalLink className="size-3 shrink-0" />
               </a>
             ) : (
-              <p key={`${result.title}-${index}`} className="truncate text-slate-700">{result.title}</p>
-            )
-          ))}
+              <p key={`${result.title}-${index}`} className="truncate text-slate-700">
+                {result.title}
+              </p>
+            ),
+          )}
         </div>
       ) : null}
       {questionBank || sampleQuestions.length ? (
         <div className="min-w-0 space-y-1">
           <p className="font-medium text-slate-800">面试题检索</p>
           <div className="flex min-w-0 flex-wrap gap-x-3 gap-y-1">
-            {questionBankQuery ? <span className="min-w-0 break-words [overflow-wrap:anywhere]">查询：{questionBankQuery}</span> : null}
-            {questionBankTopic ? <span className="min-w-0 break-words [overflow-wrap:anywhere]">主题：{questionBankTopic}</span> : null}
+            {questionBankQuery ? (
+              <span className="min-w-0 break-words [overflow-wrap:anywhere]">查询：{questionBankQuery}</span>
+            ) : null}
+            {questionBankTopic ? (
+              <span className="min-w-0 break-words [overflow-wrap:anywhere]">主题：{questionBankTopic}</span>
+            ) : null}
             {questionBankCount !== null ? <span>命中：{questionBankCount} 题</span> : null}
           </div>
           {sampleQuestions.length ? (
             <ul className="list-disc space-y-1 pl-4">
               {sampleQuestions.map((question, index) => (
-                <li key={`${question}-${index}`} className="min-w-0 [overflow-wrap:anywhere]">{question}</li>
+                <li key={`${question}-${index}`} className="min-w-0 [overflow-wrap:anywhere]">
+                  {question}
+                </li>
               ))}
             </ul>
           ) : null}
@@ -395,23 +428,40 @@ function TraceMetadata({ metadata }: { metadata?: Record<string, unknown> }) {
         <div className="min-w-0 space-y-1">
           <p className="font-medium text-slate-800">面试知识库检索</p>
           <div className="flex min-w-0 flex-wrap gap-x-3 gap-y-1">
-            {knowledgeQuery ? <span className="min-w-0 break-words [overflow-wrap:anywhere]">查询：{knowledgeQuery}</span> : null}
+            {knowledgeQuery ? (
+              <span className="min-w-0 break-words [overflow-wrap:anywhere]">查询：{knowledgeQuery}</span>
+            ) : null}
             {knowledgeCount !== null ? <span>命中：{knowledgeCount} 条片段</span> : null}
-            {knowledgeCollections.length ? <span className="min-w-0 break-words [overflow-wrap:anywhere]">库：{knowledgeCollections.join('、')}</span> : null}
+            {knowledgeCollections.length ? (
+              <span className="min-w-0 break-words [overflow-wrap:anywhere]">
+                库：{knowledgeCollections.join('、')}
+              </span>
+            ) : null}
           </div>
           {knowledgeHits.length ? (
             <div className="min-w-0 space-y-1">
               {knowledgeHits.map((hit, index) => {
-                const title = [hit.collection ? `[${hit.collection}]` : '', hit.title, hit.section ? `/ ${hit.section}` : '']
+                const title = [
+                  hit.collection ? `[${hit.collection}]` : '',
+                  hit.title,
+                  hit.section ? `/ ${hit.section}` : '',
+                ]
                   .filter(Boolean)
                   .join(' ');
                 return (
-                  <div key={`${hit.url || hit.title}-${index}`} className="min-w-0 max-w-full overflow-hidden rounded-xl bg-white px-2 py-1 text-slate-700">
+                  <div
+                    key={`${hit.url || hit.title}-${index}`}
+                    className="min-w-0 max-w-full overflow-hidden rounded-xl bg-white px-2 py-1 text-slate-700"
+                  >
                     <p className="font-medium [overflow-wrap:anywhere]">
                       {title || hit.url || `片段 ${index + 1}`}
-                      {hit.score !== null ? <span className="ml-2 font-normal text-slate-500">score {hit.score.toFixed(2)}</span> : null}
+                      {hit.score !== null ? (
+                        <span className="ml-2 font-normal text-slate-500">score {hit.score.toFixed(2)}</span>
+                      ) : null}
                     </p>
-                    {hit.snippet ? <p className="mt-0.5 text-slate-600 [overflow-wrap:anywhere]">{hit.snippet}</p> : null}
+                    {hit.snippet ? (
+                      <p className="mt-0.5 text-slate-600 [overflow-wrap:anywhere]">{hit.snippet}</p>
+                    ) : null}
                     {hit.url ? (
                       <a
                         href={hit.url}
@@ -426,45 +476,56 @@ function TraceMetadata({ metadata }: { metadata?: Record<string, unknown> }) {
                   </div>
                 );
               })}
+            </div>
+          ) : null}
+          {decisionSource ? (
+            <p className="min-w-0">
+              <span className="font-medium text-slate-800">决策方式：</span>
+              <span
+                className={`ml-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                  decisionSource === 'llm'
+                    ? 'bg-blue-100 text-blue-700'
+                    : decisionSource === 'fallback'
+                      ? 'bg-amber-100 text-amber-700'
+                      : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                {decisionSource === 'llm' ? 'LLM' : decisionSource === 'fallback' ? '兜底' : '启发式'}
+              </span>
+            </p>
+          ) : null}
+          {planObjective ? (
+            <p className="min-w-0">
+              <span className="font-medium text-slate-800">考察目标：</span>
+              {planObjective}
+              {planStepIndex !== null ? <span className="text-slate-400">（第 {planStepIndex + 1} 步）</span> : null}
+            </p>
+          ) : null}
+          {coverage !== null ? (
+            <div className="flex items-center gap-2">
+              <span className="font-medium text-slate-800">能力覆盖：</span>
+              <div className="h-1.5 flex-1 rounded-full bg-slate-200">
+                <div
+                  className="h-full rounded-full bg-emerald-500"
+                  style={{ width: `${Math.round(coverage * 100)}%` }}
+                />
+              </div>
+              <span className="text-slate-500">{Math.round(coverage * 100)}%</span>
+            </div>
+          ) : null}
+          {score !== null ? (
+            <p className="min-w-0">
+              <span className="font-medium text-slate-800">评分：</span>
+              <span className={score >= 70 ? 'text-emerald-700' : 'text-amber-700'}>{score} 分</span>
+              {covered ? <span className="ml-2 text-slate-500">· {covered}</span> : null}
+            </p>
+          ) : covered ? (
+            <p className="min-w-0">
+              <span className="font-medium text-slate-800">覆盖：</span>
+              {covered}
+            </p>
+          ) : null}
         </div>
-      ) : null}
-      {decisionSource ? (
-        <p className="min-w-0">
-          <span className="font-medium text-slate-800">决策方式：</span>
-          <span className={`ml-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
-            decisionSource === 'llm' ? 'bg-blue-100 text-blue-700' : decisionSource === 'fallback' ? 'bg-amber-100 text-amber-700' : 'bg-slate-100 text-slate-600'
-          }`}>{decisionSource === 'llm' ? 'LLM' : decisionSource === 'fallback' ? '兜底' : '启发式'}</span>
-        </p>
-      ) : null}
-      {planObjective ? (
-        <p className="min-w-0">
-          <span className="font-medium text-slate-800">考察目标：</span>
-          {planObjective}
-          {planStepIndex !== null ? <span className="text-slate-400">（第 {planStepIndex + 1} 步）</span> : null}
-        </p>
-      ) : null}
-      {coverage !== null ? (
-        <div className="flex items-center gap-2">
-          <span className="font-medium text-slate-800">能力覆盖：</span>
-          <div className="h-1.5 flex-1 rounded-full bg-slate-200">
-            <div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.round(coverage * 100)}%` }} />
-          </div>
-          <span className="text-slate-500">{Math.round(coverage * 100)}%</span>
-        </div>
-      ) : null}
-      {score !== null ? (
-        <p className="min-w-0">
-          <span className="font-medium text-slate-800">评分：</span>
-          <span className={score >= 70 ? 'text-emerald-700' : 'text-amber-700'}>{score} 分</span>
-          {covered ? <span className="ml-2 text-slate-500">· {covered}</span> : null}
-        </p>
-      ) : covered ? (
-        <p className="min-w-0">
-          <span className="font-medium text-slate-800">覆盖：</span>
-          {covered}
-        </p>
-      ) : null}
-    </div>
       ) : null}
     </div>
   );
@@ -574,7 +635,11 @@ export function TraceTimeline({
     return () => window.clearInterval(intervalId);
   }, [expectedSteps.length, isRunning]);
 
-  const items = useMemo<Array<TraceStep & { displayStatus: TimelineStatus } | (Omit<TraceStep, 'status'> & { displayStatus: TimelineStatus })>>(() => {
+  const items = useMemo<
+    Array<
+      (TraceStep & { displayStatus: TimelineStatus }) | (Omit<TraceStep, 'status'> & { displayStatus: TimelineStatus })
+    >
+  >(() => {
     if (trace.length) {
       return trace.map((item) => ({
         ...item,
@@ -618,7 +683,11 @@ export function TraceTimeline({
   const workedLabel = isRunning ? '正在处理中…' : `处理耗时 ${formatDuration(durationMs)}`;
 
   return (
-    <Collapsible.Root open={open} onOpenChange={setOpen} className="min-w-0 max-w-full overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-50/80">
+    <Collapsible.Root
+      open={open}
+      onOpenChange={setOpen}
+      className="min-w-0 max-w-full overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-50/80"
+    >
       <Collapsible.Trigger className="flex w-full min-w-0 items-center justify-between gap-3 px-5 py-4 text-left transition hover:bg-white/70">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -661,12 +730,12 @@ export function TraceTimeline({
               <div className="min-w-0 max-w-full overflow-hidden rounded-xl border border-slate-200/80 bg-white/85 p-4 shadow-sm shadow-slate-100/80">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 space-y-1">
-                    <p className="text-sm font-semibold text-slate-900 [overflow-wrap:anywhere]">{STEP_LABELS[item.step] ?? item.step}</p>
+                    <p className="text-sm font-semibold text-slate-900 [overflow-wrap:anywhere]">
+                      {STEP_LABELS[item.step] ?? item.step}
+                    </p>
                     <p className="text-sm leading-6 text-slate-600 [overflow-wrap:anywhere]">{item.summary}</p>
                   </div>
-                  <Badge variant={statusVariant(item.displayStatus)}>
-                    {statusLabel(item.displayStatus)}
-                  </Badge>
+                  <Badge variant={statusVariant(item.displayStatus)}>{statusLabel(item.displayStatus)}</Badge>
                 </div>
 
                 {item.toolCalls.length ? (
