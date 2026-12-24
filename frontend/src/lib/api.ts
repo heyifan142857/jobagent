@@ -23,7 +23,9 @@ import type {
   WorkflowResponse,
 } from './types';
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
+const CONFIGURED_API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '');
+// 开发环境统一走 Vite /api 代理（支持局域网/手机访问且不触发浏览器跨域）；生产环境默认同源 /api，可通过 VITE_API_BASE_URL 指定独立后端域名
+const API_BASE = import.meta.env.DEV ? '' : CONFIGURED_API_BASE;
 const DEFAULT_TIMEOUT_MS = 90_000;
 const UPLOAD_TIMEOUT_MS = 120_000;
 const STREAM_CONNECT_TIMEOUT_MS = 60_000;
