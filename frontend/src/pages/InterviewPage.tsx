@@ -1,27 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
-import {
-  Archive,
-  ArrowLeft,
-  ArrowRight,
-  Building2,
-  FileText,
-  History,
-  Loader2,
-  MessageSquareMore,
-  RefreshCcw,
-} from 'lucide-react';
-
-import { FileDropzone } from '../components/FileDropzone';
-import { PendingUpdateCard } from '../components/PendingUpdateCard';
-import { SearchableSelect } from '../components/SearchableSelect';
-import { TraceTimeline } from '../components/TraceTimeline';
-import { Badge } from '../components/ui/badge';
-import { Button } from '../components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card';
-import { Label } from '../components/ui/label';
-import { Textarea } from '../components/ui/textarea';
-import { VoiceInputButton } from '../components/VoiceInputButton';
+import { ActiveInterviewCard } from '@/features/interview/components/ActiveInterviewCard';
+import { InterviewHistorySection } from '@/features/interview/components/InterviewHistorySection';
+import { upsertTraceStep } from '@/lib/utils';
+import { FileDropzone } from '@/components/FileDropzone';
+import { SearchableSelect } from '@/components/SearchableSelect';
+import { TraceTimeline } from '@/components/TraceTimeline';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import {
   abandonChatInterviewSession,
   archiveInterviewSession,
@@ -34,109 +21,48 @@ import {
   parseResumeUpload,
   replyInterviewStream,
   startInterviewStream,
-} from '../lib/api';
-import { removeSessionFile, readSessionFile, writeSessionFile } from '../lib/fileSession';
-import { appendInterviewOpeningQuestion, readInterviewOpeningHistory } from '../lib/interviewOpeningHistory';
-import { useChatProfile, useChatSessionId, useWorkflowResumeSyncTick } from '../lib/chatContext';
-import { readSessionState } from '../lib/sessionState';
-import { WORKFLOW_STORE_KEYS } from '../lib/syncWorkflowStoresFromChatResume';
-import { normalizeTargetRole } from '../lib/targetRole';
+} from '@/lib/api';
+import { readSessionFile, removeSessionFile, writeSessionFile } from '@/lib/fileSession';
+import { appendInterviewOpeningQuestion, readInterviewOpeningHistory } from '@/lib/interviewOpeningHistory';
+import { useChatProfile, useChatSessionId, useWorkflowResumeSyncTick } from '@/lib/chatContext';
+import { readSessionState, useSessionState } from '@/lib/sessionState';
+import { WORKFLOW_STORE_KEYS } from '@/lib/syncWorkflowStoresFromChatResume';
+import { normalizeTargetRole } from '@/lib/targetRole';
 import {
   buildCandidateProfile,
   buildManualCandidateProfile,
   buildResumeText,
   getJobOptions,
   getRoleOptions,
-} from '../lib/profile';
-import { useSessionState } from '../lib/sessionState';
-import type {
-  InterviewResponse,
-  InterviewSessionSummary,
-  JobSummary,
-  PendingMemoryUpdate,
-  ResumeAsset,
-  ResumeUploadResponse,
-  TraceStep,
-} from '../lib/types';
+} from '@/lib/profile';
+import {
+  type InterviewResponse,
+  type InterviewSessionSummary,
+  type JobSummary,
+  type PendingMemoryUpdate,
+  type ResumeAsset,
+  type ResumeUploadResponse,
+  type TraceStep,
+} from '@/lib/types';
+import {
+  CHAT_INTERVIEW_LINK_KEY,
+  MAX_INTERVIEW_ROUNDS,
+  MIN_INTERVIEW_ROUNDS,
+  clampInterviewRounds,
+  interviewLaunchPromises,
+  interviewUploadFileKey,
+  isInterviewInProgress,
+  launchSessionStorageKey,
+  normalizeInterviewStatus,
+  resumeAssetBody,
+  resumeAssetTitle,
+  withNormalizedInterviewStatus,
+} from '@/features/interview/utils';
+import type { ChatInterviewState } from '@/features/interview/utils';
 
-type RecommendedInterviewType = 'simple' | 'project_deep_dive' | 'technical_basic' | 'behavioral' | 'system_design';
-
-type ChatInterviewState = {
-  fromChat?: boolean;
-  reset?: boolean;
-  chatSessionId?: number;
-  targetRole?: string;
-  resumeText?: string;
-  skills?: string[];
-  interviewData?: InterviewResponse;
-  launchMode?: 'page_structured';
-  originalPrompt?: string;
-  interviewLaunchId?: string;
-  recommendedInterviewType?: RecommendedInterviewType;
-  recommendedInterviewReason?: string;
-  recommendedRounds?: number;
-  recommendedFocusInstructions?: string[];
-  recommendedCustomInstructions?: string;
-  recommendedTargetCompany?: string;
-  recommendedUseInterviewMemory?: boolean;
-  targetJobId?: string;
-  matchedJob?: { id: string; title: string; company: string; city: string };
-};
-
-const MIN_INTERVIEW_ROUNDS = 3;
-const MAX_INTERVIEW_ROUNDS = 20;
-
-function clampInterviewRounds(value: number) {
-  if (!Number.isFinite(value)) return 5;
-  return Math.max(MIN_INTERVIEW_ROUNDS, Math.min(MAX_INTERVIEW_ROUNDS, Math.round(value)));
-}
-import { upsertTraceStep } from '../lib/utils';
-import { toDisplayString } from '../lib/utils';
-const interviewUploadFileKey = 'jobagent:interview:selectedUploadFile';
-/** 从助手跳入面试页时缓存 chatSessionId，面试结束后用于清除助手侧「进行中」面试 */
-const CHAT_INTERVIEW_LINK_KEY = 'jobagent:interview:linkedChatSessionId';
-const interviewLaunchPromises = new Map<string, Promise<InterviewResponse>>();
-
-function launchSessionStorageKey(launchId: string) {
-  return `jobagent:interview:launch:${launchId}:sessionId`;
-}
-
-function resumeAssetTitle(asset: ResumeAsset): string {
-  return (
-    asset.title ||
-    asset.fileName ||
-    `${asset.sourceType === 'GENERATED_OPTIMIZED' ? '优化简历' : '历史简历'} #${asset.id}`
-  );
-}
-
-function resumeAssetBody(asset: ResumeAsset): string {
-  return asset.renderedMarkdown || asset.originalContent || '';
-}
-
-function interviewTitle(item: InterviewSessionSummary | InterviewResponse): string {
-  return item.title || item.planSummary || `模拟面试 #${item.sessionId}`;
-}
-
-function normalizeInterviewStatus(status: unknown): InterviewResponse['status'] {
-  const normalized = toDisplayString(status).trim().toLowerCase().replace(/-/g, '_');
-  if (['completed', 'complete', 'finished', 'done'].includes(normalized)) {
-    return 'completed';
-  }
-  if (['abandoned', 'abandon', 'cancelled', 'canceled', 'closed'].includes(normalized)) {
-    return 'abandoned';
-  }
-  return 'in_progress';
-}
-
-function withNormalizedInterviewStatus<T extends { status: unknown }>(
-  item: T,
-): Omit<T, 'status'> & { status: InterviewResponse['status'] } {
-  return { ...item, status: normalizeInterviewStatus(item.status) };
-}
-
-function isInterviewInProgress(session: { status: unknown } | null | undefined): boolean {
-  return Boolean(session) && normalizeInterviewStatus(session?.status) === 'in_progress';
-}
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { ArrowRight } from 'lucide-react';
 
 export function InterviewPage() {
   const location = useLocation();
@@ -877,147 +803,19 @@ export function InterviewPage() {
             </div>
           </CardHeader>
           <CardContent className="min-w-0 space-y-6">
-            <section className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50/80 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <button
-                  type="button"
-                  className="flex items-center gap-2 text-left"
-                  onClick={() => setShowHistoryPanel((v) => !v)}
-                >
-                  <span className={showHistoryPanel ? 'rotate-90 transition-transform' : 'transition-transform'}>
-                    <ArrowRight className="size-3.5 text-slate-400" />
-                  </span>
-                  <p className="text-sm font-semibold text-slate-950">历史资料</p>
-                </button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void refreshHistoryAssets()}
-                  disabled={historyLoading}
-                >
-                  <RefreshCcw className="size-4" />
-                  {historyLoading ? '刷新中' : '刷新'}
-                </Button>
-              </div>
-              {!showHistoryPanel ? (
-                <p className="mt-2 text-xs text-slate-400">点击展开查看历史简历和面试记录</p>
-              ) : (
-                <div className="mt-4 grid gap-4 lg:grid-cols-2">
-                  <div className="min-w-0">
-                    <div className="mb-2 flex items-center gap-2 text-xs font-medium text-slate-500">
-                      <FileText className="size-4" />
-                      历史简历
-                    </div>
-                    <div className="grid max-h-72 gap-2 overflow-y-auto pr-1">
-                      {resumeAssets.length ? (
-                        resumeAssets.map((asset) => (
-                          <button
-                            key={asset.id}
-                            type="button"
-                            className={`rounded-2xl border bg-white p-3 text-left ${
-                              selectedResumeAssetId === asset.id
-                                ? 'border-amber-300 bg-amber-50/70'
-                                : 'border-slate-200'
-                            }`}
-                            onClick={() => applyResumeAsset(asset)}
-                          >
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="truncate text-sm font-medium text-slate-900">
-                                {resumeAssetTitle(asset)}
-                              </span>
-                              {asset.isDefault ? <Badge variant="success">默认</Badge> : null}
-                            </div>
-                            <p className="mt-1 line-clamp-1 text-xs text-slate-500">
-                              {asset.targetRole ||
-                                asset.targetJobId ||
-                                (asset.createdAt ? `创建于 ${asset.createdAt.slice(0, 10)}` : '历史版本')}
-                            </p>
-                          </button>
-                        ))
-                      ) : (
-                        <p className="rounded-2xl border border-dashed border-slate-200 bg-white px-3 py-4 text-sm text-slate-400">
-                          {historyLoading ? '正在加载历史简历…' : '暂无历史简历'}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="min-w-0">
-                    <div className="mb-2 flex items-center gap-2 text-xs font-medium text-slate-500">
-                      <History className="size-4" />
-                      历史面试
-                    </div>
-                    <div className="grid max-h-72 gap-2 overflow-y-auto pr-1">
-                      {interviewHistory.length ? (
-                        interviewHistory.map((item) => (
-                          <div
-                            key={item.sessionId}
-                            className="grid gap-2 rounded-2xl border border-slate-200 bg-white p-3"
-                          >
-                            <button
-                              type="button"
-                              className="min-w-0 text-left"
-                              onClick={() => void handleLoadInterview(item.sessionId)}
-                            >
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="truncate text-sm font-medium text-slate-900">
-                                  {interviewTitle(item)}
-                                </span>
-                                <Badge
-                                  variant={
-                                    item.status === 'completed'
-                                      ? 'success'
-                                      : item.status === 'abandoned'
-                                        ? 'secondary'
-                                        : 'accent'
-                                  }
-                                >
-                                  {item.status === 'completed'
-                                    ? '已完成'
-                                    : item.status === 'abandoned'
-                                      ? '已放弃'
-                                      : '进行中'}
-                                </Badge>
-                              </div>
-                              <p className="mt-1 text-xs text-slate-500">
-                                {item.overallScore != null ? `评分 ${item.overallScore}` : '暂无评分'}
-                                {item.updatedAt ? ` · ${item.updatedAt.slice(0, 10)}` : ''}
-                              </p>
-                            </button>
-                            <div className="flex gap-2">
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                onClick={() => void handleLoadInterview(item.sessionId)}
-                                disabled={historyActionId === item.sessionId}
-                              >
-                                载入
-                              </Button>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                onClick={() => void handleArchiveInterview(item.sessionId)}
-                                disabled={historyActionId === item.sessionId}
-                                title="归档面试"
-                              >
-                                <Archive className="size-4" />
-                              </Button>
-                            </div>
-                          </div>
-                        ))
-                      ) : (
-                        <p className="rounded-2xl border border-dashed border-slate-200 bg-white px-3 py-4 text-sm text-slate-400">
-                          {historyLoading ? '正在加载历史面试…' : '暂无历史面试'}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </section>
+            <InterviewHistorySection
+              applyResumeAsset={applyResumeAsset}
+              handleArchiveInterview={handleArchiveInterview}
+              handleLoadInterview={handleLoadInterview}
+              historyActionId={historyActionId}
+              historyLoading={historyLoading}
+              interviewHistory={interviewHistory}
+              refreshHistoryAssets={refreshHistoryAssets}
+              resumeAssets={resumeAssets}
+              selectedResumeAssetId={selectedResumeAssetId}
+              setShowHistoryPanel={setShowHistoryPanel}
+              showHistoryPanel={showHistoryPanel}
+            />
 
             {showForm && (
               <>
@@ -1399,273 +1197,23 @@ export function InterviewPage() {
             );
           })()}
 
-          <Card className="min-w-0 overflow-hidden">
-            <CardHeader>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <CardTitle>面试对话</CardTitle>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-xs text-slate-500"
-                  onClick={() => setShowAllHistory((v) => !v)}
-                >
-                  {showAllHistory ? '收起历史 ▲' : '展开全部 ▼'}
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent className="grid min-w-0 gap-4">
-              <div className="min-w-0 space-y-3 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50/85 p-4">
-                {(showAllHistory ? session.turns : session.turns.slice(-4)).map((turn, index) => {
-                  const evaluation = turn.evaluation;
-                  const missingPoints = evaluation?.missingPoints ?? [];
-                  if (turn.speaker === 'agent' && turn.score != null) {
-                    return (
-                      <article
-                        key={`${turn.speaker}-${index}`}
-                        className="min-w-0 overflow-hidden rounded-[18px] border border-amber-200 bg-amber-50/90 px-4 py-3 text-sm text-amber-950"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <div className="flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900">
-                              <svg className="size-4" viewBox="0 0 20 20" fill="none">
-                                <circle cx="10" cy="10" r="8" stroke="currentColor" strokeWidth="2" opacity="0.25" />
-                                <circle
-                                  cx="10"
-                                  cy="10"
-                                  r="8"
-                                  stroke="currentColor"
-                                  strokeWidth="2"
-                                  strokeDasharray={`${(turn.score / 10) * 50.27} 50.27`}
-                                  strokeLinecap="round"
-                                  transform="rotate(-90 10 10)"
-                                />
-                              </svg>
-                              {turn.score}
-                            </div>
-                            {evaluation?.covered != null ? (
-                              <Badge variant={evaluation.covered ? 'success' : 'secondary'}>
-                                {evaluation.covered ? '已覆盖' : '需补充'}
-                              </Badge>
-                            ) : null}
-                          </div>
-                          {missingPoints.length ? (
-                            <span className="text-xs text-amber-700">缺失 {missingPoints.length} 项</span>
-                          ) : null}
-                        </div>
-                        <p className="mt-3 whitespace-pre-wrap break-words leading-6 [overflow-wrap:anywhere]">
-                          {turn.content}
-                        </p>
-                        {missingPoints.length ? (
-                          <div className="mt-3 flex flex-wrap gap-2">
-                            {missingPoints.map((item) => (
-                              <Badge
-                                key={item}
-                                variant="secondary"
-                                className="max-w-full whitespace-normal break-words text-left [overflow-wrap:anywhere]"
-                              >
-                                {item}
-                              </Badge>
-                            ))}
-                          </div>
-                        ) : null}
-                        {evaluation?.evidenceSummary ? (
-                          <p className="mt-3 max-h-24 overflow-y-auto whitespace-pre-wrap break-words text-xs leading-5 text-amber-800 [overflow-wrap:anywhere]">
-                            证据：{evaluation.evidenceSummary}
-                          </p>
-                        ) : null}
-                        {evaluation?.nextProbe ? (
-                          <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-5 text-amber-800 [overflow-wrap:anywhere]">
-                            下一问重点：{evaluation.nextProbe}
-                          </p>
-                        ) : null}
-                      </article>
-                    );
-                  }
-                  return (
-                    <article
-                      key={`${turn.speaker}-${index}`}
-                      className={`min-w-0 overflow-hidden rounded-xl px-4 py-3 text-sm leading-6 ${
-                        turn.speaker === 'agent'
-                          ? 'bg-white text-slate-700 shadow-sm shadow-slate-100'
-                          : 'ml-8 bg-blue-50 text-blue-900 shadow-sm shadow-blue-100/50'
-                      }`}
-                    >
-                      <div className="mb-2 flex items-center gap-2">
-                        {turn.speaker === 'agent' ? (
-                          <MessageSquareMore className="size-4 text-slate-400" />
-                        ) : (
-                          <Building2 className="size-4 text-blue-400" />
-                        )}
-                        <strong className="text-sm">{turn.speaker === 'agent' ? '面试官' : '你'}</strong>
-                      </div>
-                      <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{turn.content}</p>
-                      {turn.feedback ? (
-                        <p className="mt-2 whitespace-pre-wrap break-words text-xs opacity-80 [overflow-wrap:anywhere]">
-                          {turn.feedback}
-                        </p>
-                      ) : null}
-                    </article>
-                  );
-                })}
-              </div>
-
-              {sessionStatus === 'in_progress' ? (
-                <>
-                  <div className="space-y-3">
-                    <Label htmlFor="interview-answer">你的回答</Label>
-                    <div className="flex gap-2">
-                      <VoiceInputButton
-                        onTranscription={(text) => setAnswer((prev) => prev + text)}
-                        disabled={loadingAction}
-                      />
-                      <Textarea
-                        id="interview-answer"
-                        placeholder="尽量结合项目经历、你的职责和结果来回答。"
-                        value={answer}
-                        onChange={(event) => setAnswer(event.target.value)}
-                        className="flex-1"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap gap-3">
-                    <Button onClick={() => handleReply('continue')} disabled={loadingAction}>
-                      {loadingAction && replyMode === 'continue' ? '正在生成下一题…' : '提交并继续'}
-                    </Button>
-                    <Button variant="secondary" onClick={() => handleReply('finish')} disabled={loadingAction}>
-                      {loadingAction && replyMode === 'finish' ? '正在生成复盘…' : '提交并结束'}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => void handleEarlyExit()}
-                      disabled={loadingAction}
-                      title="结束当前面试，不提交当前回答，直接生成复盘"
-                    >
-                      {loadingAction && replyMode === 'early' ? '正在生成复盘…' : '结束面试'}
-                    </Button>
-                  </div>
-                </>
-              ) : null}
-
-              <div className="grid gap-4 md:grid-cols-2">
-                <article className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-5">
-                  <p className="text-sm font-semibold text-slate-950">当前状态</p>
-                  <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-slate-600 [overflow-wrap:anywhere]">
-                    {session.planSummary}
-                  </p>
-                  <div className="mt-4 flex items-center gap-2">
-                    {session.overallScore != null ? (
-                      <div className="flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1.5 text-sm font-semibold text-emerald-900">
-                        <svg className="size-5" viewBox="0 0 20 20" fill="none">
-                          <circle cx="10" cy="10" r="8" stroke="currentColor" strokeWidth="2" opacity="0.2" />
-                          <circle
-                            cx="10"
-                            cy="10"
-                            r="8"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeDasharray={`${(session.overallScore / 10) * 50.27} 50.27`}
-                            strokeLinecap="round"
-                            transform="rotate(-90 10 10)"
-                          />
-                        </svg>
-                        {session.overallScore}
-                      </div>
-                    ) : (
-                      <span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-500">
-                        暂无评分
-                      </span>
-                    )}
-                    <Badge variant={sessionStatus === 'abandoned' ? 'secondary' : 'success'}>
-                      {sessionStatus === 'completed' ? '已完成' : sessionStatus === 'abandoned' ? '已放弃' : '进行中'}
-                    </Badge>
-                  </div>
-                </article>
-
-                {session.reflection ? (
-                  <article className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 p-5">
-                    <p className="text-sm font-semibold text-slate-950">面试复盘</p>
-                    {session.reflection.weakPoints.length > 0 ? (
-                      <div className="mt-4 flex flex-wrap gap-2">
-                        {session.reflection.weakPoints.map((item) => (
-                          <Badge
-                            key={item}
-                            variant="accent"
-                            className="max-w-full whitespace-normal break-words text-left [overflow-wrap:anywhere]"
-                          >
-                            {item}
-                          </Badge>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="mt-3 text-sm text-slate-500">本次没有发现明确薄弱点。</p>
-                    )}
-                    <p className="mt-4 whitespace-pre-wrap break-words text-sm leading-6 text-slate-600 [overflow-wrap:anywhere]">
-                      {session.reflection.suggestions}
-                    </p>
-                    <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-slate-600 [overflow-wrap:anywhere]">
-                      {session.reflection.nextFocus}
-                    </p>
-                  </article>
-                ) : null}
-              </div>
-
-              {(session.warnings ?? []).length ? (
-                <div className="min-w-0 overflow-hidden rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900 break-words [overflow-wrap:anywhere]">
-                  {(session.warnings ?? []).join('；')}
-                </div>
-              ) : null}
-
-              {sessionStatus === 'completed' ? (
-                pendingLoading ? (
-                  <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50/80 px-5 py-4 text-sm text-slate-500">
-                    <Loader2 className="size-4 animate-spin" />
-                    正在检查长期记忆更新…
-                  </div>
-                ) : pendingUpdates.length > 0 ? (
-                  <div className="min-w-0 overflow-hidden rounded-2xl border border-emerald-200 bg-emerald-50/80 p-5">
-                    <p className="text-sm font-semibold text-emerald-950">本次面试可更新长期记忆</p>
-                    <p className="mt-1 text-xs text-emerald-700">以下建议来自本次面试复盘，确认后写入长期画像。</p>
-                    <div className="mt-3 grid min-w-0 gap-3">
-                      {pendingUpdates.map((item) => (
-                        <PendingUpdateCard
-                          key={item.id}
-                          item={item}
-                          onDecided={(id) => setPendingUpdates((prev) => prev.filter((p) => p.id !== id))}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                ) : null
-              ) : null}
-
-              {fromChat ? (
-                <Button
-                  size="lg"
-                  variant="accent"
-                  onClick={() =>
-                    navigate('/chat', {
-                      state: {
-                        fromChat: true,
-                        interviewResult:
-                          sessionStatus === 'completed'
-                            ? {
-                                status: sessionStatus,
-                                overallScore: session.overallScore ?? null,
-                                reflection: session.reflection ?? undefined,
-                              }
-                            : undefined,
-                      },
-                    })
-                  }
-                >
-                  <ArrowLeft className="size-4" />
-                  返回对话继续
-                </Button>
-              ) : null}
-            </CardContent>
-          </Card>
+          <ActiveInterviewCard
+            answer={answer}
+            fromChat={fromChat}
+            handleEarlyExit={handleEarlyExit}
+            handleReply={handleReply}
+            loadingAction={loadingAction}
+            navigate={navigate}
+            pendingLoading={pendingLoading}
+            pendingUpdates={pendingUpdates}
+            replyMode={replyMode}
+            session={session}
+            sessionStatus={sessionStatus}
+            setAnswer={setAnswer}
+            setPendingUpdates={setPendingUpdates}
+            setShowAllHistory={setShowAllHistory}
+            showAllHistory={showAllHistory}
+          />
         </div>
       ) : (
         <Card>
