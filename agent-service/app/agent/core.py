@@ -5,6 +5,7 @@ import logging
 import re
 from collections.abc import Iterable, Iterator
 from typing import Any
+from uuid import uuid4
 
 from .context import AgentContext
 from .context_adapter import ChatContextAdapter
@@ -698,7 +699,9 @@ class AgentCore(BaseAgentRuntime):
                 tool_result = self._execute_tool(tool_name, resolved_args, context)
             if self._tool_requires_confirmation(tool_result):
                 result_label = self._summarize_tool_result(tool_name, tool_result)
+                confirmation_id = uuid4().hex
                 context.pending_tool_confirmation = {
+                    "confirmationId": confirmation_id,
                     "tool": tool_name,
                     "arguments": resolved_args,
                     "risk": tool_result.get("risk") if isinstance(tool_result, dict) else None,
@@ -731,6 +734,7 @@ class AgentCore(BaseAgentRuntime):
                     actions=[
                         ChatAction(
                             actionType=f"confirm_tool:{tool_name}",
+                            confirmationId=confirmation_id,
                             description=f"确认执行{self._workflow_label(tool_name)}",
                         )
                     ],
@@ -1013,9 +1017,12 @@ class AgentCore(BaseAgentRuntime):
         pending = context.pending_tool_confirmation or {}
         tool_name = str(pending.get("tool") or "")
         expected_action_type = f"confirm_tool:{tool_name}" if tool_name else ""
-        if not tool_name or action_type != expected_action_type or not self.registry.has(tool_name):
+        if (
+            not tool_name or action_type != expected_action_type or not self.registry.has(tool_name)
+            or not pending.get("confirmationId")
+            or confirmed_action.get("confirmationId") != pending["confirmationId"]
+        ):
             reply_text = "没有找到可确认的待执行工具，请重新发起操作。"
-            context.pending_tool_confirmation = None
             context.add_assistant_message(reply_text)
             yield from self._stream_answer_chunks(preamble_traces or [], self._chunk_text(reply_text))
             yield "result", ChatResponse(

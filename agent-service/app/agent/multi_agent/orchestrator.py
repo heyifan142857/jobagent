@@ -188,6 +188,7 @@ def _filter_actions_for_plan(actions: list[Any], planned_kinds: set[str]) -> lis
         a for a in actions
         if _action_type(a) in allowed
         or _action_type(a).startswith(_HANDOFF_ACTION_PREFIX)
+        or (_action_type(a).startswith("confirm_tool:") and getattr(a, "confirmation_id", None))
     ]
 
 
@@ -942,11 +943,22 @@ class MultiAgentOrchestrator:
     def run_with_plan(
         self, context: AgentContext, message: str
     ) -> Iterator[tuple[str, TraceStep | ChatResponse | str]]:
-        """Execute using multi-task IntentPlan (new path).
+        """Commit only the public answer, before the caller persists the turn."""
+        context.defer_assistant_messages = True
+        try:
+            for event, payload in self._execute_plan(context, message):
+                if event == "result" and isinstance(payload, ChatResponse):
+                    context.defer_assistant_messages = False
+                    context.add_assistant_message(payload.message)
+                    yield event, payload
+                    return
+                yield event, payload
+        finally:
+            context.defer_assistant_messages = False
 
-        Plans intent, builds stages, runs each stage, and emits a single
-        merged ChatResponse at the end.  Falls back to run() on failure.
-        """
+    def _execute_plan(
+        self, context: AgentContext, message: str
+    ) -> Iterator[tuple[str, TraceStep | ChatResponse | str]]:
         context.add_user_message(message)
         warnings = list(self.engine.warnings())
 
@@ -1024,6 +1036,7 @@ class MultiAgentOrchestrator:
         all_traces: list[TraceStep] = []
         current_research_sources: list[dict] = []
 
+        workflow_reply = None
         for stage in stages:
             _is_visible = stage.owner == "answer"
             stage_result_payload: ChatResponse | None = None
@@ -1046,6 +1059,34 @@ class MultiAgentOrchestrator:
                     yield event, payload
             if stage.owner != "answer":
                 _record_stage_result(stage, context, stage_result_payload)
+            if stage_result_payload is not None:
+                if stage.owner in {"workflow", "orchestrator"}:
+                    workflow_reply = stage_result_payload
+                if any(a.action_type.startswith("confirm_tool:") for a in stage_result_payload.actions):
+                    # Suspend dependent work until the user confirms this exact request.
+                    workflow_reply = stage_result_payload
+                    break
+
+        # A standalone workflow already has an answer. Do not replace it with
+        # a second, generic chat response or bury a pending confirmation.
+        substantive = [s for s in stages if s.task_kind not in {"memory_context", "direct_reply"}]
+        if workflow_reply is not None and (
+            len(substantive) == 1
+            or any(a.action_type.startswith("confirm_tool:") for a in workflow_reply.actions)
+        ):
+            sources = _merge_sources(workflow_reply.sources, current_research_sources)
+            workflow_reply.message = ensure_source_links(workflow_reply.message, sources)
+            workflow_reply.sources = sources
+            workflow_reply.actions = _filter_actions_for_plan(accumulated_actions, planned_kinds)
+            workflow_reply.match = accumulated_match
+            workflow_reply.resume = accumulated_resume
+            workflow_reply.interview = accumulated_interview
+            workflow_reply.trace = all_traces
+            workflow_reply.active_specialist = "orchestrator"
+            record_active_specialist(context, "orchestrator")
+            yield "delta", workflow_reply.message
+            yield "result", workflow_reply
+            return
 
         # ── Generate and merge final reply ───────────────────────────
         final_stage = replace(

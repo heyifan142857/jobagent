@@ -440,6 +440,7 @@ export type PlannedTraceStep = {
 };
 
 export type ChatAction = {
+  confirmationId?: string | null;
   actionType: string;
   description: string;
   interviewConfig?: {

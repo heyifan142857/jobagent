@@ -96,7 +96,12 @@ class AgentContext:
     def add_user_message(self, content: str) -> None:
         self._add_dialogue("user", content)
 
+    # Turn-local ownership flag, deliberately excluded from persisted context.
+    defer_assistant_messages: bool = field(default=False, init=False, repr=False)
+
     def add_assistant_message(self, content: str) -> None:
+        if self.defer_assistant_messages:
+            return
         self._add_dialogue("assistant", content)
 
     def _add_dialogue(self, role: Literal["user", "assistant"], content: str) -> None:

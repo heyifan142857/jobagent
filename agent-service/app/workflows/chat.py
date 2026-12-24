@@ -1,6 +1,7 @@
 import logging
 import threading
 import uuid
+from weakref import WeakValueDictionary
 from collections.abc import Iterator
 from typing import Any
 
@@ -22,18 +23,19 @@ _user_requests_exit_interview = user_requests_exit_interview
 
 
 # ── Per-session lock ──────────────────────────────────────────────────────
-_session_locks: dict[int, threading.Lock] = {}
+# Holders and waiters keep strong references until they leave the critical section.
+_session_locks = WeakValueDictionary()
 _session_locks_guard = threading.Lock()
-_MAX_SESSION_LOCKS = 512
 
 
 def _acquire_session_lock(session_id: int | None):
     if session_id is None:
         return None
     with _session_locks_guard:
-        if len(_session_locks) > _MAX_SESSION_LOCKS:
-            _session_locks.clear()
-        lock = _session_locks.setdefault(session_id, threading.Lock())
+        lock = _session_locks.get(session_id)
+        if lock is None:
+            lock = threading.Lock()
+            _session_locks[session_id] = lock
     lock.acquire()
     return lock
 

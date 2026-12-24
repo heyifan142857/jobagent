@@ -68,6 +68,24 @@ describe('ChatPage', () => {
     vi.restoreAllMocks();
   });
 
+  it('returns the confirmation ID of the clicked tool action', async () => {
+    const action = { actionType: 'confirm_tool:match_jobs', confirmationId: 'one-use', description: '确认匹配' };
+    const requests: unknown[] = [];
+    fetchMock.mockImplementation((input, init) => {
+      if (!String(input).includes('/api/chat/stream')) return jsonResponse([]);
+      requests.push(JSON.parse(String(init?.body)));
+      return ndjsonResponse([{ event: 'result', result: {
+        message: '请确认', actions: requests.length === 1 ? [action] : [], trace: [], warnings: [],
+      } }]);
+    });
+    renderWithRouter(<ChatPage />);
+    await userEvent.type(await screen.findByPlaceholderText(/告诉我你想做什么/), '帮我匹配{Enter}');
+    await userEvent.click(await screen.findByRole('button', { name: '确认匹配' }));
+    await waitFor(() => expect(requests[1]).toMatchObject({
+      confirmedAction: { actionType: action.actionType, confirmationId: action.confirmationId },
+    }));
+  });
+
   it('renders assistant Markdown instead of plain text', async () => {
     fetchMock.mockImplementation((input) => {
       const url = String(input);

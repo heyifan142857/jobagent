@@ -400,6 +400,7 @@ class ChatRequest(AppModel):
 
 
 class ChatAction(AppModel):
+    confirmation_id: str | None = Field(default=None, alias="confirmationId")
     action_type: str = Field(alias="actionType")
     description: str
     interview_config: dict[str, Any] | None = Field(default=None, alias="interviewConfig")

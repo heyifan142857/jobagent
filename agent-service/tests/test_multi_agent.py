@@ -1047,6 +1047,9 @@ def test_run_with_plan_interview_start_preserves_action():
             break
 
     assert result is not None
+    assert "练习方式" in result.message
+    assert [m["role"] for m in ctx.conversation_messages] == ["user", "assistant"]
+    assert ctx.history[-1]["content"] == ctx.conversation_messages[-1]["content"] == result.message
     actions = result.actions or []
     assert any(a.action_type == "start_interview" for a in actions)
     action = next(a for a in actions if a.action_type == "start_interview")
@@ -1924,3 +1927,48 @@ def test_acceptance_4_rounds_no_source_leakage(monkeypatch: pytest.MonkeyPatch):
         urls = {s.get("url") for s in results[3].sources}
         assert "https://knowledge.example.com" not in urls
         assert "https://webpage.example.com" not in urls
+
+
+def test_pending_confirmation_stops_plan_and_preserves_public_turn(monkeypatch):
+    from app.agent.intent_planner import IntentPlan, PlannedTask
+    from app.agent.multi_agent import orchestrator
+    from app.models import ChatAction
+
+    plan = IntentPlan("匹配后优化", [
+        PlannedTask("job_match", "匹配"),
+        PlannedTask("resume_optimize", "优化"),
+    ])
+    monkeypatch.setattr(orchestrator, "plan_intent", lambda **kwargs: plan)
+    agent = MultiAgentOrchestrator(llm_module.NarrativeEngine())
+    ctx = AgentContext(session_id=1)
+    seen = []
+
+    def stage_events(stage, context, message, warnings):
+        seen.append(stage.task_kind)
+        context.add_assistant_message("内部消息")
+        if stage.task_kind == "job_match":
+            yield "result", ChatResponse(sessionId=1, message="请确认", actions=[
+                ChatAction(actionType="confirm_tool:match_jobs", confirmationId="token", description="确认"),
+            ])
+
+    monkeypatch.setattr(agent, "_run_stage", stage_events)
+    events = list(agent.run_with_plan(ctx, "匹配后优化"))
+    assert seen == ["memory_context", "job_match"]
+    result, = [value for event, value in events if event == "result"]
+    assert result.actions[0].model_dump(by_alias=True)["confirmationId"] == "token"
+    assert "".join(v for e, v in events if e == "delta") == result.message == "请确认"
+    assert [m["content"] for m in ctx.history] == ["匹配后优化", "请确认"]
+    assert not ctx.defer_assistant_messages
+
+
+def test_active_session_lock_survives_many_other_sessions():
+    from app.workflows import chat
+
+    active = chat._acquire_session_lock(1)
+    try:
+        for session_id in range(2, 520):
+            chat._release_session_lock(chat._acquire_session_lock(session_id))
+        assert chat._session_locks[1] is active
+        assert not chat._session_locks[1].acquire(blocking=False)
+    finally:
+        chat._release_session_lock(active)

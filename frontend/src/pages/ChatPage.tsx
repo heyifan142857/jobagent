@@ -34,6 +34,7 @@ type InterviewEntryChoice = {
 };
 
 type ConfirmedChatAction = {
+  confirmationId?: string | null;
   actionType: string;
   deliveryMode?: 'chat_quick' | 'page_structured';
   interviewConfig?: ChatAction['interviewConfig'];
@@ -954,7 +955,7 @@ export function ChatPage() {
     }
     if (action.actionType.startsWith('confirm_tool:')) {
       void handleSend(action.description || '确认执行', {
-        confirmedAction: { actionType: action.actionType },
+        confirmedAction: { actionType: action.actionType, confirmationId: action.confirmationId },
       });
       return;
     }

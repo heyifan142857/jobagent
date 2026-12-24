@@ -437,10 +437,19 @@ class TestAgentCorePlanAndExecute:
         assert ctx.tool_calls[-1]["result"]["requiresConfirmation"] is True
         assert ctx.pending_tool_confirmation["tool"] == "apply_zizai_job"
 
+        token = result.actions[0].confirmation_id
+        assert token and token == ctx.pending_tool_confirmation["confirmationId"]
+        for invalid in (None, "stale"):
+            list(core.run_confirmed_tool(ctx, "确认", {
+                "actionType": "confirm_tool:apply_zizai_job", "confirmationId": invalid,
+            }))
+            assert not called["value"]
+            assert ctx.pending_tool_confirmation["confirmationId"] == token
+
         confirmed_events = list(core.run_confirmed_tool(
             ctx,
             "确认执行自在招聘投递",
-            {"actionType": "confirm_tool:apply_zizai_job"},
+            {"actionType": "confirm_tool:apply_zizai_job", "confirmationId": token},
         ))
         confirmed_result = [p for e, p in confirmed_events if e == "result"][0]
 
