@@ -511,6 +511,7 @@ def _resume_response(candidate_id: int | None, target_job_id: str | None, respon
         "reviewPreviewResume": payload.get("reviewPreviewResume"),
         "reviewSessionId": payload.get("reviewSessionId"),
         "optimizationPlan": payload.get("optimizationPlan") or [],
+        "chatContext": payload.get("chatContext"),
     }
 
 
@@ -523,8 +524,26 @@ def _persist_resume_result_to_chat_session(session_id: int | None, response: Any
     context = dict(saved.get("context") or {})
     tool_results = dict(context.get("tool_results") or {})
     payload = response.model_dump(by_alias=True) if hasattr(response, "model_dump") else response
-    tool_results["generate_resume"] = payload
-    context["tool_results"] = tool_results
+    if payload.get("status") == "completed" and payload.get("optimizedResume"):
+        from .agent.context import AgentContext
+
+        agent = AgentContext.from_dict(context)
+        agent.add_tool_result("generate_resume", payload)
+        agent.mark_workflow_completed("generate_resume")
+        pending = tool_results.get("generate_resume") or {}
+        if pending.get("status") == "needs_input":
+            from .agent.tools import _response_generate_resume
+
+            prompt = _response_generate_resume(pending, "")
+            for messages in (agent.history, agent.conversation_messages):
+                for message in reversed(messages):
+                    if message.get("role") == "assistant" and message.get("content") == prompt:
+                        message["content"] = "简历已更新，可以查看修改对照或继续告诉我想改哪里。"
+                        break
+        context.update(agent.to_dict())
+    else:
+        tool_results["generate_resume"] = payload
+        context["tool_results"] = tool_results
     get_backend_store().update_conversation(session_id, context, saved.get("candidateId"))
 
 

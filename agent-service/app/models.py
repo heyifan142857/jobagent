@@ -203,6 +203,8 @@ class ResumeUserInputRequest(AppModel):
     hint: str | None = None
     placeholder: str | None = None
     anchor_text: str | None = Field(default=None, alias="anchorText")
+    answer_options: list[str] = Field(default_factory=list, alias="answerOptions")
+    follow_up_prompts: list[str] = Field(default_factory=list, alias="followUpPrompts")
     project_name: str | None = Field(default=None, alias="projectName")
     project_index: int | None = Field(default=None, alias="projectIndex")
     project_key: str | None = Field(default=None, alias="projectKey")
@@ -292,7 +294,7 @@ class ResumeRequest(AppModel):
     structured_resume_edited: bool = Field(default=False, alias="structuredResumeEdited")
     review_decisions: list[ResumeReviewDecision] = Field(default_factory=list, alias="reviewDecisions")
     user_supplements: list[dict[str, Any]] = Field(default_factory=list, alias="userSupplements")
-    plan_mode: Literal["off", "preview", "continue"] = Field(default="off", alias="planMode")
+    plan_mode: Literal["off", "preview", "continue", "chat"] = Field(default="off", alias="planMode")
     auto_review: bool = Field(default=False, alias="autoReview")
     clarifications: list[ResumeClarification] = Field(default_factory=list)
     edit_instructions: str | None = Field(default=None, alias="editInstructions")
@@ -301,7 +303,15 @@ class ResumeRequest(AppModel):
     review_session_id: str | None = Field(default=None, alias="reviewSessionId")
 
 
+class ResumeChatContext(AppModel):
+    target_role: str = Field(alias="targetRole")
+    target_job_id: str | None = Field(default=None, alias="targetJobId")
+    job_snapshot: dict[str, Any] | None = Field(default=None, alias="jobSnapshot")
+    edit_instructions: str | None = Field(default=None, alias="editInstructions")
+
+
 class ResumeResponse(AppModel):
+    chat_context: ResumeChatContext | None = Field(default=None, alias="chatContext")
     status: Literal["needs_review", "needs_input", "completed"] = "completed"
     structured_resume: StructuredResume = Field(alias="structuredResume")
     base_resume: ResumeVariant = Field(alias="baseResume")

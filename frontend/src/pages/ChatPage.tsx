@@ -9,6 +9,7 @@ import {
   fetchMemoryConfig,
   fetchResumeAssets,
   isAbortError,
+  generateResumeStream,
   parseResumeUpload,
   sendChatStream,
   updateChatSession,
@@ -25,6 +26,7 @@ import {
   type ChatSessionDetail,
   type ChatSessionSummary,
   type ResumeAsset,
+  type ResumeClarification,
   type ResumeUploadResponse,
   type TraceStep,
 } from '@/lib/types';
@@ -1035,6 +1037,57 @@ export function ChatPage() {
     [setMessages, setStreamTrace],
   );
 
+  async function answerResumeQuestions(index: number, answers: ResumeClarification[]) {
+    const draft = messages[index]?.resumeData;
+    if (!draft || loading || loadingSession || chatStreamAbortRef.current) return;
+    const controller = new AbortController();
+    chatStreamAbortRef.current = controller;
+    setLoading(true);
+    setStreamTrace([]);
+    const structured = draft.structuredResume;
+    const { targetRole, ...context } = draft.chatContext ?? {};
+    try {
+      const result = await generateResumeStream(
+        {
+          ...context,
+          candidate: {
+            name: profile.name || '同学',
+            targetRole: targetRole || profile.targetRole,
+            summary: structured.summary,
+            skills: structured.skills,
+            projects: structured.projects,
+          },
+          conversationSessionId: sessionId,
+          resumeText: resumeText || draft.baseResume.markdown,
+          structuredResume: structured,
+          structuredResumeEdited: true,
+          clarifications: answers,
+          phase: 'draft',
+          planMode: 'continue',
+          autoReview: true,
+        },
+        { signal: controller.signal, onTraceStep: step => handleBubbleStreamTrace([step], index) },
+      );
+      if (controller.signal.aborted) throw new Error('已停止改写，可以调整答案后重试。');
+      const markdown = result.optimizedResume?.markdown;
+      if (markdown) setResumeText(markdown);
+      handleBubbleMessageUpdate(index, current => ({
+        ...current,
+        content: markdown ? '简历已更新，可以查看修改对照或继续告诉我想改哪里。' : '请核对下面的简历草稿。',
+        resumeData: result,
+      }));
+      setStreamTrace(result.trace);
+    } catch (cause) {
+      if (controller.signal.aborted || isAbortError(cause)) throw new Error('已停止改写，可以调整答案后重试。');
+      throw cause;
+    } finally {
+      if (chatStreamAbortRef.current === controller) chatStreamAbortRef.current = null;
+      setLoading(false);
+    }
+  }
+
+  const latestResumeIndex = messages.reduce((last, msg, i) => msg.resumeData ? i : last, -1);
+
   const messageScrollRef = useRef<HTMLDivElement>(null);
   const lastMessage = messages[messages.length - 1];
   const lastMessageContentLength = lastMessage?.content.length ?? 0;
@@ -1211,6 +1264,8 @@ export function ChatPage() {
                     inputRef.current?.setSelectionRange(length, length);
                   }, 0);
                 }}
+                onResumeAnswers={idx === latestResumeIndex && msg.resumeData?.status === 'needs_input'
+                  ? answers => answerResumeQuestions(idx, answers) : undefined}
                 onMessageUpdate={handleBubbleMessageUpdate}
                 onStreamTrace={handleBubbleStreamTrace}
                 autoCollapseTrace={settings.autoCollapseTrace}

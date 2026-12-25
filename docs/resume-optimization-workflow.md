@@ -2,7 +2,7 @@
 
 ## 概述
 
-简历优化是 JobAgent 的核心能力之一。独立简历页采用 **理解（解析 + JD + 差距分析）→ 计划与针对性追问 → 用户确认事实证据 → 改写与表达处理 → 事实守卫与自动终检 → 宽屏交付** 的流水线；对话内 Agent 工具默认直接基于当前活动简历稿直出终版，并支持多轮对话续改。
+简历优化是 JobAgent 的核心能力之一。独立简历页采用 **理解（解析 + JD + 差距分析）→ 计划与针对性追问 → 用户确认事实证据 → 改写与表达处理 → 事实守卫与自动终检 → 宽屏交付** 的流水线；对话内 Agent 基于活动简历稿续改，缺少项目事实时先在消息中追问。
 
 区别于岗位匹配的"人→岗"评分，简历优化聚焦内容表达与真实证据。后端同时保留 `planMode="off"`、`autoReview=false` 及 `phase="finalize"` 的手动两阶段接口能力，用于兼容历史草稿和外部调用，但独立简历页与对话 Agent 默认不再走逐条手动审阅。
 
@@ -186,7 +186,9 @@ clarifications=[{ questionId, field, answer, projectKey, projectName, projectInd
 - 技术名使用边界匹配，`Java` 不会命中 `JavaScript`；
 - 能映射到原句的改写优先在该原句证据内核验，而不是拿全篇任意数字/技术凑证据；用户本轮确认的答案作为显式证据语料参与校验。
 
-对话内的 Agent `generate_resume` 工具走另一条产品策略：默认 `planMode="off"`、`autoReview=true`（除非显式传 `phase="finalize"` 做兼容终版），因此正常项目经历会直接返回 `completed` 终稿；只有简历完全缺少项目/实习经历时才返回 `needs_input`，由对话文本直接向用户追问，用户在聊天里自然语言回复即可。对话工具新增两个可选参数：
+对话内的 `generate_resume` 在常规优化、补充成果等场景使用内部模式 `chat`。有待确认事实时返回 `needs_input`，没有问题时直接改写。单纯精简等编辑保留原流程，明确跳过和组合任务使用 `continue`。追问卡片按项目显示原句、备选答案和自由输入框。可直接选用的 `answerOptions` 来自当前项目的结构化原句或技术名，按岗位技能相关度排序，最多三条。选择已有原句会优先展示该要点，不重复追加。`followUpPrompts` 根据项目技术提示可以补充的方向，最多两条。例如 Redis 项目可补充缓存命中率或接口耗时。提示需要手填具体事实才能提交，跳过时不作为证据。提交时携带项目定位、目标岗位和原修改指令，请求 `/api/resumes/generate/stream`，使用 `planMode="continue"` 和 `autoReview=true`。修改指令仅指导改写，不能单独作为事实依据。
+
+对话工具支持两个可选参数：
 
 - `modification_request`：用户本轮修改要求，写入 `editInstructions` 并传给 bullet 改写与终稿润色提示词；没有显式传入时，如果会话已有优化终稿且最近一条用户消息不是“帮我优化”类泛化指令，会自动取该条用户消息。
 - `supplement_text`：用户在对话里补充的新事实，会追加到解析语料后再生成。
@@ -431,7 +433,7 @@ clarifications=[{ questionId, field, answer, projectKey, projectName, projectInd
 | `optimizedResume` | 终稿 | 仅在通过终版流程后填充；结果页、聊天卡片与导出的唯一默认稿 |
 
 - 独立页预览返回 `status="needs_input"`、`baseResume` 和 `needsUserInput`（最多 4 题），此时不保存生成资产。
-- `autoReview=true` 或对话默认工具路径直接返回 `status="completed"` 与 `optimizedResume`，`reviewItems` 为空，`atsKeywords`、`qualityChecks`、`suggestions` 均已生成。
+- `autoReview=true` 在完成追问或无需追问后返回 `status="completed"` 与 `optimizedResume`，`reviewItems` 为空，`atsKeywords`、`qualityChecks`、`suggestions` 均已生成。
 - 旧接口在 `autoReview=false` 且存在审阅项时仍会返回 `needs_review` 和 `reviewPreviewResume`；历史数据由聊天卡片的一键「自动整理为终稿」收尾。
 
 ---
@@ -760,12 +762,12 @@ def _some_analysis_with_llm(engine, ...) -> Result:
   → 点击「继续对话修改」：绑定当前稿到会话并跳回 /chat，预填“基于当前简历修改：”
 ```
 
-**对话 Agent 简历流程（工具默认 `planMode="off"`、`autoReview=true`）:**
+**对话 Agent 简历流程（按需追问，自动终检）:**
 ```
 用户在 /chat 说“帮我优化简历”或“把第二个项目精简一点”
   → 意图规划 → generate_resume 工具（读取会话 active_resume_text 最新底稿）
-  → 缺项目/缺实习：status="needs_input"，助手直接在对话里列出追问，用户自然语言回复后继续
-  → 正常生成：planMode="off" + autoReview=true 直出 status="completed"
+  → 缺少项目依据时返回 needs_input，用户可选答、自填或跳过
+  → 继续生成并自动终检，返回 status="completed"
      → 无证据句自动回退/删除，统一完成 ATS 与终检
   → context.add_tool_result 把活动简历稿推进到最新优化版
   → 聊天消息展示简洁简历卡（预览 / 修改对照 / 继续对话修改 / 导出），无逐条审阅按钮

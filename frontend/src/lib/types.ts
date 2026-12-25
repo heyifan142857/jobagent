@@ -250,6 +250,8 @@ export type ResumeUserInputRequest = {
   hint?: string | null;
   placeholder?: string | null;
   anchorText?: string | null;
+  answerOptions?: string[];
+  followUpPrompts?: string[];
   projectName?: string | null;
   projectIndex?: number | null;
   projectKey?: string | null;
@@ -284,6 +286,12 @@ export type RewriteReviewItemResponse = {
 };
 
 export type ResumeResponse = {
+  chatContext?: {
+    targetRole: string;
+    targetJobId?: string | null;
+    jobSnapshot?: Record<string, unknown> | null;
+    editInstructions?: string | null;
+  } | null;
   candidateId: number;
   baseResumeAssetId: number;
   targetedResumeAssetId: number;

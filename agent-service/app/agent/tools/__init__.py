@@ -104,6 +104,7 @@ def _build_resume_request(
     supplement_text: str | None = None,
     supplementText: str | None = None,
     auto_review: bool = True,
+    skip_clarification: bool = False,
     **_: Any,
 ) -> ResumeRequest:
     """Build a resume request anchored to the session's latest active draft."""
@@ -133,6 +134,17 @@ def _build_resume_request(
         resume_text = "\n\n".join(filter(None, [resume_text, f"【用户补充的真实经历】\n{supplement}"]))
 
     effective_phase = phase or "draft"
+    plan_mode = "off"
+    if effective_phase == "draft":
+        # Do not interrupt a combined workflow, an explicit skip, or a style-only edit.
+        skip = skip_clarification or any(word in instruction for word in ("跳过", "直接生成", "不要追问", "无需补充"))
+        needs_details = not instruction or any(word in instruction for word in (
+            "优化", "量化", "指标", "数据", "补充", "突出", "细节", "成果", "职责", "丰富",
+        ))
+        if skip or supplement:
+            plan_mode = "continue"
+        elif needs_details:
+            plan_mode = "chat"
     return ResumeRequest(
         candidate=profile,
         resume_text=resume_text,
@@ -143,7 +155,7 @@ def _build_resume_request(
         conversation_session_id=session_id,
         phase=effective_phase,
         review_session_id=review_session_id or reviewSessionId,
-        plan_mode="off",
+        plan_mode=plan_mode,
         auto_review=bool(auto_review) if effective_phase == "draft" else False,
         edit_instructions=instruction or None,
     )
@@ -1040,12 +1052,7 @@ def _response_generate_resume(result: Any, label: str) -> str:
     if not isinstance(result, dict):
         return "简历优化已处理。"
     if result.get("status") == "needs_input":
-        requests = result.get("needsUserInput") or []
-        questions = [str(item.get("message") or "").strip() for item in requests if isinstance(item, dict) and item.get("message")]
-        lines = ["简历里还缺少一些关键项目信息。直接在这条对话里告诉我真实情况就行："]
-        lines.extend(f"- {q}" for q in questions[:4])
-        lines.append("如果某项没有或记不清，直接说跳过即可；补充后我会一次性生成可用终稿。")
-        return "\n".join(lines)
+        return "有几处项目细节需要你确认。可以选择下方选项、自己填写，或跳过不确定的内容。"
 
     lines = ["已基于当前简历稿完成优化，下方简历卡可以直接导出。"]
     gap = result.get("gapAnalysis") or {}

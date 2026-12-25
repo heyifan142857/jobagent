@@ -1,9 +1,11 @@
+import { ResumeQuestions } from './ResumeQuestions';
 import { exportResume, generateResumeStream } from '@/lib/api';
 import type { MessageMeta } from '@/lib/chatContext';
 import {
   type ChatAction,
   type MatchItem,
   type ResumeResponse,
+  type ResumeClarification,
   type TraceStep,
 } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -241,32 +243,6 @@ function ResumeBubbleSection({
     }
   }
 
-  if (resumeData.status === 'needs_input') {
-    const requests = resumeData.needsUserInput ?? [];
-    return (
-      <div className="mt-3 rounded-2xl border border-brand-200 bg-brand-50/40 p-4 text-xs dark:border-brand-500/25 dark:bg-brand-500/5">
-        <p className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
-          <Sparkles className="size-4 text-brand-600" />
-          补充一点真实经历就能开始改写
-        </p>
-        <ul className="mt-3 list-disc space-y-1.5 pl-5 leading-5 text-slate-600 dark:text-slate-300">
-          {requests.slice(0, 4).map((item, index) => (
-            <li key={item.id || index}>{item.question || item.message}</li>
-          ))}
-        </ul>
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button size="sm" variant="accent" onClick={() => onPrefillInput?.('补充项目经历：')}>
-            <MessageSquare className="size-3.5" />
-            在对话里补充
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => onNavigate('generate_resume', msg)}>
-            打开简历优化页
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
   if (!variant) return null;
 
   if (resumeData.status === 'needs_review') {
@@ -384,6 +360,7 @@ export const MessageBubble = memo(function MessageBubble({
   onMessageUpdate,
   onStreamTrace,
   autoCollapseTrace = true,
+  onResumeAnswers,
 }: {
   msg: MessageMeta;
   messageIndex: number;
@@ -397,7 +374,9 @@ export const MessageBubble = memo(function MessageBubble({
   onMessageUpdate: (index: number, updater: (msg: MessageMeta) => MessageMeta) => void;
   onStreamTrace: (steps: TraceStep[], messageIndex: number) => void;
   autoCollapseTrace?: boolean;
+  onResumeAnswers?: (answers: ResumeClarification[]) => Promise<void>;
 }) {
+  const [resumeError, setResumeError] = useState<string | null>(null);
   const traceSteps = msg.trace ?? [];
   const showTrace =
     msg.role === 'assistant' &&
@@ -451,7 +430,24 @@ export const MessageBubble = memo(function MessageBubble({
         <MatchResultsBubbleSection matches={msg.matchData.matches} msg={msg} onNavigate={onNavigate} />
       ) : null}
 
-      {msg.resumeData ? (
+      {msg.resumeData?.status === 'needs_input' ? (
+        onResumeAnswers ? (
+          <ResumeQuestions
+            key={sessionId}
+            questions={msg.resumeData.needsUserInput ?? []}
+            busy={loading}
+            error={resumeError}
+            onSubmit={async (answers) => {
+              setResumeError(null);
+              try {
+                await onResumeAnswers(answers);
+              } catch (cause) {
+                setResumeError(cause instanceof Error ? cause.message : '改写失败，请重试。');
+              }
+            }}
+          />
+        ) : <p className="mt-2 text-xs text-slate-500">请在最新的简历消息中继续修改。</p>
+      ) : msg.resumeData ? (
         <ResumeBubbleSection
           msg={msg}
           messageIndex={messageIndex}

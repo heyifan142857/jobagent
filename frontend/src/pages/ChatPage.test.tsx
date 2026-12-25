@@ -68,6 +68,56 @@ describe('ChatPage', () => {
     vi.restoreAllMocks();
   });
 
+  it('continues a resume edit with selected and typed facts, retaining the target and skipping stale answers', async () => {
+    let submitted: unknown;
+    const context = { targetRole: '后端工程师', targetJobId: 'job-002', editInstructions: '突出缓存成果' };
+    const resume = {
+      status: 'needs_input', chatContext: context,
+      baseResume: { title: '基础版', markdown: '缓存项目' },
+      structuredResume: { skills: ['Redis'], projects: ['缓存项目'], summary: '' },
+      needsUserInput: ['results', 'responsibilities', 'techStack'].map((field, i) => ({
+        answerOptions: i === 0 ? ['通过缓存一致性验证'] : [],
+        followUpPrompts: i === 0 ? ['补充缓存命中率或接口耗时'] : [],
+        id: 'q' + i, message: '确认' + field, fields: [field], projectKey: 'outline:0', projectIndex: 0,
+      })),
+    };
+    fetchMock.mockImplementation((input, init) => {
+      const url = requestUrl(input);
+      if (url.includes('/api/chat/stream')) {
+        return ndjsonResponse([{ event: 'result', result: { message: '请确认', resume, trace: [], warnings: [] } }]);
+      }
+      if (url.includes('/api/resumes/generate/stream')) {
+        submitted = requestBody(init);
+        return ndjsonResponse([{ event: 'result', result: {
+          ...resume, status: 'completed', optimizedResume: { title: '缓存优化稿', markdown: '通过缓存一致性验证' },
+          trace: [], warnings: [], needsUserInput: [],
+        } }]);
+      }
+      return jsonResponse([]);
+    });
+    renderWithRouter(<ChatPage />);
+    await userEvent.type(await screen.findByPlaceholderText(/告诉我你想做什么/), '突出缓存成果{Enter}');
+    await userEvent.click(await screen.findByRole('radio', { name: '补充缓存命中率或接口耗时' }));
+    expect(screen.getByText('下一题')).toBeDisabled();
+    expect(screen.getByLabelText('填写补充内容')).toHaveValue('');
+    expect(screen.queryByText('项目已上线使用')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText('通过缓存一致性验证'));
+    await userEvent.click(screen.getByText('下一题'));
+    await userEvent.type(screen.getByLabelText('填写补充内容'), '设计缓存键');
+    await userEvent.click(screen.getByText('下一题'));
+    await userEvent.type(screen.getByLabelText('填写补充内容'), '待核实');
+    await userEvent.click(screen.getByLabelText('不添加新的技术'));
+    await userEvent.click(screen.getByText('确认并改写'));
+    expect(await screen.findByText('缓存优化稿')).toBeInTheDocument();
+    expect(submitted).toMatchObject({
+      candidate: { targetRole: context.targetRole }, targetJobId: context.targetJobId, editInstructions: context.editInstructions, planMode: 'continue', autoReview: true,
+      clarifications: [
+        { questionId: 'q0', field: 'results', answer: '通过缓存一致性验证', projectIndex: 0 },
+        { questionId: 'q1', field: 'responsibilities', answer: '设计缓存键', projectIndex: 0 },
+      ],
+    });
+  });
+
   it('returns the confirmation ID of the clicked tool action', async () => {
     const action = { actionType: 'confirm_tool:match_jobs', confirmationId: 'one-use', description: '确认匹配' };
     const requests: unknown[] = [];

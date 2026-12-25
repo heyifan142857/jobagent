@@ -3067,9 +3067,8 @@ def _fact_check_optimized(
         if not claims:
             continue
         original_text = _lookup_original_text(bullet, opt_to_orig)
-        local_corpus = "\n".join(filter(None, [original_text if len(original_text) >= 6 else "", user_evidence_corpus]))
-        if not local_corpus:
-            local_corpus = original_corpus
+        source = original_text if len(original_text) >= 6 else original_corpus
+        local_corpus = "\n".join(filter(None, [source, user_evidence_corpus]))
         unverified = [c for c in claims if not _verify_claim(c, local_corpus)]
         evidence_snippets = [c["value"] for c in claims if c not in unverified]
         if unverified:
@@ -3242,7 +3241,7 @@ _QUESTION_COPY: dict[str, dict[str, str]] = {
     "results": {
         "question": "这件事最后做成了什么？有真实的数据或结果吗？",
         "hint": "可以写上线效果、响应时间、吞吐量、使用人数或覆盖范围；没有精确数据也没关系。",
-        "placeholder": "例如：接口平均耗时从 180ms 降到 65ms；没有可靠数据可直接跳过。",
+        "placeholder": "填写可核实的交付结果或前后变化，没有可靠数据可跳过。",
     },
 }
 
@@ -3259,6 +3258,53 @@ def _make_input_request(
         projectName=project_name or None, projectIndex=project_index, projectKey=project_key,
         relatedItemId=legacy_id,
     )
+
+
+def _project_answers(
+    project: ProjectEntry, field: str, jd: JobDescriptionAnalysis, source: list[str],
+) -> tuple[list[str], list[str]]:
+    """Only offer verbatim evidence. Prompts guide typing and are never answers."""
+    passages = _unique([p.strip() for p in [*project.bullets, project.description] if p.strip()])
+    # Do not turn planned or explicitly unused technologies into factual choices.
+    passages = [
+        line for line in passages if line in source
+        and not re.search(r"待补充|例如|计划|预计|待确认|TODO|[?？]|尚未|未使用|未采用|未完成|没有|不涉及|未上线", line, re.I)
+    ]
+    body = " ".join([*project.tech_stack, *passages])
+    skills = _unique([*jd.required_skills, *jd.bonus_skills])
+
+    def relevance(text: str) -> int:
+        return sum(_verify_claim({"type": "technology", "value": skill}, text) for skill in skills)
+
+    if field == "techStack":
+        technologies = [c["value"] for c in _extract_claims(body) if c["type"] == "technology"]
+        candidates = _unique([*project.tech_stack, *technologies])
+    else:
+        pattern = (r"完成|验证|通过|发布|验收|投入|实现|解决|支持|修复|节省|减少|加速|缩短"
+                   if field == "results" else
+                   r"开发|设计|编写|维护|实现|重构|排查|搭建|测试|调试|部署|优化|负责|协助")
+        candidates = [p for p in passages if re.search(pattern, p)]
+    options = [
+        text for text in candidates if 0 < len(text) <= 90 and any(text in line for line in source)
+    ]
+    options.sort(key=relevance, reverse=True)
+
+    prompts = []
+    if field == "results":
+        topics = [
+            (r"Redis|缓存", "缓存命中率或接口耗时"),
+            (r"MySQL|SQL|索引|数据库", "查询耗时或慢查询数量"),
+            (r"React|Vue|前端|页面", "首屏加载时间或交互体验"),
+            (r"Kafka|消息队列|RabbitMQ", "消息吞吐量或积压情况"),
+            (r"检索|RAG|向量库", "检索准确率或召回效果"),
+            (r"测试|缺陷", "测试范围或缺陷修复情况"),
+        ]
+        for pattern, topic in topics:
+            if re.search(pattern, body, re.I):
+                prompts.append(f"补充{topic}")
+        if not prompts:
+            prompts = [f"补充「{project.name or '该项目'}」的验收或使用情况"]
+    return options[:3], prompts[:2]
 
 
 def _optimization_plan(
@@ -3293,7 +3339,6 @@ def _optimization_plan(
         body = " ".join([project.description, *project.tech_stack, *project.bullets]).strip()
         if not name and not body:
             continue
-        matched_count = sum(1 for skill in jd.required_skills if _verify_claim({"type": "technology", "value": skill}, body))
         weak_bullet = next((b for b in project.bullets if re.search(r"参与|协助|配合|负责|做过", b)), "")
         anchor = weak_bullet or (project.bullets[0] if project.bullets else name)
         fields: list[str] = []
@@ -3305,7 +3350,7 @@ def _optimization_plan(
         if not skills and jd.required_skills:
             fields.append("techStack")
         if fields:
-            score = matched_count * 10 + len(fields) * 2 - index * 0.01
+            score = len(skills) * 10 + len(fields) * 2 - index * 0.01
             ranked.append((-score, index, project, fields, anchor))
 
     ranked.sort(key=lambda item: item[0])
@@ -3319,19 +3364,23 @@ def _optimization_plan(
             copy = dict(_QUESTION_COPY[field])
             if field == "results" and "Redis" in " ".join(project.bullets):
                 copy["question"] = f"在「{name}」里，Redis 具体用在了什么场景？性能或稳定性有什么变化？"
-                copy["placeholder"] = "例如：缓存商品详情与库存，热点接口响应从 120ms 降到 30ms；记不清可跳过。"
+                copy["placeholder"] = "填写真实的缓存场景和效果，没有测量数据也可以描述验证方法。"
             elif field == "results":
                 copy["question"] = f"「{name}」最后交付了什么结果？有没有前后对比？"
             elif field == "responsibilities":
-                copy["question"] = f"在「{name}」中，哪部分是你独立完成的？"
+                copy["question"] = f"在「{name}」中，你具体承担了哪些工作？"
             elif field == "techStack":
                 copy["question"] = f"「{name}」实际用到了哪些核心技术？各自负责什么？"
             structured_index = structured.projects.index(project.name) if project.name and structured.projects.count(project.name) == 1 else index
-            questions.append(_make_input_request(
+            question = _make_input_request(
                 field, copy["question"], copy["hint"], copy["placeholder"],
                 project_key=f"outline:{index}", project_name=name, project_index=index,
                 anchor_text=anchor, legacy_id=str(structured_index),
-            ))
+            )
+            question.answer_options, question.follow_up_prompts = _project_answers(
+                project, field, jd, structured.projects,
+            )
+            questions.append(question)
             per_project[index] = per_project.get(index, 0) + 1
             if len(questions) >= 4:
                 break
@@ -3380,12 +3429,18 @@ def _apply_clarifications(
                 outline.projects.append(entry)
                 created[key] = entry
         else:
-            if first.project_name:
-                entry = next((p for p in outline.projects if p.name == first.project_name), None)
-            if entry is None and first.project_index is not None and 0 <= first.project_index < len(outline.projects):
-                entry = outline.projects[first.project_index]
-            if entry is None and outline.projects:
+            if first.project_index is not None and 0 <= first.project_index < len(outline.projects):
+                indexed = outline.projects[first.project_index]
+                if not first.project_name or indexed.name == first.project_name:
+                    entry = indexed
+            if entry is None and first.project_name:
+                matches = [p for p in outline.projects if p.name == first.project_name]
+                if len(matches) == 1:
+                    entry = matches[0]
+            if entry is None and not first.project_name and first.project_index is None and len(outline.projects) == 1:
                 entry = outline.projects[0]
+            if entry is None:
+                raise ValueError("无法定位补充内容对应的项目，请重新生成优化计划。")
 
         for item in items:
             answer = label_prefix.sub("", item.answer.strip()).strip()
@@ -3400,8 +3455,14 @@ def _apply_clarifications(
                 entry.tech_stack = _unique([*entry.tech_stack, *tokens])
                 extra_skills.extend(tokens)
             elif item.field in {"responsibilities", "results"} and entry is not None:
-                if answer not in entry.bullets:
-                    entry.bullets.append(answer)
+                if answer in entry.bullets:
+                    # A selected source sentence indicates emphasis, not a new achievement.
+                    entry.bullets.remove(answer)
+                    entry.bullets.insert(0, answer)
+                    continue
+                if answer == entry.description:
+                    continue
+                entry.bullets.append(answer)
                 evidence_lines.append(f"{entry.name}（{item.field}）：{answer}")
                 extra_modifications.append(ResumeModification(
                     original=item.original_text or item.project_name or entry.name,
@@ -3724,9 +3785,9 @@ def _iter_draft_events(request: ResumeRequest) -> Iterator[tuple[str, TraceStep 
     missing_project_req = _check_missing_projects(structured, jd)
     needs_user_input: list[ResumeUserInputRequest] = []
     plan: list[str] = []
-    if request.plan_mode == "preview":
+    if request.plan_mode in {"preview", "chat"}:
         plan, questions = _optimization_plan(structured, outline, jd, gap, missing_project_req)
-        needs_user_input = questions
+        needs_user_input = [q for q in questions if request.plan_mode == "preview" or q.request_type != "plan"]
     elif missing_project_req and request.plan_mode != "continue":
         needs_user_input.append(missing_project_req)
     input_gate_step = _completed_step(
@@ -3745,6 +3806,10 @@ def _iter_draft_events(request: ResumeRequest) -> Iterator[tuple[str, TraceStep 
             targetedResume=ResumeVariant(title="定制版", markdown=""),
             jobDescription=jd, gapAnalysis=gap, scoreBreakdown=score_breakdown,
             needsUserInput=needs_user_input, suggestions=plan, optimizationPlan=plan,
+            chatContext={
+                "targetRole": request.candidate.target_role, "targetJobId": request.target_job_id,
+                "jobSnapshot": request.job_snapshot, "editInstructions": request.edit_instructions,
+            } if request.plan_mode == "chat" else None,
             trace=initial_trace, warnings=[*external_jd_warnings, *engine.warnings()],
         )
         return
@@ -3875,7 +3940,7 @@ def _iter_draft_events(request: ResumeRequest) -> Iterator[tuple[str, TraceStep 
     for enrichment in enrichments:
         if enrichment.enriched not in opt_to_orig:
             opt_to_orig[enrichment.enriched] = enrichment.original
-    user_evidence_corpus = "\n".join([*(c.answer for c in request.clarifications if c.answer.strip()), request.edit_instructions or ""])
+    user_evidence_corpus = "\n".join(c.answer for c in request.clarifications if c.answer.strip())
     fact_checks, _filtered_lines = _fact_check_optimized(
         optimized_resume.markdown, original_corpus, opt_to_orig=opt_to_orig,
         user_evidence_corpus=user_evidence_corpus,
@@ -4054,6 +4119,10 @@ def _iter_final_report(
     _, review_checks = _final_review(optimized_resume.markdown)
     quality_checks = _quality_checks_with_llm(engine, gap, modifications, review_checks, optimized_resume)
     finalize_step = _completed_step("resume.finalize", "完成最终输出与真实性/结构校验。", generate_warnings)
+    finalize_step.metadata = {"resumeSnapshot": {
+        "phase": "finalized", "title": optimized_resume.title,
+        "markdown": optimized_resume.markdown, "modificationCount": len(modifications),
+    }}
     yield "trace", finalize_step
 
     return ats_keywords, quality_checks, suggestions, ats_step, finalize_step

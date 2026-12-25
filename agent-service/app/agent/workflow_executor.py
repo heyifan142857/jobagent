@@ -178,6 +178,16 @@ class WorkflowExecutor:
 
         defaults = specialist._default_arguments(tool_name, context, message)
         resolved = specialist._resolve_arguments(tool_name, {**defaults, **args}, context)
+        if tool_name == "generate_resume":
+            # A new conversation may have no persisted turn yet.
+            if context.aggregate_workflow_results or any(
+                word in message for word in ("跳过", "直接生成", "不要追问", "无需补充")
+            ):
+                resolved["skip_clarification"] = True
+            if not resolved.get("modification_request") and any(
+                word in message for word in ("精简", "删掉", "排版", "润色", "突出", "量化", "调整", "改成", "改为")
+            ):
+                resolved["modification_request"] = message
         result = yield from specialist.run_tool(tool_name, resolved, context, metadata={"specialist": sid})
         if specialist.tool_requires_confirmation(result):
             token = uuid4().hex
@@ -201,6 +211,12 @@ class WorkflowExecutor:
 
         artifacts = WorkflowResults()
         artifacts.apply(context, tool_name, result)
+        if artifacts.resume and artifacts.resume.status == "needs_input":
+            yield "result", ChatResponse(
+                sessionId=context.session_id, resume=artifacts.resume, activeSpecialist=sid,
+                message=specialist.registry.get(tool_name).render_response(result),
+            )
+            return
         context.mark_workflow_completed(tool_name)
         if context.aggregate_workflow_results:
             reply = specialist.summarize_tool_result(tool_name, result)

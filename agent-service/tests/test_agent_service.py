@@ -1218,6 +1218,31 @@ def test_resume_handoff_to_chat_binds_latest_markdown_and_tool_builds_followup(t
     assert request.edit_instructions == "把项目描述精简到两句"
     assert request.resume_text == markdown
 
+    pending = _build_resume_request(
+        session_id=session_id, modification_request="突出缓存成果", target_job_id="job-002",
+    )
+    assert pending.plan_mode == "chat"
+    assert _build_resume_request(session_id=session_id, modification_request="跳过补充直接生成").plan_mode == "continue"
+    from app.workflows.resume import run_resume
+    from app.backend_api import _resume_response
+    preview = _resume_response(None, None, run_resume(pending), persist=False)
+    assert preview["status"] == "needs_input"
+    assert preview["chatContext"]["editInstructions"] == "突出缓存成果"
+    assert preview["chatContext"]["targetJobId"] == "job-002"
+    assert preview["needsUserInput"]
+    result = client.post("/api/resumes/generate", json={
+        "candidate": sample_candidate(), "conversationSessionId": session_id,
+        "structuredResume": preview["structuredResume"], "structuredResumeEdited": True,
+        "resumeText": markdown, "planMode": "continue", "autoReview": True,
+        "targetJobId": "job-002", "editInstructions": "突出缓存成果",
+    })
+    assert result.status_code == 200, result.text
+    final = result.json()
+    assert final["status"] == "completed"
+    latest = final["optimizedResume"]["markdown"]
+    assert final["trace"][-1]["metadata"]["resumeSnapshot"]["markdown"] == latest
+    assert _build_resume_request(session_id=session_id).resume_text == latest
+
     context = AgentContext(resume_text="# 旧稿")
     context.add_tool_result("generate_resume", {"status": "completed", "optimizedResume": {"markdown": "# 新一版"}})
     assert context.active_resume_text() == "# 新一版"
@@ -1253,3 +1278,69 @@ def test_bulk_accept_legacy_pending_endpoint(tmp_path, monkeypatch) -> None:
     response = client.post("/api/memory/pending/accept-all")
     assert response.status_code == 200 and response.json()["acceptedCount"] == 1
     assert store.list_pending_profile_updates() == []
+
+
+def test_chat_resume_stream_pauses_for_facts(tmp_path, monkeypatch):
+    from app import backend_store as stores
+    monkeypatch.setattr(stores, "get_settings", lambda: SimpleNamespace(log_dir=str(tmp_path / "logs")))
+    monkeypatch.setattr(stores, "_store", stores.BackendStore())
+    response = client.post("/api/chat/stream", json={
+        "message": "帮我优化简历", "targetJobId": "job-002", "candidate": sample_candidate(),
+        "resumeText": "# 张同学\n## 项目经历\n### 商城系统\n- 参与 Redis 缓存开发。",
+    })
+    events = [json.loads(line) for line in response.iter_lines() if line]
+    result = next(event["result"] for event in events if event["event"] == "result")
+    assert result.get("resume"), result["message"]
+    assert result["resume"]["status"] == "needs_input", result["message"]
+    assert result["resume"]["needsUserInput"][0]["fields"]
+    assert result["resume"]["optimizedResume"] is None
+    session_id = result["sessionId"]
+    pending = client.get(f"/api/chat/sessions/{session_id}").json()
+    assert pending["resumeResult"]["status"] == "needs_input"
+    continued = client.post("/api/resumes/generate/stream", json={
+        "candidate": sample_candidate(), "conversationSessionId": session_id,
+        "structuredResume": result["resume"]["structuredResume"], "structuredResumeEdited": True,
+        "resumeText": pending["resumeText"], "planMode": "continue", "autoReview": True,
+        "targetJobId": "job-002",
+    })
+    events = [json.loads(line) for line in continued.iter_lines() if line]
+    output = next(event["result"] for event in events if event["event"] == "result")
+    assert output["status"] == "completed"
+    restored = client.get(f"/api/chat/sessions/{session_id}").json()
+    assert restored["resumeText"] == output["optimizedResume"]["markdown"]
+    assert restored["resumeResult"]["status"] == "completed"
+    assert "简历已更新" in restored["messages"][-1]["content"]
+
+def test_resume_project_options_rank_local_evidence_and_keep_prompts_separate():
+    from app.workflows.resume import JobDescriptionAnalysis, ProjectEntry, _project_answers
+
+    lines = ["完成登录页开发。", "完成 Redis 缓存一致性验证。", "计划完成 Kafka 接入。", "未使用 Docker。"]
+    project = ProjectEntry(name="商城", bullets=lines)
+    jd = JobDescriptionAnalysis(requiredSkills=["Redis", "Kafka", "MySQL"])
+    source = [*lines, "另一项目使用 MySQL 完成报表开发。"]
+    options, prompts = _project_answers(project, "results", jd, source)
+    assert options == [lines[1], lines[0]]
+    assert prompts == ["补充缓存命中率或接口耗时"]
+    assert _project_answers(project, "techStack", jd, source)[0] == ["Redis"]
+    assert not _project_answers(ProjectEntry(name="空项目"), "results", jd, source)[0]
+
+
+def test_resume_source_selection_is_scoped_to_project_and_does_not_duplicate():
+    from app.workflows.resume import (
+        ProjectEntry, ResumeOutline, StructuredResume, ResumeClarification, _apply_clarifications,
+    )
+
+    structured = StructuredResume(headline="后端", summary="", skills=[])
+    outline = ResumeOutline(projects=[
+        ProjectEntry(name="商城", bullets=["开发登录页。"]),
+        ProjectEntry(name="商城", bullets=["开发商品页。", "完成缓存验证。"]),
+    ])
+    choice = ResumeClarification(questionId="q", field="results", projectName="商城",
+                                 projectIndex=1, projectKey="outline:1", answer="完成缓存验证。")
+    updated, _, evidence, modifications = _apply_clarifications(structured, outline, [choice])
+    assert outline.projects[0].bullets == ["开发登录页。"]
+    assert outline.projects[1].bullets == ["完成缓存验证。", "开发商品页。"]
+    assert updated.projects.count(choice.answer) == 1
+    assert not evidence and not modifications
+    with pytest.raises(ValueError, match="无法定位"):
+        _apply_clarifications(structured, outline, [choice.model_copy(update={"project_index": 9})])
