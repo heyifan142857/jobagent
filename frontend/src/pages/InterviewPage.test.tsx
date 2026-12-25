@@ -609,3 +609,51 @@ describe('沉浸式面试间与复盘报告', () => {
     expect(screen.getByText('88')).toBeInTheDocument();
   });
 });
+
+it('面试间提交失败时保留回答草稿并显示错误提示', async () => {
+  fetchMock.mockImplementation((input) => {
+    const url = requestUrl(input);
+    if (url.includes('/api/jobs/search')) return jsonResponse(jobsPayload);
+    if (url.includes('/api/resumes?')) return jsonResponse([]);
+    if (url.includes('/api/interviews?')) return jsonResponse([]);
+    if (url.includes('/api/interviews/start/stream')) {
+      return ndjsonResponse([
+        {
+          event: 'result',
+          result: {
+            sessionId: 601,
+            status: 'in_progress',
+            planSummary: '本轮共 5 轮',
+            nextQuestion: '请介绍你的项目。',
+            overallScore: null,
+            turns: [{ speaker: 'agent', content: '请介绍你的项目。' }],
+            trace: [],
+            warnings: [],
+            metadata: { targetRounds: 5 },
+          },
+        },
+      ]);
+    }
+    if (url.includes('/api/interviews/601/reply/stream')) {
+      return jsonResponse({ detail: '服务暂时不可用' }, 503);
+    }
+    return jsonResponse({});
+  });
+
+  renderWithRouter(
+    <ChatProvider>
+      <InterviewPage />
+    </ChatProvider>,
+  );
+  await chooseSearchableOption('目标岗位', '产品经理');
+  await userEvent.type(screen.getByLabelText('简历内容或补充说明'), '简历内容');
+  await userEvent.click(screen.getByRole('button', { name: '开始模拟面试' }));
+  expect(await screen.findByText('请介绍你的项目。')).toBeInTheDocument();
+
+  const ta = screen.getByLabelText<HTMLTextAreaElement>('你的回答');
+  await userEvent.type(ta, '我负责模块A的设计与落地。');
+  await userEvent.click(screen.getByRole('button', { name: '提交并下一题' }));
+
+  expect(await screen.findByText(/提交回答失败|服务暂时不可用/)).toBeInTheDocument();
+  expect(screen.getByLabelText<HTMLTextAreaElement>('你的回答').value).toBe('我负责模块A的设计与落地。');
+});

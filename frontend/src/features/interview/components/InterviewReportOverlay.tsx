@@ -62,10 +62,12 @@ export function InterviewReportOverlay({ session, onClose, onRestart }: Intervie
   const overallScore = report.overallScore ?? session.overallScore;
   const tier = scoreTier(overallScore);
 
-  const weakCount = report.items.filter((i) => (i.score != null && i.score < 60) || i.covered === false).length;
+  const isWeakItem = (item: { score?: number | null; covered?: boolean | null }) =>
+    item.score != null ? item.score < 65 : item.covered === false;
+  const weakCount = report.items.filter(isWeakItem).length;
   const strongCount = report.items.filter((i) => i.score != null && i.score >= 80).length;
   const filteredItems = report.items.filter((item) => {
-    if (filter === 'weak') return (item.score != null && item.score < 60) || item.covered === false;
+    if (filter === 'weak') return isWeakItem(item);
     if (filter === 'strong') return item.score != null && item.score >= 80;
     return true;
   });

@@ -572,8 +572,8 @@ export function InterviewPage() {
     }
   }
 
-  async function handleReplyFromRoom(text: string, answerDurationMs: number, finishAfter: boolean) {
-    if (!session) return;
+  async function handleReplyFromRoom(text: string, answerDurationMs: number, finishAfter: boolean): Promise<boolean> {
+    if (!session) return false;
     setRoomError(null);
     setError(null);
     setSubmittingAnswer(true);
@@ -591,8 +591,10 @@ export function InterviewPage() {
       );
       openSessionView(response);
       void refreshHistoryAssets();
+      return true;
     } catch (replyError) {
       setRoomError(interviewErrorText(replyError, '提交回答失败，请稍后重试。'));
+      return false;
     } finally {
       setSubmittingAnswer(false);
       setFinishingReport(false);
@@ -994,7 +996,7 @@ export function InterviewPage() {
           submitting={submittingAnswer}
           finishing={finishingReport}
           errorMessage={roomError}
-          onSubmitAnswer={(text, durationMs, finishAfter) => void handleReplyFromRoom(text, durationMs, finishAfter)}
+          onSubmitAnswer={(text, durationMs, finishAfter) => handleReplyFromRoom(text, durationMs, finishAfter)}
           onEarlyExit={() => void handleEarlyExitFromRoom()}
           onMinimize={() => setRoomOpen(false)}
         />

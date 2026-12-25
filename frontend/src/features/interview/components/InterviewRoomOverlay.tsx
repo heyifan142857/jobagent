@@ -21,7 +21,7 @@ type InterviewRoomOverlayProps = {
   session: InterviewResponse;
   submitting: boolean;
   finishing: boolean;
-  onSubmitAnswer: (text: string, durationMs: number, finishAfter: boolean) => void;
+  onSubmitAnswer: (text: string, durationMs: number, finishAfter: boolean) => Promise<boolean>;
   onEarlyExit: () => void;
   onMinimize: () => void;
   errorMessage?: string | null;
@@ -50,6 +50,7 @@ export function InterviewRoomOverlay({
   const [answer, setAnswer] = useState('');
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [confirmExit, setConfirmExit] = useState(false);
+  const [pendingAnswer, setPendingAnswer] = useState<{ text: string; durationMs: number } | null>(null);
   const [finishLineIdx, setFinishLineIdx] = useState(0);
 
   const [startedAt] = useState(() => Date.now());
@@ -74,6 +75,7 @@ export function InterviewRoomOverlay({
     setQuestionStartedAt(Date.now());
     setNowMs(Date.now());
     setAnswer('');
+    setPendingAnswer(null);
     bottomRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' });
     const timer = window.setTimeout(() => textareaRef.current?.focus(), 80);
     return () => window.clearTimeout(timer);
@@ -104,11 +106,14 @@ export function InterviewRoomOverlay({
     return () => window.removeEventListener('keydown', handler);
   }, [confirmExit, onMinimize]);
 
-  function submit(finishAfter: boolean) {
+  async function submit(finishAfter: boolean) {
     const text = answer.trim();
-    if (!text || submitting || finishing) return;
+    if (!text || submitting || finishing || pendingAnswer) return;
     const durationMs = Math.max(500, Date.now() - questionStartedAt);
-    onSubmitAnswer(text, durationMs, finishAfter || isLastQuestion);
+    setPendingAnswer({ text, durationMs });
+    const ok = await onSubmitAnswer(text, durationMs, finishAfter || isLastQuestion);
+    if (ok) setAnswer('');
+    setPendingAnswer(null);
   }
 
   const overallSeconds = Math.floor((nowMs - startedAt) / 1000);
@@ -166,7 +171,7 @@ export function InterviewRoomOverlay({
             <span>已完成 {answeredCount} 题 · 过程中不显示评分</span>
           </div>
 
-          {pairs.length ? (
+          {(pairs.length || pendingAnswer) ? (
             <div className="mb-6 space-y-4 border-l-2 border-amber-200/60 pl-4 sm:pl-6">
               {pairs.map((pair, idx) => (
                 <div key={idx} className="space-y-2.5 rounded-2xl bg-white/60 p-4 ring-1 ring-slate-200/50">
@@ -185,20 +190,44 @@ export function InterviewRoomOverlay({
                   </div>
                 </div>
               ))}
+              {pendingAnswer ? (
+                <div className="space-y-2.5 rounded-2xl bg-white/80 p-4 ring-1 ring-amber-200/50">
+                  <div className="flex items-start gap-2.5 text-sm text-slate-500">
+                    <MessageSquare className="mt-0.5 size-4 shrink-0 text-amber-400" />
+                    <p className="leading-6">{currentQuestion}</p>
+                  </div>
+                  <div className="flex items-start gap-2.5 pl-6 text-sm text-slate-800">
+                    <User className="mt-0.5 size-4 shrink-0 text-slate-400" />
+                    <p className="whitespace-pre-wrap break-words leading-6">{pendingAnswer.text}</p>
+                  </div>
+                </div>
+              ) : null}
             </div>
           ) : null}
 
-          <section className="rounded-[28px] border border-amber-200/60 bg-white p-6 shadow-[0_24px_60px_-30px_rgba(180,83,9,0.25)] sm:p-8">
+          <section className={pendingAnswer ? "rounded-[28px] border border-amber-200/40 bg-white/80 p-8 shadow-sm" : "rounded-[28px] border border-amber-200/60 bg-white p-6 shadow-[0_24px_60px_-30px_rgba(180,83,9,0.25)] sm:p-8"}>
             <div className="mb-5 flex items-center justify-between gap-3">
               <span className="inline-flex items-center gap-2 rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
                 <span className="size-1.5 rounded-full bg-amber-500" />
-                面试官提问 · 第 {currentNo} 题
+                {pendingAnswer ? '面试官思考中' : `面试官提问 · 第 ${currentNo} 题`}
               </span>
               <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600 tabular-nums">
                 本题 {formatDurationMs(questionSeconds * 1000)}
               </span>
             </div>
-            <p className="text-lg font-medium leading-8 text-slate-950 sm:text-[21px] sm:leading-9">{currentQuestion}</p>
+            {pendingAnswer ? (
+              <div className="flex items-center gap-3 py-2 text-base font-medium text-slate-500">
+                <Loader2 className="size-5 animate-spin text-amber-500" />
+                <span>面试官正在思考下一问…</span>
+                <span className="flex gap-1">
+                  <span className="size-1.5 animate-bounce rounded-full bg-amber-400 [animation-delay:0ms]" />
+                  <span className="size-1.5 animate-bounce rounded-full bg-amber-400 [animation-delay:150ms]" />
+                  <span className="size-1.5 animate-bounce rounded-full bg-amber-400 [animation-delay:300ms]" />
+                </span>
+              </div>
+            ) : (
+              <p className="text-lg font-medium leading-8 text-slate-950 sm:text-[21px] sm:leading-9">{currentQuestion}</p>
+            )}
           </section>
           <div ref={bottomRef} />
         </div>
@@ -229,7 +258,7 @@ export function InterviewRoomOverlay({
               onKeyDown={(e) => {
                 if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
                   e.preventDefault();
-                  submit(false);
+                  void submit(false);
                 }
               }}
               placeholder="像真实面试一样自然表达，建议结合具体场景、你的行动与量化结果…"
@@ -243,7 +272,7 @@ export function InterviewRoomOverlay({
               <Button
                 type="button"
                 size="lg"
-                onClick={() => submit(false)}
+                onClick={() => void submit(false)}
                 disabled={!answer.trim() || submitting || finishing}
                 className="min-w-[132px] rounded-xl bg-slate-950 font-semibold text-white hover:bg-slate-800"
               >
@@ -258,7 +287,7 @@ export function InterviewRoomOverlay({
               <button
                 type="button"
                 disabled={!answer.trim() || submitting || finishing}
-                onClick={() => submit(true)}
+                onClick={() => void submit(true)}
                 className="font-medium text-slate-500 underline-offset-4 transition hover:text-slate-800 hover:underline disabled:opacity-40"
               >
                 提交并结束
