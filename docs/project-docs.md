@@ -29,7 +29,7 @@ frontend -> agent-service FastAPI -> MultiAgentOrchestrator / workflows / SQLite
 | 一键流程 | `/start` | 项目首页和快捷入口。 |
 | 岗位匹配 | `/match` | 展示岗位匹配结果，也可作为独立入口使用。 |
 | 简历优化 | `/resume` | 语义校对、事实澄清、A4 终稿、检查提示、导出、对话续改和模拟面试。 |
-| 模拟面试 | `/interview` | 支持从 Chat 自动带入目标岗位和简历上下文并开始面试。 |
+| 模拟面试 | `/interview` | 全屏沉浸作答（自动计时、即时切题），结束后展示图表复盘报告与逐题回顾；支持从 Chat 带入上下文或查看聊天内面试报告。 |
 | 记忆管理 | `/memory` | 自动写入的画像编辑、独立记忆、更新历史（含遗留建议一键写入）与清空。 |
 | 设置 | `/settings` | 设置页，管理工具、知识库等配置。 |
 | 工具管理 | `/tools` | 重定向到 `/settings?tab=tools`（工具与知识库管理）。 |
@@ -249,13 +249,15 @@ Agent 根据 sessionId 从 SQLite 恢复上下文。
 
 面试流程约定：
 
-- **两种模式**：`deliveryMode` 为 `page_structured`（面试专页）或 `chat_quick`（对话内直接作答）。`chat_quick` 在开始时立即落库并把 `active_interview_session_id` 绑定到聊天会话；进行中用户的下一条非退出消息直接作为作答。
+- **两种模式**：`deliveryMode` 为 `page_structured`（全屏面试专页）或 `chat_quick`（对话内直接作答）。`chat_quick` 在开始时立即落库并把 `active_interview_session_id` 绑定到聊天会话；进行中用户的下一条非退出消息直接作为作答并立即返回下一题。
 - **类型与配置**：`interviewType` 支持 `simple`（默认）、`project_deep_dive`、`technical_basic`、`behavioral`、`system_design`、`custom`。自定义类型可通过 `competencies` 指定能力点，未提供时按 `focusInstructions` / `customInstructions` 生成。还支持 `avoidInstructions`、`customInstructions`、`useInterviewMemory`（读取长期薄弱点注入面试，默认开启）。
-- **轮数预算**：后端接受 1～20 轮，前端可选范围为 3～20，默认 7（`DEFAULT_INTERVIEW_ROUNDS = 7`）。达到目标作答轮数时按预算结束；当前能力点较弱且尝试不足 2 次时允许守卫额外追问一次。`finishAfterAnswer=true` 表示本次作答后立即结束并复盘。回复时目标轮数优先取持久化计划中的 `target_rounds`，回复解析展示文案的兜底上限同为 20。
-- **状态存储**：跨轮执行状态（`plan_spec`、`execution_plan`、`competency_states` 等）保存在 `interview_session.metadata_json.interview_state`，回复时按 `interviewSessionId` 读写；`conversationSessionId` 用于关联聊天上下文、首题避让和结果同步。问答与点评行存入 `interview_turn`（含 `score` 和 `evaluation_json`）。
-- **返回字段**：`turns` 中点评行带 `score` 和 `evaluation`（`covered`、`missingPoints`、`evidenceSummary`、`nextProbe`）；`GET /api/interviews/{id}` 与回复接口返回完整持久化记录。`overallScore` 是各轮点评得分的平均分（开场为 `0`），库内 `planSummary` 保留原计划摘要。
-- **状态机与校验**：状态为 `in_progress` → `completed` 或 `abandoned`。`reply` 系列接口只接受 `in_progress` 会话且 `answer` 非空白，否则返回 400。`early-exit` 同样要求 `in_progress`（不存在 404、非进行中 400）：尚无实质作答时标记 `abandoned` 并清空当前题；已有实质作答时补齐未点评回答的评分，生成复盘并置为 `completed`。
-- **完成后的记忆同步**：`status` 变为 `completed` 时（含正常结束和提前退出复盘），若 `profile_write` 开启，自动更新长期画像的面试薄弱点与摘要并按 `interview_session:{id}` 去重；关联聊天会话存在时写入 `interview_result:{id}` artifact 与观察记录。
+- **轮数预算**：后端接受 1～20 轮，前端可选范围为 3～20，默认 7（`DEFAULT_INTERVIEW_ROUNDS = 7`）。作答达到目标题数即结束并进入报告生成；`finishAfterAnswer=true` 表示本次作答后立即结束。回复时可传 `answerDurationMs` 记录单题用时，落库为 `interview_turn.duration_ms` 并以 `durationMs` 返回。
+- **即时切题与后台评分**：开始时预生成后续问题队列（`interview_state.question_queue`）。进行中的 `reply` 只负责追加作答并从队列取出下一题（毫秒级返回，不调用评分 LLM）；过程中 DB 的 `turns` 只包含题目和作答，`overallScore` 为 `null`，点评不会出现在任何 `in_progress` 响应里。每次中间作答后由线程池在后台按「该题所属计划步」的评分标准静默打分，结果缓存在 `metadata_json.interview_state.turn_evaluations`（按候选作答 turn 下标去重，单题加锁避免重复评分）。
+- **结束与报告生成**：达到预算轮数、`finishAfterAnswer=true` 或调用 `early-exit`（已有实质作答）时，后端并行补评所有未出分的作答并生成 `reflection` 复盘，将 `turns` 整理为规范的 `问题 / 作答 / 点评` 序列后写入 `interview_turn`，状态置为 `completed`。最后一轮 `reply` 会等待报告就绪后返回（约数秒）。
+- **状态机与校验**：状态为 `in_progress` → `completed` 或 `abandoned`。`reply` 系列接口只接受 `in_progress` 会话且 `answer` 非空白，否则返回 400。`early-exit` 同样要求 `in_progress`（不存在 404、非进行中 400）：尚无实质作答时标记 `abandoned` 并清空当前题；已有实质作答时走统一报告收尾并置为 `completed`。
+- **`report` 图表数据**：所有 `status === 'completed'` 的响应（含 `GET /api/interviews/{id}` 与加载历史）都包含实时聚合的 `report`：`overallScore`（各题均分）、`answeredCount` / `targetRounds`、`avgScore` / `maxScore` / `minScore`、`totalDurationMs` / `avgAnswerDurationMs`、`earlyExited`、`dimensions[{name, score}]`、`scoreTrend[{round, score, durationMs}]`、`items[{round, question, answer, score, feedback, durationMs, covered, missingPoints, nextProbe, competency}]`。`in_progress` 时 `report` 为 `null`。
+- **跨轮状态存储**：执行状态保存在 `interview_session.metadata_json.interview_state`（含 `plan_spec`、`execution_plan`、`question_queue` 等），按 `interviewSessionId` 读写；`conversationSessionId` 用于关联聊天上下文、首题避让和结果同步。
+- **完成后的记忆与入口**：`status` 变为 `completed` 时（含提前结束复盘），若 `profile_write` 开启，自动更新长期画像的面试薄弱点与摘要并按 `interview_session:{id}` 去重；关联聊天会话写入 `interview_result:{id}` artifact。面试页不再展示过程 Trace、执行计划调试轴或单题得分卡；对话内面试结束时返回简版复盘文字和 `view_interview_report` action（携带 `interviewConfig.interviewSessionId`），前端点击后跳转 `/interview` 并打开该面试的全屏图表报告。
 
 ### 6.6 工作流接口
 
