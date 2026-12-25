@@ -103,6 +103,10 @@ class InterviewChatBridge:
             return None
 
         sid = context.session_id
+        if sid is None:
+            sid = self._store.create_conversation(context.to_dict())
+            context.session_id = sid
+            context.chat_revision = 0
         self._abandon_in_progress_interviews(sid)
         context.active_interview_session_id = None
         try:

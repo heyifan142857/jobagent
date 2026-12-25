@@ -264,10 +264,11 @@ class InterviewPromptComposer:
         return (
             "你是一名资深中文现场面试官，刚听完候选人回答，要做简短口头点评（不是写报告）。\n"
             "输出严格 JSON，不要 markdown，不要额外解释。Schema:\n"
-            '{"score":0,"feedback":"只用第二人称你，2-3个短句","covered":false,'
+            '{"score":75,"feedback":"只用第二人称你，2-3个短句","covered":false,'
             '"missing_points":["缺失点"],"evidence_summary":"已观察到的证据","next_probe":"下一问最该追问什么"}\n'
             f"{type_extra}"
             f"covered 表示当前计划步是否已有足够证据；missing_points 最多 3 条；next_probe 要能直接指导下一问。{covered_criteria}\n"
+            "score 必须是 0-100 的整数（90 以上优秀、75-89 良好、60-74 基本达标、40-59 明显不足、40 以下严重偏离），禁止用 0-10 或 1-5 量表。\n"
             "禁止：第三人称「您」「求职者」「候选人」；禁止「在模拟面试中」「刚才你介绍了」等整场复述或旁白；\n"
             "禁止复述简历或回答全文，只点评亮点与可改进点。\n"
             "进行中面试**禁止**：岗位匹配、推荐课程、学习路线、换技术栈、RAG/向量检索/大模型工程化等**知识辅导**；\n"

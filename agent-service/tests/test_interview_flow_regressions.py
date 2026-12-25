@@ -300,3 +300,87 @@ def test_overall_score_is_average_and_lifecycle_and_evaluation_persist(temp_stor
     scored = [t for t in detail["turns"] if t["score"] is not None]
     assert len(scored) == 3
     assert [t["evaluation"]["evidenceSummary"] for t in scored] == ["证据60", "证据90", "证据80"]
+
+
+def test_http_chat_quick_start_without_session_id_binds_reply(temp_store) -> None:
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    client = TestClient(app)
+    r = client.post(
+        "/api/chat",
+        json={
+            "message": "开始对话内面试",
+            "candidate": {"name": "无会话测试", "targetRole": "Java后端工程师"},
+            "confirmedAction": {
+                "actionType": "start_interview",
+                "deliveryMode": "chat_quick",
+                "interviewConfig": {"interviewType": "behavioral", "rounds": 5, "useInterviewMemory": False},
+            },
+        },
+    )
+    assert r.status_code == 200, r.text
+    data = r.json()
+    sid = data["sessionId"]
+    iid = data["interview"]["sessionId"]
+    assert sid is not None and iid is not None
+    assert temp_store.get_interview_session(iid)["conversation_session_id"] == sid
+
+    r2 = client.post("/api/chat", json={"message": "上次和同事因为排期有过分歧，后来我主动对齐优先级解决了。", "sessionId": sid})
+    assert r2.status_code == 200, r2.text
+    d2 = r2.json()
+    assert d2["interview"] is not None
+    assert d2["interview"]["sessionId"] == iid
+    row = temp_store.get_interview_session(iid)
+    meta = json.loads(row["metadata_json"])
+    assert meta["interview_state"]["plan_spec"]["interview_type"] == "behavioral"
+
+
+def test_chat_display_feedback_before_question_and_early_exit_summary() -> None:
+    from app.models import InterviewResponse, Reflection
+    from app.workflows.interview.display import format_interview_for_chat_display
+
+    running = InterviewResponse(
+        status="in_progress",
+        planSummary="本轮共 5 轮",
+        nextQuestion="下一道问题？",
+        overallScore=82,
+        turns=[
+            InterviewTurn(speaker="agent", content="本题点评内容", score=82),
+            InterviewTurn(speaker="agent", content="下一道问题？"),
+        ],
+        trace=[],
+    )
+    text = format_interview_for_chat_display(running)
+    assert text.index("本题点评内容") < text.index("下一道问题？")
+    assert "82" in text
+
+    early_exit = InterviewResponse(
+        status="completed",
+        planSummary="本轮共 5 轮",
+        nextQuestion=None,
+        overallScore=75,
+        turns=[
+            InterviewTurn(speaker="agent", content="开场旧问题Q1"),
+            InterviewTurn(speaker="candidate", content="旧答案A1"),
+            InterviewTurn(speaker="agent", content="旧点评F1", score=70),
+            InterviewTurn(speaker="agent", content="最后一题点评F_last", score=75),
+        ],
+        reflection=Reflection(weakPoints=["细节不足"], suggestions="补充指标", nextFocus="复盘"),
+        trace=[],
+    )
+    done_text = format_interview_for_chat_display(early_exit)
+    assert "F_last" in done_text and "旧问题Q1" not in done_text and "旧点评F1" not in done_text
+    assert "75" in done_text
+
+
+def test_scoring_prompt_specifies_0_to_100_scale(temp_store) -> None:
+    from app.workflows.interview.agent import InterviewAgent
+    from app.models import InterviewRequest
+
+    agent = InterviewAgent()
+    ctx = agent.build_context(InterviewRequest(action="start", candidate=CandidateProfile(name="A", targetRole="后端"), rounds=3))
+    state = agent.build_state(ctx)
+    sys_msg = interview_agent_mod.InterviewPromptComposer.compose_scoring_system(state)
+    assert "0-100" in sys_msg and "禁止用 0-10" in sys_msg
