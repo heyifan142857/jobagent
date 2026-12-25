@@ -427,3 +427,65 @@ def test_scoring_prompt_specifies_0_to_100_scale(temp_store) -> None:
     state = agent.build_state(ctx)
     sys_msg = interview_agent_mod.InterviewPromptComposer.compose_scoring_system(state)
     assert "0-100" in sys_msg and "禁止用 0-10" in sys_msg
+
+
+def test_adaptive_prompt_uses_latest_answer_and_keeps_bg_scores(temp_store, monkeypatch) -> None:
+    from app.services import interview_session_service as svc
+    from app.workflows.interview.types import InterviewAnswerEvaluation
+
+    monkeypatch.setattr(
+        svc,
+        "score_answer_evaluation_with_llm",
+        lambda *a, **k: InterviewAnswerEvaluation(score=88, feedback="好", warnings=[], covered=True, missing_points=[]),
+    )
+    monkeypatch.setattr(svc, "_fetch_reference_concepts", lambda *a, **k: ["缓存一致性与过期策略的权衡"])
+
+    captured = {}
+
+    def fake_render(engine, system_message, human_message, fallback):
+        captured["human"] = human_message
+        row = temp_store.get_interview_session(captured["iid"])
+        m = json.loads(row["metadata_json"])
+        m["interview_state"]["turn_evaluations"]["1"] = {"score": 88, "feedback": "后台提前写好", "evaluation": {}}
+        temp_store.update_interview_session_metadata(captured["iid"], m)
+        return SimpleNamespace(text='{"question":"你刚说用 Lua 原子扣库存，那 Redis 宕机重启后库存数据怎么恢复？"}', warnings=[])
+
+    monkeypatch.setattr(svc, "render_result", fake_render)
+
+    s = start_interview(
+        _scope(),
+        InterviewStartApiPayload(
+            candidate={"name": "追问测试", "targetRole": "Java后端工程师"},
+            resumeText="电商秒杀项目使用 Redis 预扣库存",
+            rounds=3,
+            interviewType="project_deep_dive",
+        ),
+    )
+    captured["iid"] = s["sessionId"]
+    out = reply_interview(_scope(10011), captured["iid"], InterviewReplyApiPayload(answer="我在项目里用 Lua 脚本原子扣 Redis 库存防超卖"))
+    assert out["nextQuestion"] == "你刚说用 Lua 原子扣库存，那 Redis 宕机重启后库存数据怎么恢复？"
+    assert "Lua 脚本原子扣 Redis 库存" in captured["human"]
+    assert "严禁照抄" in captured["human"]
+    meta = json.loads(temp_store.get_interview_session(captured["iid"])["metadata_json"])
+    assert meta["interview_state"]["turn_evaluations"]["1"]["score"] == 88
+
+
+def test_personalized_fallback_question_when_llm_empty(temp_store, monkeypatch) -> None:
+    from app.services import interview_session_service as svc
+
+    monkeypatch.setattr(svc, "render_result", lambda *a, **k: SimpleNamespace(text="", warnings=[]))
+    monkeypatch.setattr(svc, "_fetch_reference_concepts", lambda *a, **k: [])
+
+    s = start_interview(
+        _scope(),
+        InterviewStartApiPayload(
+            candidate={"name": "兜底测试", "targetRole": "Java后端工程师"},
+            resumeText="电商项目",
+            rounds=3,
+            interviewType="simple",
+        ),
+    )
+    out = reply_interview(_scope(10012), s["sessionId"], InterviewReplyApiPayload(answer="我们用 Kafka 做了幂等消费和死信处理"))
+    q = out["nextQuestion"]
+    assert q and "Kafka" in q and q != s["nextQuestion"]
+    assert out["overallScore"] is None

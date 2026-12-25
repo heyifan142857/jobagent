@@ -205,6 +205,9 @@ class InterviewPromptComposer:
         parts.append(
             "允许：一句简短寒暄后立即接问题（可选），但总输出不得超过两句且必须以问句结尾。"
         )
+        parts.append(
+            "第一问只聚焦一个核心切入点，STAR 要素不要一次全问出来（背景、行动、结果留到后续追问），最多一个问号，主体问题不超过 80 字。"
+        )
 
         if custom:
             parts.append(f"用户自定义要求（高优先级）：{custom}")
