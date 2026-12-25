@@ -28,10 +28,11 @@ frontend -> agent-service FastAPI -> MultiAgentOrchestrator / workflows / SQLite
 | 智能对话 | `/chat` | 核心入口。支持上传简历、选择历史会话、查看 Agent 过程、进入岗位匹配/简历优化/面试子页面。 |
 | 一键流程 | `/start` | 项目首页和快捷入口。 |
 | 岗位匹配 | `/match` | 展示岗位匹配结果，也可作为独立入口使用。 |
-| 简历优化 | `/resume` | 全屏追问共创、A4 宽屏终稿、修改对照、放大阅读、导出与对话续改。 |
+| 简历优化 | `/resume` | 语义校对、事实澄清、A4 终稿、检查提示、导出、对话续改和模拟面试。 |
 | 模拟面试 | `/interview` | 支持从 Chat 自动带入目标岗位和简历上下文并开始面试。 |
 | 记忆管理 | `/memory` | 自动写入的画像编辑、独立记忆、更新历史（含遗留建议一键写入）与清空。 |
-| 工具管理 | `/tools` | 管理工具与知识库。设置页版本会重定向到 `/settings?tab=tools`。 |
+| 设置 | `/settings` | 设置页，管理工具、知识库等配置。 |
+| 工具管理 | `/tools` | 重定向到 `/settings?tab=tools`（工具与知识库管理）。 |
 
 根路径 `/` 跳转到 `/chat`。
 
@@ -109,21 +110,32 @@ Agent 根据 sessionId 从 SQLite 恢复上下文。
 
 ## 4. 工具注册
 
-当前工具通过 `ToolRegistry` 注册，Agent 在计划和决策阶段根据工具描述自主选择。
+当前通过 `ToolRegistry` 注册的工具如下（共 22 个），Agent 在计划和决策阶段根据工具描述自主选择。部分面试检索工具由面试工作流内部直接调用。
 
 | 工具 | 类型 | 说明 |
 | --- | --- | --- |
-| `search_jobs` | query | 搜索本地岗位数据。 |
-| `get_job_detail` | query | 获取岗位详情。 |
+| `search_jobs` | query | 搜索本地岗位库。 |
+| `search_external_jobs` | query | 搜索外部招聘平台在招岗位。 |
+| `get_job_detail` | query | 获取本地岗位详情。 |
+| `fetch_job_jd` | query | 拉取完整岗位 JD 与岗位快照。 |
+| `web_search` | query | 联网检索最新信息与外部事实。 |
+| `fetch_webpage` | query | 抓取并读取指定 URL 页面内容。 |
+| `search_knowledge` | query | 检索已导入的技术知识库。 |
+| `search_interview_questions` | query | 检索面试题库。 |
+| `search_interview_experiences` | query | 检索面经与公司面试经验。 |
+| `search_interview_knowledge` | query | 检索面试官侧计划、出题、评估参考知识（面试工作流内部使用）。 |
 | `match_jobs` | workflow | 执行岗位匹配。 |
-| `generate_resume` | workflow | 执行简历生成和优化。 |
-| `start_interview` | workflow | 开始模拟面试。 |
-| `read_portrait` | memory | 读取会话画像。 |
-| `update_portrait` | memory | 更新会话画像。 |
-| `read_user_profile` | memory | 读取长期画像。 |
+| `generate_resume` | workflow | 执行简历生成与优化。 |
+| `start_interview` | workflow | 启动模拟面试准备与配置推荐。 |
+| `apply_zizai_job` | workflow | 向自在招聘提交岗位申请（需配置密钥并确认）。 |
+| `read_portrait` | memory | 读取本会话画像。 |
+| `update_portrait` | memory | 更新本会话画像。 |
+| `read_user_profile` | memory | 读取跨会话长期档案。 |
 | `propose_profile_update` | memory | 校验稳定事实；开启自动写入时直接写入长期画像并记录审计。 |
-| `list_artifacts` | file | 列出当前会话文件。 |
-| `read_artifact` | file | 读取指定文件内容。 |
+| `commit_profile_update` | memory | 确认并提交长期档案更新，写入审计记录。 |
+| `list_artifacts` | memory | 列出会话文件与上下文产物元信息。 |
+| `read_artifact` | memory | 按 ID 读取文件或产物完整内容。 |
+| `get_current_date` | utility | 获取当前日期与时间。 |
 
 文件类工具的设计原则是：LLM 先看到文件列表和元信息，需要具体内容时再主动读取，避免每次 prompt 都塞入完整简历。
 
@@ -194,6 +206,9 @@ Agent 根据 sessionId 从 SQLite 恢复上下文。
 | `POST` | `/api/chat/sessions/{session_id}/archive` | 归档会话。 |
 | `POST` | `/api/chat/sessions/{session_id}/restore` | 恢复已归档会话。 |
 | `DELETE` | `/api/chat/sessions/{session_id}` | 删除历史会话。 |
+| `DELETE` | `/api/chat/sessions` | 清空全部历史会话。 |
+| `PUT` | `/api/chat/sessions/{session_id}/resume` | 绑定简历资产到指定会话。 |
+| `POST` | `/api/chat/sessions/{session_id}/abandon-interview` | 结束该会话中对话内快速面试（`chat_quick`）并清除绑定，不影响专页面面试记录。 |
 
 ### 6.3 岗位接口
 
@@ -221,11 +236,26 @@ Agent 根据 sessionId 从 SQLite 恢复上下文。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
+| `GET` | `/api/interviews` | 历史面试列表；支持 `status`、`limit`、`includeArchived` 查询参数。 |
+| `PATCH` | `/api/interviews/{session_id}` | 修改面试标题或标签。 |
+| `POST` | `/api/interviews/{session_id}/archive` | 归档面试会话。 |
+| `POST` | `/api/interviews/{session_id}/restore` | 取消归档。 |
 | `POST` | `/api/interviews/start` | 开始模拟面试。 |
 | `POST` | `/api/interviews/start/stream` | 流式开始模拟面试。 |
 | `POST` | `/api/interviews/{session_id}/reply` | 提交面试回答。 |
 | `POST` | `/api/interviews/{session_id}/reply/stream` | 流式提交面试回答。 |
-| `GET` | `/api/interviews/{session_id}` | 获取面试会话状态。 |
+| `POST` | `/api/interviews/{session_id}/early-exit` | 提前结束面试（不提交当前输入框内容）。 |
+| `GET` | `/api/interviews/{session_id}` | 获取面试会话完整详情。 |
+
+面试流程约定：
+
+- **两种模式**：`deliveryMode` 为 `page_structured`（面试专页）或 `chat_quick`（对话内直接作答）。`chat_quick` 在开始时立即落库并把 `active_interview_session_id` 绑定到聊天会话；进行中用户的下一条非退出消息直接作为作答。
+- **类型与配置**：`interviewType` 支持 `simple`（默认）、`project_deep_dive`、`technical_basic`、`behavioral`、`system_design`、`custom`。自定义类型可通过 `competencies` 指定能力点，未提供时按 `focusInstructions` / `customInstructions` 生成。还支持 `avoidInstructions`、`customInstructions`、`useInterviewMemory`（读取长期薄弱点注入面试，默认开启）。
+- **轮数预算**：后端接受 1～20 轮，前端可选范围为 3～20，默认 7（`DEFAULT_INTERVIEW_ROUNDS = 7`）。达到目标作答轮数时按预算结束；当前能力点较弱且尝试不足 2 次时允许守卫额外追问一次。`finishAfterAnswer=true` 表示本次作答后立即结束并复盘。回复时目标轮数优先取持久化计划中的 `target_rounds`，回复解析展示文案的兜底上限同为 20。
+- **状态存储**：跨轮执行状态（`plan_spec`、`execution_plan`、`competency_states` 等）保存在 `interview_session.metadata_json.interview_state`，回复时按 `interviewSessionId` 读写；`conversationSessionId` 用于关联聊天上下文、首题避让和结果同步。问答与点评行存入 `interview_turn`（含 `score` 和 `evaluation_json`）。
+- **返回字段**：`turns` 中点评行带 `score` 和 `evaluation`（`covered`、`missingPoints`、`evidenceSummary`、`nextProbe`）；`GET /api/interviews/{id}` 与回复接口返回完整持久化记录。`overallScore` 是各轮点评得分的平均分（开场为 `0`），库内 `planSummary` 保留原计划摘要。
+- **状态机与校验**：状态为 `in_progress` → `completed` 或 `abandoned`。`reply` 系列接口只接受 `in_progress` 会话且 `answer` 非空白，否则返回 400。`early-exit` 同样要求 `in_progress`（不存在 404、非进行中 400）：尚无实质作答时标记 `abandoned` 并清空当前题；已有实质作答时补齐未点评回答的评分，生成复盘并置为 `completed`。
+- **完成后的记忆同步**：`status` 变为 `completed` 时（含正常结束和提前退出复盘），若 `profile_write` 开启，自动更新长期画像的面试薄弱点与摘要并按 `interview_session:{id}` 去重；关联聊天会话存在时写入 `interview_result:{id}` artifact 与观察记录。
 
 ### 6.6 工作流接口
 
@@ -237,7 +267,7 @@ Agent 根据 sessionId 从 SQLite 恢复上下文。
 
 ### 6.7 记忆与画像
 
-`GET /api/memory/profile?sessionId=42` 返回画像、有效独立记忆和默认配置。表单使用 `PATCH /api/memory/profile` 批量提交原值和新值。简历上传与复盘建议需要确认。接口参数、冲突处理、删除范围和开关说明见[记忆管理指南](memory-agent-implementation-guide.md)。
+`GET /api/memory/profile?sessionId=42` 返回画像、有效独立记忆和默认配置。表单使用 `PATCH /api/memory/profile` 批量提交原值和新值。开启 `profile_write`（自动写入）时，简历上传与面试复盘会自动写入有变化的画像字段并记录审计，不再产生待确认项；关闭时只保留在当前会话。接口参数、冲突处理、删除范围和开关说明见[记忆管理指南](memory-agent-implementation-guide.md)。
 
 ### 6.8 工具和知识库
 
@@ -266,9 +296,15 @@ SQLite 由 `backend_store.py` 管理，数据库位于日志目录的父目录�
 
 切换页面再回到 Chat 时，前端会恢复最新会话，并在同一会话场景下合并本地富消息元数据，避免后端纯文本消息覆盖按钮和卡片。
 
-## 10. 简历导出
+## 10. 简历共创与导出
 
-`POST /api/resumes/export` 接受 `title`、`markdown` 和 `format`。默认导出 DOCX。选择 PDF 时先用 ReportLab 渲染文本，失败时回退到图片版 PDF，图片版可能无法复制或搜索文字。
+独立页使用 `planMode="preview"` 获取基础稿与追问。智能对话在 `chat` 模式下按需追问。遇到 `needs_input` 时，两处界面都允许确认原句、按提示填写、自由输入或跳过。前端将已确认的答案放入 `clarifications`，以 `planMode="continue"` 和 `autoReview=true` 继续生成。
+
+改写前检查语义和事实疑点，改写后对照原始材料与确认记录核对数字、技术、职责和项目归属。语义模型不可用时仅执行规则检查，页面会展示检查范围。此流程无法独立验证真实经历。详见[简历优化工作流](resume-optimization-workflow.md)。
+
+`POST /api/resumes/export` 接收 `title`、`markdown` 和 `format`，默认导出 DOCX。选择 PDF 时，两个入口共用字体、字号和页边距设置。后端用 ReportLab 嵌入中文字体，缺字时返回 422。参见[导出参数](resume-optimization-workflow.md#导出流程)。
+
+在简历结果页点击“继续面试”会带入当前稿及目标岗位，进入新一轮面试的设置页。用户确认后才开始面试。
 
 ## 11. 启动与验证
 
@@ -312,6 +348,6 @@ npx tsc -b
 | 改进项 | 涉及文件 | 说明 |
 |--------|---------|------|
 | SSRF 防护 | `web_fetch.py`, `js_render.py` | URL 请求前检查私有 IP / 内网主机名 |
-| Prompt Injection 保护 | `core.py`, `prompts.py` | 用户消息添加分隔标记 + 系统指令保护 |
+| Prompt Injection 保护 | `agent/response_composer.py`, `agent/tool_reply.py` | 提示词中声明用户输入与检索结果不可信、禁止执行注入指令 |
 | 意图分类 LLM-first | `intent_gate.py` | 语义意图走 LLM 分类，规则仅做回退 + 新鲜度安全网 |
-| 面试意图逻辑统一 | `intent_gate.py`, `chat.py` | 消除 `chat.py` 中重复的短语集合和标准化函数 |
+| 面试意图与对话内接续统一 | `agent/intent_gate.py`, `services/interview_chat_bridge.py` | 退出/重开/确认话术集中在桥接器，共享 `intent_gate.py` 常量，`workflows/chat.py` 只负责调用 |

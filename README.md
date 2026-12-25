@@ -21,7 +21,7 @@ JobAgent 是一个面向计算机相关专业学生的求职 Agent 应用，覆�
 - **智能对话**：通过自然语言提出需求，在消息中展开查看执行阶段、工具调用及结果。
 - **多 Agent 编排**：按任务依赖组织记忆读取、资料检索和业务工作流。聊天中启动面试需要确认。
 - **岗位匹配**：基于目标岗位、技能、简历和本地/外部岗位数据生成匹配结果，含岗位族过滤和规则打分。
-- **简历优化**：支持 PDF / DOCX / MD 上传解析；全屏过渡后进入左问答、右实时 diff 预览的共创空间，先补充关键事实再一次生成终版；终稿进入宽屏 A4 工作区，支持修改对照、放大阅读、导出与一键回智能对话续改。
+- **[简历优化](docs/resume-optimization-workflow.md)** 支持 PDF、DOCX 和 Markdown 上传。智能对话和全屏共创共用事实追问，支持确认原句、自填和跳过。终稿可查看修改对照、检查提示和投递建议，也可导出 DOCX、配置中文 PDF，或带上当前稿进入模拟面试。
 - **模拟面试**：根据岗位和简历生成面试问题，支持多轮回答、评分、追问和复盘。
 - **会话上下文**：结合近期消息、工作记忆、会话摘要和长期画像。可单独控制跨会话读取、自动写入和历史检索。
 - **记忆管理**：开启沉淀即自动写入长期画像，按会话查看与批量修正画像、查看更新历史，管理可到期的独立记忆；此前遗留的待确认建议可一键全部写入。清空后，旧会话和旧面试不再进入该画像的跨会话检索，原始记录和文件保留。
@@ -195,10 +195,11 @@ VITE_XF_API_SECRET=your_api_secret_here
 | 一键开始 | `/start` | 项目首页和快捷入口 |
 | 智能对话 | `/chat` | 核心入口，支持上传简历、多轮对话、语音输入、跨会话共享开关 |
 | 岗位匹配 | `/match` | 展示岗位匹配结果，可独立使用 |
-| 简历优化 | `/resume` | 全屏分步追问与实时 diff，宽屏 A4 终稿、修改对照、投递建议、DOCX/PDF 导出与对话续改 |
+| 简历优化 | `/resume` | 语义校对、事实澄清、实时预览、修改对照、投递建议、导出、对话续改和模拟面试 |
 | 模拟面试 | `/interview` | 支持从 Chat 自动带入目标岗位和简历上下文 |
 | 记忆管理 | `/memory` | 用户画像、独立记忆、更新历史（含历史建议一键写入）、一键清空 |
-| 工具管理 | `/tools` | 启用/禁用工具、管理 RAG 知识库。设置页版本重定向到 `/settings?tab=tools` |
+| 设置 | `/settings` | 设置页，集中管理工具与知识库等配置 |
+| 工具管理 | `/tools` | 重定向到 `/settings?tab=tools`（启用/禁用工具、管理 RAG 知识库） |
 
 ## LLM API 接入
 
@@ -233,6 +234,9 @@ Python 服务通过 `langchain_openai.ChatOpenAI` 调用模型，因此支持 Op
 | 简历导出 | `POST /api/resumes/export` |
 | 面试开始 | `POST /api/interviews/start`、`POST /api/interviews/start/stream` |
 | 面试回答 | `POST /api/interviews/{id}/reply`、`POST /api/interviews/{id}/reply/stream` |
+| 面试历史与管理 | `GET /api/interviews`、`GET/PATCH /api/interviews/{id}`、`POST /api/interviews/{id}/archive`、`POST /api/interviews/{id}/restore` |
+| 提前结束面试 | `POST /api/interviews/{id}/early-exit` |
+| 对话内面试解绑 | `POST /api/chat/sessions/{session_id}/abandon-interview` |
 | 画像与默认配置 | `GET/PATCH /api/memory/profile`、`GET/PATCH /api/memory/config` |
 | 历史建议与更新历史 | `GET /api/memory/pending`、`POST /api/memory/pending/accept-all`、`POST /api/memory/pending/{update_id}/accept`、`POST /api/memory/pending/{update_id}/reject`、`GET /api/memory/events` |
 | 独立记忆与清空 | `POST /api/memory/notes`、`POST /api/memory/clear` |

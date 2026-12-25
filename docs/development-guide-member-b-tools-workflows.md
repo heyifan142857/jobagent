@@ -24,7 +24,7 @@
 
 - [外部岗位检索](external-jobs-api.md)、JD 获取、面经与面试题检索已有工具实现。真实数据源、模拟数据和本地岗位需分开核对。
 - [岗位引用与快照](conventions-external-jobs-profile-hints.md) 已接入匹配结果。`match_report.job_snapshot_json` 保存快照，`tool_call_log` 保存工具调用记录。
-- [对话编排](multi-agent-architecture.md) 支持研究、匹配、简历和面试阶段。画像线索与最终写入之间需要用户确认。
+- [对话编排](multi-agent-architecture.md) 支持研究、匹配、简历和面试阶段。开启 `profile_write` 时，通过质量门与去重的画像线索会直接自动写入长期画像并记录审计；关闭时只保留在当前会话。
 
 ## 3. 如何使用下方设计材料
 
