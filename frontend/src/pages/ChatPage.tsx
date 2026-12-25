@@ -1542,7 +1542,7 @@ export function ChatPage() {
                 {sessionsError}
               </p>
             )}
-            <div className="max-h-64 space-y-1.5 overflow-y-auto pr-0.5">
+            <div className="session-list-scroll max-h-64 space-y-1.5 overflow-x-hidden overflow-y-auto px-1 py-0.5">
               {sessionsLoading && visibleSessions.length === 0 ? (
                 <p className="py-2 text-center text-xs text-slate-400">正在加载历史会话…</p>
               ) : sessionsError && visibleSessions.length === 0 ? (
@@ -1564,7 +1564,7 @@ export function ChatPage() {
                       key={item.id}
                       title={item.title || `Session ${item.id}`}
                       className={cn(
-                        'group rounded-xl border px-2.5 py-2 transition-all duration-200',
+                        'session-item relative rounded-xl border px-2.5 py-2 transition-all duration-200',
                         isActive
                           ? 'border-brand-200/90 bg-brand-50/70 shadow-sm ring-1 ring-brand-200/80 dark:border-brand-200/70'
                           : 'border-slate-200/80 bg-white hover:border-slate-300 hover:bg-slate-50/70 hover:shadow-sm dark:border-slate-800 dark:bg-slate-900/60 dark:hover:border-slate-700 dark:hover:bg-slate-800/60',
@@ -1613,103 +1613,109 @@ export function ChatPage() {
                           </button>
                         </div>
                       ) : (
-                        <div className="grid gap-1.5">
+                        <>
                           <button
                             type="button"
-                            className="flex min-w-0 items-center gap-2 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 disabled:opacity-60"
+                            className="flex w-full min-w-0 flex-col gap-1.5 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 disabled:opacity-60"
                             onClick={() => {
                               void handleRestoreSession(item.id);
                             }}
                             disabled={loadingSession || loading}
                           >
-                            <span
-                              className={cn(
-                                'flex size-6 shrink-0 items-center justify-center rounded-md transition-colors',
-                                isActive
-                                  ? 'bg-brand-100 text-brand-700'
-                                  : 'bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-400',
-                              )}
-                            >
-                              <MessageSquare className="size-3.5" />
-                            </span>
-                            <span className="flex min-w-0 flex-1 items-center gap-1.5">
-                              {item.pinnedAt ? <Pin className="size-3 shrink-0 fill-amber-400 text-amber-500" /> : null}
+                            <span className="flex w-full min-w-0 items-center gap-2">
                               <span
                                 className={cn(
-                                  'truncate text-xs font-medium leading-5',
+                                  'flex size-6 shrink-0 items-center justify-center rounded-md transition-colors',
+                                  isActive
+                                    ? 'bg-brand-100 text-brand-700'
+                                    : 'bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-400',
+                                )}
+                              >
+                                <MessageSquare className="size-3.5" />
+                              </span>
+                              {item.pinnedAt ? (
+                                <Pin className="size-3 shrink-0 fill-amber-400 text-amber-500" />
+                              ) : null}
+                              <span
+                                className={cn(
+                                  'block min-w-0 flex-1 truncate text-xs font-medium leading-5',
                                   isActive
                                     ? 'text-brand-800'
-                                    : 'text-slate-700 group-hover:text-slate-900 dark:text-slate-200',
+                                    : 'text-slate-700 dark:text-slate-200',
                                 )}
                               >
                                 {item.title || `Session ${item.id}`}
                               </span>
                             </span>
-                          </button>
-                          <div className="flex items-center justify-between gap-1.5 pl-8">
-                            <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-[11px] leading-4 text-slate-400">
+                            <span className="flex w-full min-w-0 items-center gap-1.5 pl-8 text-[11px] leading-4 text-slate-400">
                               {isActive ? (
                                 <span className="shrink-0 rounded bg-brand-100 px-1 text-[10px] font-medium leading-4 text-brand-700">
                                   当前
                                 </span>
                               ) : null}
-                              {sessionTime ? <span className="shrink-0 tabular-nums">{sessionTime}</span> : null}
-                              {item.summary ? <span className="truncate">{item.summary}</span> : null}
-                              {!sessionTime && !item.summary && !isActive ? (
-                                <span className="text-slate-300">会话 #{item.id}</span>
+                              {sessionTime ? (
+                                <span className="shrink-0 tabular-nums">{sessionTime}</span>
                               ) : null}
-                            </div>
-                            <div className="flex shrink-0 items-center gap-0.5">
-                              <button
-                                type="button"
-                                className={cn(
-                                  'rounded-md p-1 transition disabled:opacity-50',
-                                  item.pinnedAt
-                                    ? 'text-brand-600 hover:bg-brand-100'
-                                    : 'text-slate-400 hover:bg-slate-100 hover:text-brand-600 dark:hover:bg-slate-700',
-                                )}
-                                onClick={() => {
-                                  void handleTogglePinSession(item);
-                                }}
-                                disabled={isBusy}
-                                title={item.pinnedAt ? '取消置顶' : '置顶会话'}
-                              >
-                                <Pin className={cn('size-3.5', item.pinnedAt && 'fill-amber-400')} />
-                              </button>
-                              <button
-                                type="button"
-                                className="rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50 dark:hover:bg-slate-700 dark:hover:text-slate-200"
-                                onClick={() => beginRenameSession(item)}
-                                disabled={isBusy}
-                                title="重命名会话"
-                              >
-                                <Pencil className="size-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                className="rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50 dark:hover:bg-slate-700 dark:hover:text-slate-200"
-                                onClick={() => {
-                                  void handleArchiveSession(item.id);
-                                }}
-                                disabled={isBusy}
-                                title="归档会话"
-                              >
-                                <Archive className="size-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                className="rounded-md p-1 text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50 dark:hover:bg-rose-500/10"
-                                onClick={() => {
-                                  void handleDeleteSession(item.id);
-                                }}
-                                disabled={isBusy}
-                                title="删除会话"
-                              >
-                                <Trash2 className="size-3.5" />
-                              </button>
-                            </div>
+                              {item.summary ? (
+                                <span className="block min-w-0 flex-1 truncate">{item.summary}</span>
+                              ) : null}
+                              {!sessionTime && !item.summary && !isActive ? (
+                                <span className="truncate text-slate-300">会话 #{item.id}</span>
+                              ) : null}
+                            </span>
+                          </button>
+                          <div
+                            className="session-card-actions pointer-events-none absolute right-2 top-1.5 flex items-center gap-0.5 rounded-lg border border-slate-200/90 bg-white/95 p-0.5 opacity-0 shadow-md backdrop-blur transition-opacity duration-150 dark:border-slate-700 dark:bg-slate-900/95"
+                          >
+                            <button
+                              type="button"
+                              className={cn(
+                                'rounded-md p-1.5 transition focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand-400 disabled:opacity-50',
+                                item.pinnedAt
+                                  ? 'bg-brand-50/60 text-brand-600 hover:bg-brand-100'
+                                  : 'text-slate-500 hover:bg-slate-100 hover:text-brand-600 dark:text-slate-300 dark:hover:bg-slate-800',
+                              )}
+                              onClick={() => {
+                                void handleTogglePinSession(item);
+                              }}
+                              disabled={isBusy}
+                              title={item.pinnedAt ? '取消置顶' : '置顶会话'}
+                            >
+                              <Pin className={cn('size-3.5', item.pinnedAt && 'fill-amber-400')} />
+                            </button>
+                            <button
+                              type="button"
+                              className="rounded-md p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand-400 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+                              onClick={() => beginRenameSession(item)}
+                              disabled={isBusy}
+                              title="重命名会话"
+                            >
+                              <Pencil className="size-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              className="rounded-md p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand-400 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+                              onClick={() => {
+                                void handleArchiveSession(item.id);
+                              }}
+                              disabled={isBusy}
+                              title="归档会话"
+                            >
+                              <Archive className="size-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              className="rounded-md p-1.5 text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-rose-400 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-rose-500/15 dark:hover:text-rose-400"
+                              onClick={() => {
+                                void handleDeleteSession(item.id);
+                              }}
+                              disabled={isBusy}
+                              title="删除会话"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </button>
                           </div>
-                        </div>
+                        </>
                       )}
                     </div>
                   );

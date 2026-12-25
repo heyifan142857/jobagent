@@ -695,6 +695,8 @@ describe('ChatPage', () => {
     expect(screen.getAllByTitle('删除会话')).toHaveLength(2);
     expect(screen.getByTitle('取消置顶')).toBeInTheDocument();
     expect(screen.getByTitle('置顶会话')).toBeInTheDocument();
+    expect(screen.getAllByTitle('删除会话')[0].closest('.session-card-actions')).not.toBeNull();
+    expect(screen.getAllByTitle('删除会话')[0].closest('.session-item')).not.toBeNull();
 
     await userEvent.click(screen.getByTitle('置顶会话'));
     await waitFor(() => expect(patches).toContainEqual(expect.objectContaining({ body: { pinned: true } })));
