@@ -627,4 +627,83 @@ describe('ChatPage', () => {
     await userEvent.click(screen.getByRole('button', { name: '继续对话修改' }));
     expect(screen.getByPlaceholderText(/简历已上传|告诉我你想做什么/)).toHaveValue('基于当前简历修改：');
   });
+
+  it('renders redesigned session cards with active badge, time and working pin/rename actions', async () => {
+    sessionStorage.setItem('jobagent_chat_state', JSON.stringify({ sessionId: 11 }));
+    const s11 = {
+      id: 11,
+      title: '已激活的前端岗位讨论',
+      summary: '聊聊 React 匹配',
+      pinnedAt: '2026-12-25T09:00:00Z',
+      createdAt: '2026-12-25T08:00:00Z',
+      updatedAt: new Date().toISOString(),
+    };
+    const s12 = {
+      id: 12,
+      title: 'Java 后端简历优化',
+      summary: '',
+      pinnedAt: null,
+      createdAt: '',
+      updatedAt: '',
+    };
+    const patches: Array<{ url: string; body: unknown }> = [];
+
+    function detail(id: number) {
+      const item = id === 11 ? s11 : s12;
+      return {
+        ...item,
+        sessionId: id,
+        messages: [],
+        completedWorkflows: [],
+        resumeText: '',
+        displayProfile: { name: '同学', targetRole: '', skills: [], resumeUploaded: false, memorySummary: '' },
+      };
+    }
+
+    fetchMock.mockImplementation((input, init) => {
+      const url = requestUrl(input);
+      if (url.includes('/api/resumes')) return jsonResponse([]);
+      if (url.includes('/api/memory/config')) {
+        return jsonResponse({ config: { shared_memory: true, profile_write: true } });
+      }
+      if (url.includes('/api/memory/pending')) return jsonResponse({ items: [] });
+      if (url.endsWith('/api/chat/sessions/11') || url.endsWith('/api/chat/sessions/12')) {
+        const id = url.endsWith('/11') ? 11 : 12;
+        if (init?.method === 'PATCH') {
+          const body = requestBody<{ title?: string; pinned?: boolean }>(init);
+          patches.push({ url, body });
+          if (body.title) (id === 11 ? s11 : s12).title = body.title;
+          return jsonResponse(detail(id));
+        }
+        return jsonResponse(detail(id));
+      }
+      if (url.includes('/api/chat/sessions')) {
+        return jsonResponse([s11, s12]);
+      }
+      return jsonResponse([]);
+    });
+
+    renderWithRouter(<ChatPage />);
+
+    expect(await screen.findByText('已激活的前端岗位讨论')).toBeInTheDocument();
+    expect(screen.getByText('Java 后端简历优化')).toBeInTheDocument();
+    expect(screen.getByText('当前')).toBeInTheDocument();
+    expect(screen.getByText('聊聊 React 匹配')).toBeInTheDocument();
+    expect(screen.getByText('会话 #12')).toBeInTheDocument();
+    expect(screen.getAllByTitle('重命名会话')).toHaveLength(2);
+    expect(screen.getAllByTitle('归档会话')).toHaveLength(2);
+    expect(screen.getAllByTitle('删除会话')).toHaveLength(2);
+    expect(screen.getByTitle('取消置顶')).toBeInTheDocument();
+    expect(screen.getByTitle('置顶会话')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByTitle('置顶会话'));
+    await waitFor(() => expect(patches).toContainEqual(expect.objectContaining({ body: { pinned: true } })));
+
+    const renameButtons = screen.getAllByTitle('重命名会话');
+    await userEvent.click(renameButtons[1]);
+    const input = screen.getByDisplayValue('Java 后端简历优化');
+    await userEvent.clear(input);
+    await userEvent.type(input, '后端专项讨论{Enter}');
+    await waitFor(() => expect(patches.some((p) => JSON.stringify(p.body).includes('后端专项讨论'))).toBe(true));
+  });
 });

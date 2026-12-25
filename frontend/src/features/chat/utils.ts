@@ -113,6 +113,21 @@ export function readNowMs() {
   return typeof performance !== 'undefined' ? performance.now() : Date.now();
 }
 
+export function formatSessionTime(iso?: string | null): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  const sameDay =
+    date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
+  if (sameDay) return `${hours}:${minutes}`;
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${month}-${day} ${hours}:${minutes}`;
+}
+
 export const FLOW_LABELS: Record<string, { label: string; icon: typeof Target; path: string }> = {
   match_jobs: { label: '岗位匹配', icon: Target, path: '/match' },
   generate_resume: { label: '简历优化', icon: FileText, path: '/resume' },
