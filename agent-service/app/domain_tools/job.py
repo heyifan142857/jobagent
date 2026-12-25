@@ -44,7 +44,7 @@ _RE_QUERY_SPLIT = re.compile(r"[\s/／|，,、；;]+")
 
 
 def _query_match_tokens(query_lower: str) -> set[str]:
-    """Tokenize CN/EN role queries so titles like「高级前端开发」能命中「前端工程师」。"""
+    """Tokenize CN/EN role queries without generic 「开发/工程师」 or noisy bigrams."""
     tokens: set[str] = set()
     q = (query_lower or "").strip().lower()
     if not q:
@@ -56,16 +56,12 @@ def _query_match_tokens(query_lower: str) -> set[str]:
         if len(part) >= 2:
             tokens.add(part)
     for marker in (
-        "前端", "后端", "全栈", "测试", "运维", "算法", "数据", "android", "ios",
-        "java", "python", "go", "golang", "react", "vue", "typescript", "javascript",
-        "工程师", "开发",
+        "前端", "后端", "全栈", "测试", "运维", "算法", "数据分析", "数据开发", "数据",
+        "嵌入式", "移动端", "客户端", "产品经理", "android", "ios", "java", "python",
+        "go", "golang", "react", "vue", "typescript", "javascript",
     ):
         if marker in q:
             tokens.add(marker)
-    for i in range(len(q) - 1):
-        bigram = q[i : i + 2].strip()
-        if len(bigram) >= 2 and not bigram.isspace():
-            tokens.add(bigram)
     return tokens
 
 
@@ -84,12 +80,10 @@ def job_search_score(
     title_lower = job.title.lower()
     job_type_lower = job.job_type.lower()
     query_tokens = _query_match_tokens(query_lower)
-    if query_lower in title_lower or query_lower in job_type_lower:
+    if query_lower and (query_lower in title_lower or query_lower in job_type_lower):
         score += 35
     elif any(token in title_lower or token in job_type_lower for token in query_tokens if len(token) >= 2):
         score += 20
-    elif any(token in title_lower for token in query_tokens if len(token) >= 2):
-        score += 12
 
     overlap = wanted.intersection({normalize_skill(skill) for skill in job.skills if normalize_skill(skill)})
     score += len(overlap) * 12
@@ -446,8 +440,8 @@ def score_match(candidate: dict, job: dict, parsed_resume: dict) -> dict:
     return {
         "jobId": job_posting.id,
         "score": 0,
-        "summary": f"{job_posting.title} 暂无法计算匹配度。",
-        "strengths": ["目标岗位方向与你的练习方向接近"],
+        "summary": f"{job_posting.title} 与你的目标岗位方向不一致，暂不推荐。",
+        "strengths": ["岗位方向与你的目标方向存在差异"],
         "gapAnalysis": ["可继续补充量化成果和业务影响"],
     }
 

@@ -2,7 +2,20 @@
 
 from __future__ import annotations
 
-from .resume_profile_infer import infer_target_role_from_resume_text
+from .resume_profile_infer import infer_target_role_from_resume_text, normalize_target_role as _normalize_resume_role
+from .role_family import detect_role_families
+
+
+def _clean_role(raw: str | None) -> str:
+    from .agent.session_target_role import is_plausible_target_role
+
+    text = (raw or "").strip()
+    if not text:
+        return ""
+    role = _normalize_resume_role(text, fallback="")
+    if not is_plausible_target_role(role):
+        return ""
+    return role[:40]
 
 
 def infer_match_search_query(
@@ -12,33 +25,30 @@ def infer_match_search_query(
     skills: list[str] | None,
     parsed_resume: dict | None = None,
 ) -> str:
-    from .agent.session_target_role import is_plausible_target_role
-
     structured = parsed_resume if isinstance(parsed_resume, dict) else {}
-    role = (target_role or "").strip()
-    if role and not is_plausible_target_role(role):
-        role = ""
-    if resume_text:
-        from_resume = infer_target_role_from_resume_text(resume_text, structured)
-        if from_resume:
-            role = from_resume
-    if len(role) > 40:
-        from .resume_profile_infer import normalize_target_role
-        role = normalize_target_role(role, fallback=role[:40])
+    role = _clean_role(target_role)
+    if not role and resume_text:
+        role = _clean_role(infer_target_role_from_resume_text(resume_text, structured))
 
-    combined = f"{role}\n{resume_text or ''}\n{' '.join(skills or [])}".lower()
+    if role:
+        families = detect_role_families(role)
+        if any("\u4e00" <= ch <= "\u9fff" for ch in role):
+            return role
+        if "frontend" in families:
+            return "前端开发"
+        if "backend" in families:
+            return "后端开发"
+        if "fullstack" in families:
+            return "全栈开发"
+        if "data" in families:
+            return role if role.lower() in {"ml", "nlp"} else "数据算法"
+        return role
+
     skill_text = " ".join(skills or []).lower()
-
-    if any(k in combined for k in ("全栈", "fullstack", "full stack", "全端")):
-        return role or "全栈开发"
-    if any(k in combined or k in skill_text for k in ("前端", "react", "vue", "angular", "typescript", "javascript", "next")):
-        if role and "前端" in role:
-            return role
+    if any(k in skill_text for k in ("react", "vue", "angular", "typescript", "javascript", "next")):
         return "前端开发"
-    if any(k in combined for k in ("后端", "java", "spring", "golang", "go语言", "服务端")):
-        if role and "后端" in role:
-            return role
+    if any(k in skill_text for k in ("java", "spring", "golang", "go语言", "c++")):
         return "后端开发"
-    if any(k in combined for k in ("数据", "算法", "机器学习", "ai")):
-        return role or "数据分析"
-    return role or "软件开发"
+    if any(k in skill_text for k in ("机器学习", "深度学习", "pytorch", "数据分析", "sql")):
+        return "数据分析"
+    return "软件开发"

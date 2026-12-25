@@ -620,7 +620,7 @@ def _some_analysis_with_llm(engine, ...) -> Result:
 ### 技能归一化（共享于匹配和简历工作流）
 
 - **位置**: `agent-service/app/scoring/normalize.py`
-- 硬编码同义词表覆盖约 150 个 CS 技术栈变体
+- 内置 `COMMON_SYNONYMS` 同义词表包含 101 个映射条目（如 `react.js→react`、`vue3→vue.js`、`k8s→kubernetes`、`ml→machine learning`），匹配与简历流程共享同一 `normalize_skill` 实现
 
 ### 角色表达模板
 

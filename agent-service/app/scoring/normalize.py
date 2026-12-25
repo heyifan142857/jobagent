@@ -138,17 +138,20 @@ _SOFT_SKILL_SUBSTRINGS: tuple[str, ...] = (
 )
 
 _SKILL_RELATED: dict[str, frozenset[str]] = {
-    "css": frozenset({"tailwind css", "html", "scss", "less", "sass"}),
-    "tailwind css": frozenset({"css", "html"}),
-    "html": frozenset({"css", "tailwind css"}),
-    "javascript": frozenset({"typescript", "ecmascript", "vue.js", "react"}),
-    "typescript": frozenset({"javascript", "react", "vue.js"}),
-    "react": frozenset({"javascript", "typescript", "vue.js"}),
-    "vue.js": frozenset({"javascript", "typescript", "react"}),
+    "css": frozenset({"tailwind css", "scss", "less", "sass"}),
+    "tailwind css": frozenset({"css"}),
+    "javascript": frozenset({"typescript"}),
+    "typescript": frozenset({"javascript"}),
+    "react": frozenset({"javascript"}),
+    "vue.js": frozenset({"javascript"}),
     "node.js": frozenset({"javascript", "typescript"}),
-    "rest api": frozenset({"http", "graphql"}),
-    "http": frozenset({"rest api"}),
+    "spring boot": frozenset({"java"}),
+    "rest api": frozenset({"http"}),
+    "vite": frozenset({"webpack"}),
+    "webpack": frozenset({"vite"}),
 }
+
+RELATED_SKILL_CREDIT = 0.3
 
 
 def filter_hard_technical_skills(skills: set[str]) -> set[str]:
@@ -165,6 +168,18 @@ def expand_skills_for_overlap(skills: set[str]) -> set[str]:
     for skill in skills:
         expanded |= _SKILL_RELATED.get(skill, frozenset())
     return expanded
+
+
+def related_skill_credit(required_skill: str, candidate_skills: set[str]) -> float:
+    """1.0 for exact canonical match, partial credit for a curated related skill, else 0."""
+    if not required_skill:
+        return 0.0
+    if required_skill in candidate_skills:
+        return 1.0
+    related = _SKILL_RELATED.get(required_skill)
+    if related and (related & candidate_skills):
+        return RELATED_SKILL_CREDIT
+    return 0.0
 
 
 def _is_noise_skill(skill: str) -> bool:
@@ -266,8 +281,7 @@ def _call_llm_synonym_batch(batch: list[str], llm: NarrativeEngine) -> dict[str,
 def _fallback_synonym_map(skills: list[str]) -> dict[str, str]:
     out: dict[str, str] = {}
     for s in skills:
-        canonical = normalize_skill(s)
-        out[s] = canonical or s
+        out[s] = normalize_skill(s)
     return out
 
 

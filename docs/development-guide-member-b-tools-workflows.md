@@ -276,15 +276,19 @@ created_at
 
 B 的工具可以产生画像更新线索，但不建议直接写用户画像。
 
-例如岗位匹配工具可以返回：
+例如岗位匹配工具可以返回（`score >= 60` 的匹配项才会产出 `skill_gap` 线索，`value` 为单个归一化技能名）：
 
 ```json
 {
   "profileUpdateHints": [
     {
       "type": "skill_gap",
-      "value": "MySQL 索引优化",
-      "reason": "多个目标 JD 都要求该能力"
+      "path": "skills",
+      "value": "mysql",
+      "reason": "岗位匹配结果中的技能缺口",
+      "evidence": ["job:sha256:..."],
+      "confidence": 0.65,
+      "suggestedOperation": "merge"
     }
   ]
 }

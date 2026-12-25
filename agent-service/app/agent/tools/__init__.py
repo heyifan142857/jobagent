@@ -53,39 +53,24 @@ def _run_match_jobs(
     target_role: str | None = None,
     limit: int = 15,
     session_id: int | None = None,
-    **_: Any,
+    preferred_city: str | None = None,
+    use_external_jobs: bool | None = None,
+    **extra: Any,
 ) -> dict:
     from .match_events import iter_match_events_as_dict, iter_match_tool_events
 
-    resume_text = resume_text or _resume_text_from_session(session_id)
-    candidate = candidate or _candidate_from_session(session_id) or _fallback_candidate(target_role)
-    if not isinstance(candidate, dict):
-        candidate = _fallback_candidate(target_role)
-    profile = CandidateProfile.model_validate(candidate)
-    if target_role and not profile.target_role:
-        profile = CandidateProfile(
-            name=profile.name,
-            targetRole=target_role,
-            skills=profile.skills,
-            projects=profile.projects,
-            summary=profile.summary,
-            education=profile.education,
-            email=profile.email,
-            phone=profile.phone,
-            experienceLevel=profile.experience_level,
-            preferredCity=profile.preferred_city,
-        )
-    return iter_match_events_as_dict(
-        iter_match_tool_events(
-            {
-                "candidate": profile.model_dump(by_alias=True),
-                "resume_text": resume_text,
-                "target_role": target_role,
-                "limit": limit,
-                "session_id": session_id,
-            }
-        )
-    )
+    args: dict[str, Any] = {
+        "candidate": candidate,
+        "resume_text": resume_text,
+        "target_role": target_role,
+        "limit": limit,
+        "session_id": session_id,
+        "preferred_city": preferred_city,
+        **extra,
+    }
+    if use_external_jobs is not None:
+        args["use_external_jobs"] = use_external_jobs
+    return iter_match_events_as_dict(iter_match_tool_events(args))
 
 
 def _build_resume_request(

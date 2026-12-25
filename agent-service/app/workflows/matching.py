@@ -39,7 +39,13 @@ def _detail_invoke_payload(job: dict[str, Any]) -> dict[str, Any]:
     return {"job_id": job["id"]}
 
 
-def _profile_hints_from_gap(gap_analysis: list[str], job_ref: dict[str, Any] | None) -> list[dict[str, Any]]:
+def _profile_hints_from_gap(
+    gap_analysis: list[str],
+    job_ref: dict[str, Any] | None,
+    score: int = 100,
+) -> list[dict[str, Any]]:
+    if score < 60:
+        return []
     evidence: list[str] = []
     if job_ref:
         if job_ref.get("canonicalJobId"):
@@ -69,15 +75,30 @@ def _profile_hints_from_gap(gap_analysis: list[str], job_ref: dict[str, Any] | N
     return hints[:8]
 
 
+def _job_dedup_keys(job: dict[str, Any]) -> set[str]:
+    keys: set[str] = set()
+    ref = job.get("jobRef") or {}
+    if ref.get("canonicalJobId"):
+        keys.add(f"cid:{ref['canonicalJobId']}")
+    if ref.get("provider") and ref.get("providerJobId"):
+        keys.add(f"pid:{ref['provider']}:{ref['providerJobId']}")
+    if job.get("id"):
+        keys.add(f"id:{job['id']}")
+    title = "".join(str(job.get("title") or "").split()).lower()
+    company = "".join(str(job.get("company") or "").split()).lower()
+    if title and company:
+        keys.add(f"tc:{title}|{company}")
+    return keys
+
+
 def _merge_unique_jobs(primary: list[dict[str, Any]], extra: list[dict[str, Any]]) -> list[dict[str, Any]]:
     seen: set[str] = set()
     merged: list[dict[str, Any]] = []
     for job in primary + extra:
-        ref = job.get("jobRef") or {}
-        key = str(job.get("id") or ref.get("canonicalJobId") or ref.get("providerJobId") or "")
-        if not key or key in seen:
+        keys = _job_dedup_keys(job)
+        if not keys or (keys & seen):
             continue
-        seen.add(key)
+        seen |= keys
         merged.append(job)
     return merged
 
@@ -128,11 +149,15 @@ def iter_match_events(request: MatchRequest) -> Iterator[tuple[str, TraceStep | 
     yield "trace", parse_step
 
     limit_n = request.limit or 15
-    search_limit = min(max(limit_n * 2, limit_n + 10), 50)
+    search_limit = min(max(limit_n * 3, limit_n + 15), 60)
     target_role = request.candidate.target_role
     from ..job_query_infer import infer_match_search_query
 
-    skills = request.candidate.skills
+    parsed_skills = parsed_resume.get("skills") if isinstance(parsed_resume, dict) else []
+    skills = list(dict.fromkeys([
+        *[str(s) for s in (request.candidate.skills or []) if str(s).strip()],
+        *[str(s) for s in (parsed_skills or []) if str(s).strip()],
+    ]))[:20]
     q = infer_match_search_query(
         target_role=request.candidate.target_role,
         resume_text=request.resume_text,
@@ -211,6 +236,8 @@ def iter_match_events(request: MatchRequest) -> Iterator[tuple[str, TraceStep | 
             toolCalls=[SEARCH_EXTERNAL_JOBS_TOOL.name],
             warnings=[],
         )
+
+    search_results = _merge_unique_jobs(search_results, [])
 
     # 外部真实 API 已有命中但不足目标条数：用本地 jobs.json 补足（非 external mock）。
     if (
@@ -293,6 +320,10 @@ def iter_match_events(request: MatchRequest) -> Iterator[tuple[str, TraceStep | 
         llm=None,
     )
     top_matches = select_ranked_matches(matches, limit=limit_n, min_score=60)
+    if top_matches and any(int(item.get("score") or 0) < 60 for item in top_matches):
+        warnings.append(
+            f"匹配分达到 60 分的岗位不足 {limit_n} 个，已按分数从高到低补充低于 60 分的保底参考岗位。"
+        )
     detailed_by_id = {j["id"]: j for j in detailed_jobs}
 
     per_hint_rows: list[list[dict[str, Any]]] = []
@@ -306,7 +337,11 @@ def iter_match_events(request: MatchRequest) -> Iterator[tuple[str, TraceStep | 
             payload["jobRef"] = snap["jobRef"]
             payload["jobSnapshot"] = snap
             job_ref = snap["jobRef"]
-        hints = _profile_hints_from_gap(item.get("gapAnalysis") or [], job_ref)
+        hints = _profile_hints_from_gap(
+            item.get("gapAnalysis") or [],
+            job_ref,
+            score=int(item.get("score") or 0),
+        )
         payload["profileUpdateHints"] = hints
         per_hint_rows.append(hints)
         match_items.append(MatchItem.model_validate(payload))

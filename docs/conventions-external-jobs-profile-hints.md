@@ -53,6 +53,8 @@
 
 **禁止**在业务代码里再实现另一套 hash 规则；若需变更算法，新增前缀如 `sha256-v2:` 并保留旧 ID 的读取兼容。
 
+注意：由于拼接串包含 `p`（provider）与 `u`（url），**跨来源的同一岗位通常有不同 `canonicalJobId`**。因此匹配工作流的去重（`_merge_unique_jobs`）除 `canonicalJobId`/`providerJobId`/`id` 外，还会比对去空白小写后的 `(title, company)`。
+
 ---
 
 ## 4. 岗位快照 `JobSnapshot`
@@ -99,7 +101,7 @@
 
 | type | 建议 path | 说明 |
 |------|-----------|------|
-| `skill_gap` / 技能相关 | `skills` | `value` 为 string 或 string 列表，由 Agent 做 merge |
+| `skill_gap` / 技能相关 | `skills` | `value` 为 string 或 string 列表，由 Agent 做 merge。岗位匹配工作流产出的 `value` 是单个归一化技能名，`path="skills"`、`confidence=0.65`、`suggestedOperation="merge"`，且只来自 `score >= 60` 匹配项的必需硬技能缺口（单岗最多 8 条、合并最多 24 条） |
 | `target_role` | `careerGoals.targetRoles` | 列表项 |
 | `interview_weakness` | `interviewWeakPoints` | 列表 |
 | `resume_issue` | `resumeIssues` | 列表 |

@@ -36,6 +36,8 @@ def _short_role_label(text: str, fe_in_text: bool, be_in_text: bool) -> str:
 
 def normalize_target_role(value: Any, *, fallback: str = "") -> str:
     text = normalize_role_terms(clean_summary_text(value))
+    text = re.sub(r"^(?:求职意向|意向岗位|目标岗位|期望岗位|求职目标)\s*[:：]?\s*", "", text)
+    text = re.split(r"\s+技能\s*[:：]", text, maxsplit=1)[0].strip(" ：:")
     if not text:
         return fallback
     if len(text) > 80:

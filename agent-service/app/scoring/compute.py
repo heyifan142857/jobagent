@@ -1,13 +1,13 @@
 """Multi-dimension job matching score engine.
 
 Pipeline
-    1. Preprocess candidate  → extract education, skill synoyms, city, experience
-    2. Preprocess each job   → extract required/bonus skills, education req, city
-    3. For each job compute  → multi-dimension weighted score
-    4. Sort & return
+    1. Preprocess candidate  -> education, canonical skills, preferred city, experience
+    2. Preprocess each job   -> canonical skills, required/bonus split, education, city
+    3. Score each compatible job with transparent weighted dimensions
+    4. Sort by score descending
 
-Data-sparse profiles are handled gracefully: each dimension has a neutral
-fallback that neither helps nor hurts.
+Data-sparse profiles use neutral dimension fallbacks. Rule-based scoring works with
+``llm=None`` (the production workflow default).
 """
 
 from __future__ import annotations
@@ -15,22 +15,23 @@ from __future__ import annotations
 import json
 import logging
 import re
+from functools import lru_cache
 from typing import Any
 
 from ..llm import NarrativeEngine
 from ..models import CandidateProfile, StructuredResume
-from ..role_family import is_job_role_compatible, role_alignment_bonus, role_title_aligned
+from ..role_family import is_job_role_compatible, role_alignment_bonus
 from .normalize import (
-    expand_skills_for_overlap,
+    COMMON_SYNONYMS,
     filter_canonical_skills,
     filter_hard_technical_skills,
     normalize_skill,
     normalize_skills_with_llm,
+    related_skill_credit,
 )
 
 logger = logging.getLogger(__name__)
 
-# ── education levels (higher = more advanced) ────────────────────────────────
 _EDU_LEVEL: dict[str, int] = {
     "无": 0,
     "大专": 1,
@@ -40,16 +41,17 @@ _EDU_LEVEL: dict[str, int] = {
     "博士": 4,
 }
 _EDU_PATTERN = re.compile("|".join(_EDU_LEVEL))
+_VOCAB_DENYLIST = {"本科", "硕士", "博士", "大专", "专科", "不限", "英语", "cet-4", "cet-6"}
 
 
-def _parse_education_level(text: str | None) -> int:
+def _parse_education_level(text: str | None, *, pick: str = "max") -> int:
     if not text:
         return 0
-    m = _EDU_PATTERN.search(text)
-    return _EDU_LEVEL.get(m[0], 0) if m else 0
+    levels = [_EDU_LEVEL[m] for m in _EDU_PATTERN.findall(text)]
+    if not levels:
+        return 0
+    return max(levels) if pick == "max" else min(levels)
 
-
-# ── candidate context ───────────────────────────────────────────────────────
 
 def _extract_candidate_education(
     profile: CandidateProfile,
@@ -57,10 +59,57 @@ def _extract_candidate_education(
 ) -> int:
     level = 0
     if profile.education:
-        level = max(level, _parse_education_level(profile.education))
+        level = max(level, _parse_education_level(profile.education, pick="max"))
     for edu_line in parsed.education:
-        level = max(level, _parse_education_level(edu_line))
+        level = max(level, _parse_education_level(edu_line, pick="max"))
     return level
+
+
+def _skill_regex_pattern(skill: str) -> re.Pattern[str] | None:
+    cleaned = (skill or "").strip().lower()
+    if not cleaned or len(cleaned) < 2:
+        return None
+    escaped = re.escape(cleaned).replace(r"\ ", r"\s+")
+    if cleaned.isascii() and cleaned[0].isalnum():
+        escaped = rf"(?<![a-z0-9_]){escaped}(?![a-z0-9_])"
+    return re.compile(escaped, re.I)
+
+
+@lru_cache(maxsize=1)
+def _skill_vocab_patterns() -> tuple[tuple[re.Pattern[str], str], ...]:
+    vocab: set[str] = set(COMMON_SYNONYMS) | {v for v in COMMON_SYNONYMS.values() if v}
+    try:
+        from ..data_store import get_data_store
+
+        for job in get_data_store().load_jobs():
+            vocab.update(str(s) for s in (job.skills or []) if s)
+    except Exception as exc:
+        logger.debug("scoring.vocab local skills unavailable: %s", exc)
+
+    entries: list[tuple[re.Pattern[str], str]] = []
+    seen_patterns: set[str] = set()
+    for raw in sorted(vocab, key=lambda s: len(s.strip()), reverse=True):
+        cleaned = raw.strip().lower()
+        canonical = normalize_skill(cleaned)
+        if not canonical or canonical in _VOCAB_DENYLIST or cleaned in seen_patterns:
+            continue
+        if not filter_hard_technical_skills({canonical}):
+            continue
+        pattern = _skill_regex_pattern(cleaned)
+        if pattern is not None:
+            seen_patterns.add(cleaned)
+            entries.append((pattern, canonical))
+    return tuple(entries)
+
+
+def _discover_skills_in_text(text: str) -> set[str]:
+    if not text or not text.strip():
+        return set()
+    found: set[str] = set()
+    for pattern, canonical in _skill_vocab_patterns():
+        if pattern.search(text):
+            found.add(canonical)
+    return found
 
 
 def _extract_candidate_context(
@@ -68,25 +117,24 @@ def _extract_candidate_context(
     parsed: StructuredResume,
     llm: NarrativeEngine | None,
 ) -> dict[str, Any]:
-    """Build a candidate context dict consumed by the scoring formula."""
-    # 1. education
     edu_level = _extract_candidate_education(profile, parsed)
 
-    # 2. candidate canonical skills — rules only for accuracy (avoid LLM mis-mapping e.g. React→18)
-    raw_skills = list(profile.skills) + list(parsed.skills)
-    try:
-        from ..domain_tools.resume import _split_tech_tokens
-
-        for text in parsed.projects + parsed.experience + parsed.internships:
-            raw_skills.extend(_split_tech_tokens(str(text)))
-    except Exception:
-        pass
+    raw_skills = [str(s) for s in (list(profile.skills) + list(parsed.skills)) if str(s).strip()]
     synonym_map = normalize_skills_with_llm(raw_skills, None)
     canonical_skills = filter_canonical_skills(
-        {synonym_map.get(s, normalize_skill(s)) for s in raw_skills}
+        {synonym_map.get(s) or normalize_skill(s) for s in raw_skills}
     )
+    corpus_parts = [
+        parsed.summary or "",
+        profile.summary or "",
+        *parsed.projects,
+        *parsed.experience,
+        *parsed.internships,
+    ]
+    corpus = "\n".join(str(p) for p in corpus_parts if p)
+    canonical_skills |= _discover_skills_in_text(corpus)
+    canonical_skills = filter_canonical_skills(canonical_skills)
 
-    # 3. city — prefer structured preferred_city, fall back to text extraction
     city = _extract_candidate_city(profile, parsed, llm)
 
     logger.info(
@@ -96,7 +144,8 @@ def _extract_candidate_context(
     return {
         "canonical_skills": canonical_skills,
         "education_level": edu_level,
-        "city": city,                      # None → unknown
+        "city": city or None,
+        "experience_years": _candidate_years_experience(profile.experience_level),
     }
 
 
@@ -105,28 +154,18 @@ def _extract_candidate_city(
     parsed: StructuredResume,
     llm: NarrativeEngine | None,
 ) -> str | None:
-    """Try to determine the candidate's target city.
+    """Determine the candidate's preferred city (explicit > summary > optional LLM).
 
-    Priority:
-      1. ``profile.preferred_city`` (structured field — populated from user
-         profile, agent conversation understanding, or manual form input)
-      2. Profile/parsed summary keyword match
-      3. LLM extraction from experience/projects text
-      4. Keyword scan of experience/projects
+    Work/internship history locations are intentionally not treated as preferred city.
     """
-    # 1. Structured preferred_city field — highest priority
     if profile.preferred_city and profile.preferred_city.strip():
-        city = profile.preferred_city.strip()
-        logger.info("scoring.city_structured city=%s", city)
-        return city
+        return profile.preferred_city.strip()
 
-    # 2. Check summary for city mentions
     summary = (profile.summary or "") + " " + (parsed.summary or "")
     for name in _COMMON_CITIES:
         if name in summary:
             return name
 
-    # LLM extraction from experience + projects text
     if llm is not None and llm.mode == "llm" and llm._llm is not None:
         texts = parsed.experience + parsed.internships + parsed.projects[:3]
         combined = " ".join(texts)
@@ -143,15 +182,7 @@ def _extract_candidate_city(
             )
             raw = raw.strip().strip('"').strip("'")
             if raw.lower() != "null" and raw:
-                logger.info("scoring.city_llm_extracted city=%s", raw)
                 return raw
-
-    # Keyword scan on experience/projects
-    for text in parsed.experience + parsed.internships + parsed.projects:
-        for name in _COMMON_CITIES:
-            if name in text:
-                return name
-
     return None
 
 
@@ -165,58 +196,89 @@ _COMMON_CITIES: list[str] = [
 ]
 
 
-# ── job context ─────────────────────────────────────────────────────────────
-
 def _extract_jobs_context(
     jobs: list[dict[str, Any]],
     llm: NarrativeEngine | None,
 ) -> dict[str, dict[str, Any]]:
-    """Build a {job_id → job_context} dict for every job.
-
-    The context includes canonical skills, required/bonus skill split,
-    parsed education requirement, and city.
-
-    JD skill analysis is **batched** into 1–2 LLM calls instead of N
-    to avoid excessive API round-trip latency.
-    """
-    # Gather all raw skills and skill-to-job mapping
     all_raw_skills: list[str] = []
-    skill_from_job: dict[str, set[str]] = {}  # raw_skill → {job_id, …}
     for job in jobs:
-        jid = job.get("id", "")
         for s in job.get("skills") or []:
-            all_raw_skills.append(s)
-            skill_from_job.setdefault(s, set()).add(jid)
-
-    # Deduplicate for LLM call
+            all_raw_skills.append(str(s))
     unique_raw = list(set(all_raw_skills))
-    # Use LLM synonym resolution only for small skill sets; the built-in table
-    # covers ~90% of CS tech-stack synonyms and avoids 5-6 LLM round trips.
     synonym_map = normalize_skills_with_llm(unique_raw, None)
-
-    # Batch-analyze all JDs at once
     batched = _batch_analyze_jd_skills(jobs, llm, synonym_map)
 
-    # Build per-job context
     results: dict[str, dict[str, Any]] = {}
     for job in jobs:
-        jid = job.get("id", "")
-        raw_skills = job.get("skills") or []
-        canonical = {synonym_map.get(s, normalize_skill(s)) for s in raw_skills}
-        required, bonus = batched.get(jid, (canonical, set()))
+        jid = str(job.get("id", ""))
+        raw_skills = [str(s) for s in (job.get("skills") or []) if str(s).strip()]
+        canonical = filter_canonical_skills(
+            {synonym_map.get(s) or normalize_skill(s) for s in raw_skills}
+        )
+        canonical_order: list[str] = []
+        for s in raw_skills:
+            c = normalize_skill(synonym_map.get(s) or normalize_skill(s))
+            if c and c not in canonical_order:
+                canonical_order.append(c)
 
-        edu_req = _parse_education_level(job.get("educationRequirement") or "")
-        city = job.get("city") or ""
+        if not canonical:
+            discovered = sorted(_discover_skills_in_text(job.get("description") or ""))[:12]
+            canonical = set(discovered)
+            canonical_order = discovered
+
+        if jid in batched:
+            required, bonus = batched[jid]
+        else:
+            required, bonus = _rule_split_jd_skills(job, canonical)
+        required = set(required) & canonical
+        bonus = set(bonus) & canonical - required
+        required |= canonical - required - bonus
+
+        edu_req = _parse_education_level(job.get("educationRequirement") or "", pick="min")
+        city = (job.get("city") or "").strip()
 
         results[jid] = {
             "canonical_skills": canonical,
+            "canonical_order": canonical_order,
             "required_skills": required,
             "bonus_skills": bonus,
             "education_requirement": edu_req,
-            "city": city.strip(),
+            "city": city,
+            "min_experience_years": _job_min_years_experience(job.get("description") or ""),
         }
 
     return results
+
+
+_BONUS_JD_MARKERS: tuple[str, ...] = (
+    "优先", "加分", "nice to have", "preferred", "非必须", "了解即可",
+)
+
+
+def _rule_split_jd_skills(
+    job: dict[str, Any],
+    canonical: set[str],
+) -> tuple[set[str], set[str]]:
+    """Conservative rule split: only mark bonus when every mention qualifies it as optional."""
+    desc = (job.get("description") or "").strip()
+    if not desc or not canonical:
+        return set(canonical), set()
+    clauses = [c.strip() for c in re.split(r"[\n;；。]+", desc) if c.strip()]
+    required: set[str] = set()
+    bonus: set[str] = set()
+    for skill in canonical:
+        pattern = _skill_regex_pattern(skill)
+        mentioning = [
+            c for c in clauses
+            if (pattern.search(c) if pattern is not None else skill in c.lower())
+        ]
+        if mentioning and all(
+            any(marker in c.lower() for marker in _BONUS_JD_MARKERS) for c in mentioning
+        ):
+            bonus.add(skill)
+        else:
+            required.add(skill)
+    return required, bonus
 
 
 def _batch_analyze_jd_skills(
@@ -224,34 +286,20 @@ def _batch_analyze_jd_skills(
     llm: NarrativeEngine | None,
     synonym_map: dict[str, str],
 ) -> dict[str, tuple[set[str], set[str]]]:
-    """Analyze job descriptions in **batches** (max 6 per call).
-
-    Returns ``{job_id: (required_set, bonus_set)}``.  Jobs with short
-    descriptions or when LLM is unavailable fall back to treating all
-    canonical skills as required.  Multiple LR-sized batches prevent
-    any single call from being large enough to trigger an API timeout.
-    """
     if llm is None or llm.mode == "heuristic" or llm._llm is None:
         return {}
 
-    # Only batch-analyze jobs with meaningful descriptions
-    analyzable = []
-    for job in jobs:
-        desc = (job.get("description") or "").strip()
-        if len(desc) >= 30:
-            analyzable.append(job)
-
+    analyzable = [
+        job for job in jobs if len((job.get("description") or "").strip()) >= 30
+    ]
     if not analyzable:
         return {}
 
     result: dict[str, tuple[set[str], set[str]]] = {}
     batch_size = 6
-
     for start in range(0, len(analyzable), batch_size):
         batch = analyzable[start : start + batch_size]
-        batch_result = _call_llm_jd_batch(batch, llm, synonym_map)
-        result.update(batch_result)
-
+        result.update(_call_llm_jd_batch(batch, llm, synonym_map))
     return result
 
 
@@ -260,13 +308,14 @@ def _call_llm_jd_batch(
     llm: NarrativeEngine,
     synonym_map: dict[str, str],
 ) -> dict[str, tuple[set[str], set[str]]]:
-    """Send *batch* of job descriptions in one LLM call."""
     entries = []
     for job in batch:
         jid = job.get("id", "")
         raw_skills = job.get("skills") or []
-        canonical = sorted({synonym_map.get(s, normalize_skill(s)) for s in raw_skills})
-        desc = (job.get("description") or "")[:500]  # shorter excerpt per job
+        canonical = sorted(filter_canonical_skills(
+            {synonym_map.get(str(s)) or normalize_skill(str(s)) for s in raw_skills}
+        ))
+        desc = (job.get("description") or "")[:500]
         entries.append(
             f"--- 岗位 {jid} ---\n"
             f"标题：{job.get('title', '')}\n"
@@ -295,77 +344,33 @@ def _call_llm_jd_batch(
 
     try:
         data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError("expected dict")
     except (json.JSONDecodeError, ValueError) as exc:
         logger.warning("scoring.jd_batch.parse_error error=%s raw=%s", exc, raw[:200])
         return {}
 
     result: dict[str, tuple[set[str], set[str]]] = {}
     for job in batch:
-        jid = job.get("id", "")
+        jid = str(job.get("id", ""))
         raw_skills = job.get("skills") or []
-        canonical = {synonym_map.get(s, normalize_skill(s)) for s in raw_skills}
+        canonical = filter_canonical_skills(
+            {synonym_map.get(str(s)) or normalize_skill(str(s)) for s in raw_skills}
+        )
 
         entry = data.get(jid, {})
-        req_set = set(normalize_skill(s) for s in entry.get("required", []))
-        bonus_set = set(normalize_skill(s) for s in entry.get("bonus", []))
+        if not isinstance(entry, dict):
+            entry = {}
+        req_set = {normalize_skill(str(s)) for s in entry.get("required", []) if s} - {""}
+        bonus_set = {normalize_skill(str(s)) for s in entry.get("bonus", []) if s} - {""}
         req_set &= canonical
-        bonus_set &= canonical
+        bonus_set &= canonical - req_set
         unclassified = canonical - req_set - bonus_set
         if unclassified:
             req_set |= unclassified
-
         result[jid] = (req_set, bonus_set)
-        logger.debug("scoring.jd_batch job=%s required=%d bonus=%d", jid, len(req_set), len(bonus_set))
 
     return result
-
-
-def _analyze_jd_skills(
-    job: dict[str, Any],
-    llm: NarrativeEngine | None,
-    canonical_skills: set[str],
-) -> tuple[set[str], set[str]]:
-    """Split *canonical_skills* into required vs. bonus sets.
-
-    Uses LLM on the job description text when available; otherwise treats
-    the full canonical set as required.
-    """
-    if llm is None or llm.mode == "heuristic" or llm._llm is None:
-        return canonical_skills, set()
-
-    desc = job.get("description") or ""
-    if len(desc) < 30:
-        return canonical_skills, set()
-
-    prompt = (
-        f"岗位标题：{job.get('title', '')}\n"
-        f"技能列表：{json.dumps(list(canonical_skills), ensure_ascii=False)}\n"
-        f"岗位描述：{desc[:1200]}\n\n"
-        "从技能列表中区分哪些是**必需技能**（明确要求精通/熟练掌握），"
-        "哪些是**加分技能**（了解/优先/有经验者佳）。\n"
-        "输出JSON：{{\"required\": [...], \"bonus\": [...]}}\n"
-        "仅返回JSON，不要额外解释。"
-    )
-    raw = llm.render(
-        "你是一个岗位技能分析助手。只输出JSON。",
-        prompt,
-        fallback=lambda: json.dumps({"required": list(canonical_skills), "bonus": []}, ensure_ascii=False),
-    )
-    try:
-        data = json.loads(raw)
-        req_set = set(normalize_skill(s) for s in data.get("required", []))
-        bonus_set = set(normalize_skill(s) for s in data.get("bonus", []))
-        # Ensure they are subsets of canonical_skills
-        req_set &= canonical_skills
-        bonus_set &= canonical_skills
-        # Any canonical skill not classified defaults to required
-        unclassified = canonical_skills - req_set - bonus_set
-        if unclassified:
-            req_set |= unclassified
-        return req_set, bonus_set
-    except (json.JSONDecodeError, ValueError) as exc:
-        logger.warning("scoring.jd_analysis.parse_error error=%s raw=%s", exc, raw[:200])
-        return canonical_skills, set()
 
 
 # ── scoring formula ─────────────────────────────────────────────────────────
@@ -375,7 +380,6 @@ def _compute_single_score(
     candidate_skills: set[str],
     required_skills: set[str],
     bonus_skills: set[str],
-    title_contains_target: bool,
     target_role: str,
     job_title: str,
     job_type: str,
@@ -383,77 +387,92 @@ def _compute_single_score(
     job_edu_requirement: int,
     candidate_city: str | None,
     job_city: str,
+    candidate_experience_years: float | None = None,
+    job_min_experience_years: float | None = None,
 ) -> int:
-    """Pure rule-based scorer — no LLM, no I/O."""
-    score = 30  # base (aligned jobs should not start artificially low)
+    """Pure rule-based composite score (0..100)."""
+    base_score = 5
 
     hard_required = filter_hard_technical_skills(required_skills)
-    hard_bonus = filter_hard_technical_skills(bonus_skills)
-    expanded_candidate = expand_skills_for_overlap(candidate_skills)
+    hard_bonus = filter_hard_technical_skills(bonus_skills) - hard_required
 
-    required_overlap = (candidate_skills & hard_required) | (
-        expanded_candidate & expand_skills_for_overlap(hard_required)
+    n_req = len(hard_required)
+    if n_req:
+        credit_sum = sum(related_skill_credit(s, candidate_skills) for s in hard_required)
+        required_score = 50.0 * (credit_sum / n_req)
+    else:
+        required_score = 20.0
+
+    bonus_score = (
+        5.0 * (len(candidate_skills & hard_bonus) / len(hard_bonus))
+        if hard_bonus else 0.0
     )
-    bonus_overlap = (candidate_skills & hard_bonus) | (
-        expanded_candidate & expand_skills_for_overlap(hard_bonus)
+
+    role_score = max(0, role_alignment_bonus(target_role, job_title, job_type))
+    edu_score = _education_score(candidate_edu_level, job_edu_requirement)
+    city_score = _city_score(candidate_city, job_city)
+    exp_score = _experience_score(candidate_experience_years, job_min_experience_years)
+
+    total = (
+        base_score
+        + required_score
+        + bonus_score
+        + role_score
+        + edu_score
+        + city_score
+        + exp_score
     )
-    missing_required = set(hard_required)
-    for req in list(missing_required):
-        if req in candidate_skills:
-            missing_required.discard(req)
-            continue
-        related = expand_skills_for_overlap({req})
-        if expanded_candidate & related:
-            missing_required.discard(req)
-
-    score += min(36, len(required_overlap) * 9)       # +9 per required skill, cap 36
-    score += min(8, len(bonus_overlap) * 2)         # +2 per bonus skill, cap 8
-    score -= min(12, len(missing_required) * 3)     # -3 per missing hard skill, cap 12
-
-    # ── 2. Title / role match (≈18 pt) ─────────────────────────────────────
-    score += role_alignment_bonus(target_role, job_title, job_type)
-    if title_contains_target:
-        score += 8
-    if target_role.lower() in job_type.lower():
-        score += 4
-
-    # ── 3. Education (≈10 pt) ──────────────────────────────────────────────
-    score += _education_score(candidate_edu_level, job_edu_requirement)
-
-    # ── 4. City (≈8 pt) ────────────────────────────────────────────────────
-    score += _city_score(candidate_city, job_city)
-
-    return max(0, min(98, int(score)))
+    return max(0, min(100, int(round(total))))
 
 
 def _education_score(candidate: int, required: int) -> int:
     if candidate == 0:
-        return 5   # unknown → neutral
-    if candidate >= required:
-        return 10  # meets or exceeds
-    if candidate + 1 >= required:
-        return 5   # one level below
-    return 0        # significant gap
-
-
-def _city_score(candidate: str | None, job_city: str) -> int:
-    if candidate is None or not candidate.strip():
-        return 4   # unknown → neutral
-    c = candidate.strip()
-    j = job_city.strip()
-    if c == j:
+        return 4
+    if required == 0 or candidate >= required:
         return 8
-    # Same metro area / nearby cities
-    if (c, j) in _NEARBY_CITIES or (j, c) in _NEARBY_CITIES:
-        return 5
+    if candidate + 1 >= required:
+        return 4
     return 0
 
 
-# Pairs of cities considered "nearby" for scoring purposes
+def _city_tokens(city: str | None) -> list[str]:
+    raw = (city or "").strip()
+    if not raw:
+        return []
+    tokens: list[str] = []
+    for part in re.split(r"[,，、/／|｜\s]+", raw):
+        p = part.strip()
+        if p.endswith("市") and len(p) > 2:
+            p = p[:-1]
+        if p:
+            tokens.append(p)
+    return tokens
+
+
+def _city_score(candidate: str | None, job_city: str) -> int:
+    c_tokens = _city_tokens(candidate)
+    if not c_tokens:
+        return 4
+    j_lower = (job_city or "").strip().lower()
+    if any(k in j_lower for k in ("远程", "remote", "全国")):
+        return 6
+    j_tokens = _city_tokens(job_city)
+    nearby_score = 0
+    for c in c_tokens:
+        for j in j_tokens:
+            if c == j or (len(c) >= 2 and len(j) >= 2 and (c in j or j in c)):
+                return 7
+            if (c, j) in _NEARBY_CITIES or (j, c) in _NEARBY_CITIES:
+                nearby_score = 4
+    return nearby_score
+
+
 _NEARBY_CITIES: set[tuple[str, str]] = {
     ("北京", "天津"),
+    ("北京", "廊坊"),
     ("广州", "深圳"),
     ("广州", "佛山"),
+    ("深圳", "东莞"),
     ("深圳", "珠海"),
     ("上海", "苏州"),
     ("上海", "杭州"),
@@ -461,9 +480,48 @@ _NEARBY_CITIES: set[tuple[str, str]] = {
     ("杭州", "南京"),
     ("苏州", "南京"),
     ("苏州", "无锡"),
-    ("西安", "成都"),
     ("成都", "重庆"),
 }
+
+
+def _candidate_years_experience(experience_level: str | None) -> float | None:
+    text = (experience_level or "").strip()
+    if not text:
+        return None
+    if any(k in text for k in ("应届", "在校", "实习", "无经验", "0年")):
+        return 0.0
+    m_range = re.search(r"(\d{1,2})\s*[-~～至]\s*(\d{1,2})\s*年", text)
+    if m_range:
+        return float(m_range.group(1))
+    m_num = re.search(r"(\d{1,2})\s*年", text)
+    if m_num:
+        return float(m_num.group(1))
+    return None
+
+
+def _job_min_years_experience(description: str) -> float | None:
+    if not description:
+        return None
+    m_range = re.search(r"(\d{1,2})\s*[-~～至]\s*(\d{1,2})\s*年", description)
+    if m_range:
+        return float(m_range.group(1))
+    m_plus = re.search(r"(\d{1,2})\s*年以上", description)
+    if m_plus:
+        return float(m_plus.group(1))
+    m_exp = re.search(r"(\d{1,2})\s*年(?:相关)?(?:工作)?经验", description)
+    if m_exp:
+        return float(m_exp.group(1))
+    return None
+
+
+def _experience_score(candidate_years: float | None, job_min_years: float | None) -> int:
+    if candidate_years is None or job_min_years is None:
+        return 3
+    if candidate_years >= job_min_years:
+        return 5
+    if candidate_years + 1 >= job_min_years:
+        return 3
+    return 0
 
 
 # ── public API ──────────────────────────────────────────────────────────────
@@ -474,17 +532,7 @@ def compute_match_scores(
     jobs: list[dict[str, Any]],
     llm: NarrativeEngine | None = None,
 ) -> list[dict[str, Any]]:
-    """Score all *jobs* for the given *candidate*.
-
-    Returns a list of score dicts sorted descending, each compatible with the
-    existing ``MatchItem`` schema::
-
-        {"jobId": str, "score": int, "summary": str,
-         "strengths": list[str], "gapAnalysis": list[str]}
-
-    The preprocessing (LLM skill normalisation, JD analysis) happens in batch
-    before any per-job scoring so the hot loop is pure arithmetic.
-    """
+    """Score role-compatible jobs and sort by composite score descending."""
     profile = (
         candidate
         if isinstance(candidate, CandidateProfile)
@@ -496,15 +544,12 @@ def compute_match_scores(
         else StructuredResume.model_validate(parsed_resume)
     )
 
-    # 1. Preprocess
     candidate_ctx = _extract_candidate_context(profile, parsed, llm)
     jobs_ctx = _extract_jobs_context(jobs, llm)
 
-    # 2. Score
     results: list[dict[str, Any]] = []
-
     for job in jobs:
-        jid = job.get("id", "")
+        jid = str(job.get("id", ""))
         jctx = jobs_ctx.get(jid, {})
         title = job.get("title", "")
         job_type = job.get("jobType", "")
@@ -517,11 +562,13 @@ def compute_match_scores(
         if not required_skills and not bonus_skills:
             required_skills = jctx.get("canonical_skills") or set()
 
+        hard_required = filter_hard_technical_skills(required_skills)
+        hard_bonus = filter_hard_technical_skills(bonus_skills) - hard_required
+
         score = _compute_single_score(
             candidate_skills=candidate_ctx["canonical_skills"],
-            required_skills=required_skills,
-            bonus_skills=bonus_skills,
-            title_contains_target=role_title_aligned(profile.target_role, title),
+            required_skills=hard_required,
+            bonus_skills=hard_bonus,
             target_role=profile.target_role,
             job_title=title,
             job_type=job_type,
@@ -529,15 +576,18 @@ def compute_match_scores(
             job_edu_requirement=jctx.get("education_requirement", 0),
             candidate_city=candidate_ctx.get("city"),
             job_city=jctx.get("city", ""),
+            candidate_experience_years=candidate_ctx.get("experience_years"),
+            job_min_experience_years=jctx.get("min_experience_years"),
         )
 
         result = _build_result(
             job_id=jid,
             score=score,
             title=title,
-            required_skills=required_skills,
-            bonus_skills=bonus_skills,
+            required_skills=hard_required,
+            bonus_skills=hard_bonus,
             candidate_skills=candidate_ctx["canonical_skills"],
+            skill_order=jctx.get("canonical_order") or [],
         )
         results.append(result)
 
@@ -551,10 +601,11 @@ def select_ranked_matches(
     limit: int = 15,
     min_score: int = 60,
 ) -> list[dict[str, Any]]:
-    """Pick final match list for API response.
+    """Pick final matches: >= min_score first, then backfill to limit with next-best.
 
-    - Prefer scores >= min_score, up to limit (may return fewer than limit).
-    - If none reach min_score, return top limit jobs sorted by score descending.
+    When fewer than ``limit`` jobs reach ``min_score``, backfill items below
+    ``min_score`` are returned so callers still receive candidates; workflow adds
+    a warning to flag them as fallback references.
     """
     if not matches:
         return []
@@ -577,6 +628,12 @@ def select_ranked_matches(
     return picked[:limit]
 
 
+def _ordered(skills: set[str], skill_order: list[str]) -> list[str]:
+    ordered = [s for s in skill_order if s in skills]
+    remaining = sorted(skills - set(skill_order))
+    return ordered + remaining
+
+
 def _build_result(
     *,
     job_id: str,
@@ -585,22 +642,35 @@ def _build_result(
     required_skills: set[str],
     bonus_skills: set[str],
     candidate_skills: set[str],
+    skill_order: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Construct the result dict matching the ``score_match`` output schema."""
-    # strengths — matched required skills first, then matched bonus skills
-    matched_req = sorted((candidate_skills & required_skills))
-    matched_bonus = sorted((candidate_skills & bonus_skills) - required_skills)
+    """Construct result consistent with the scoring skill sets."""
+    order = skill_order or []
+    req_skills = required_skills
+    bonus_only = bonus_skills - req_skills
+    matched_req = _ordered(candidate_skills & req_skills, order)
+    matched_bonus = _ordered((candidate_skills & bonus_only) - (candidate_skills & req_skills), order)
     strengths = [f"已覆盖技能：{s}" for s in (matched_req + matched_bonus)[:3]]
     if not strengths:
-        strengths = ["目标岗位方向与你的练习方向接近"]
+        strengths = [
+            "目标岗位方向与你的练习方向接近"
+            if score >= 60
+            else "岗位方向有一定相关性，但核心技能覆盖较少"
+        ]
 
-    # gaps — missing required skills
-    missing = sorted(required_skills - candidate_skills)
+    missing = _ordered(req_skills - candidate_skills, order)
     gap_analysis = [f"待补强：{s}" for s in missing[:3]]
     if not gap_analysis:
         gap_analysis = ["可继续补充量化成果和业务影响"]
 
-    summary = f"{title} 与你的目标方向较为契合，技能匹配度约为 {score}% 。"
+    if score >= 85:
+        summary = f"{title} 与你的目标方向高度契合，综合匹配度 {score} 分。"
+    elif score >= 70:
+        summary = f"{title} 与你的目标方向较为契合，综合匹配度 {score} 分。"
+    elif score >= 60:
+        summary = f"{title} 与你的目标方向有一定契合度，综合匹配度 {score} 分。"
+    else:
+        summary = f"{title} 与你的目标方向部分相关，技能或条件仍有差距（综合匹配度 {score} 分），可作保底参考。"
 
     return {
         "jobId": job_id,
