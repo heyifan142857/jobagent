@@ -405,12 +405,42 @@ export type InterviewTurn = {
   content: string;
   score?: number | null;
   feedback?: string | null;
+  durationMs?: number | null;
   evaluation?: {
     covered?: boolean | null;
     missingPoints?: string[];
     evidenceSummary?: string | null;
     nextProbe?: string | null;
   } | null;
+};
+
+export type InterviewReportItem = {
+  round: number;
+  question: string;
+  answer: string;
+  score?: number | null;
+  feedback?: string | null;
+  durationMs?: number | null;
+  covered?: boolean | null;
+  missingPoints?: string[];
+  evidenceSummary?: string | null;
+  nextProbe?: string | null;
+  competency?: string;
+};
+
+export type InterviewReport = {
+  overallScore?: number | null;
+  answeredCount: number;
+  targetRounds: number;
+  avgScore?: number | null;
+  maxScore?: number | null;
+  minScore?: number | null;
+  totalDurationMs?: number | null;
+  avgAnswerDurationMs?: number | null;
+  earlyExited?: boolean;
+  dimensions: Array<{ name: string; score: number; count?: number }>;
+  scoreTrend: Array<{ round: number; score: number; durationMs?: number | null }>;
+  items: InterviewReportItem[];
 };
 
 export type Reflection = {
@@ -432,6 +462,7 @@ export type InterviewResponse = {
   overallScore: number | null;
   turns: InterviewTurn[];
   reflection?: Reflection | null;
+  report?: InterviewReport | null;
   tags?: string[];
   metadata?: Record<string, unknown>;
   executionPlan?: Record<string, unknown>;
@@ -479,6 +510,7 @@ export type ChatAction = {
   description: string;
   interviewConfig?: {
     interviewType?: 'simple' | 'project_deep_dive' | 'technical_basic' | 'behavioral' | 'system_design';
+    interviewSessionId?: number;
     rounds?: number;
     focusInstructions?: string[];
     customInstructions?: string;

@@ -411,3 +411,201 @@ describe('InterviewPage', () => {
     await waitFor(() => expect(startCalls).toBe(1));
   });
 });
+
+describe('沉浸式面试间与复盘报告', () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    sessionStorage.clear();
+    clearSessionFiles();
+  });
+
+  it('全屏作答即时切题、隐藏分数并上传单题用时，结束后展示图表报告与逐题回顾', async () => {
+    const q1 = '请先介绍你在秒杀项目中负责的库存模块。';
+    const q2 = '如果 Redis 预扣成功后服务宕机，库存如何对账？';
+    let replyStep = 0;
+
+    fetchMock.mockImplementation((input) => {
+      const url = requestUrl(input);
+      if (url.includes('/api/jobs/search')) return jsonResponse(jobsPayload);
+      if (url.includes('/api/resumes?')) return jsonResponse([]);
+      if (url.includes('/api/interviews?')) return jsonResponse([]);
+      if (url.includes('/api/interviews/start/stream')) {
+        return ndjsonResponse([
+          {
+            event: 'result',
+            result: {
+              sessionId: 501,
+              status: 'in_progress',
+              planSummary: '本轮共 2 轮',
+              nextQuestion: q1,
+              overallScore: null,
+              turns: [{ speaker: 'agent', content: q1 }],
+              trace: [],
+              warnings: [],
+              metadata: { targetRounds: 2, interviewType: 'project_deep_dive' },
+            },
+          },
+        ]);
+      }
+      if (url.includes('/api/interviews/501/reply/stream')) {
+        replyStep += 1;
+        if (replyStep === 1) {
+          return ndjsonResponse([
+            {
+              event: 'result',
+              result: {
+                sessionId: 501,
+                status: 'in_progress',
+                planSummary: '本轮共 2 轮',
+                nextQuestion: q2,
+                overallScore: null,
+                turns: [
+                  { speaker: 'agent', content: q1 },
+                  { speaker: 'candidate', content: '我负责库存扣减。', durationMs: 30000 },
+                  { speaker: 'agent', content: q2 },
+                ],
+                trace: [],
+                warnings: [],
+                metadata: { targetRounds: 2, interviewType: 'project_deep_dive' },
+              },
+            },
+          ]);
+        }
+        return ndjsonResponse([
+          {
+            event: 'result',
+            result: {
+              sessionId: 501,
+              status: 'completed',
+              planSummary: '本轮共 2 轮',
+              nextQuestion: null,
+              overallScore: 80,
+              turns: [
+                { speaker: 'agent', content: q1 },
+                { speaker: 'candidate', content: '我负责库存扣减。', durationMs: 30000 },
+                { speaker: 'agent', content: '结构清晰，补充幂等细节更佳。', score: 80 },
+                { speaker: 'agent', content: q2 },
+                { speaker: 'candidate', content: '用对账任务兜底。', durationMs: 45000 },
+                { speaker: 'agent', content: '对账思路合理。', score: 80 },
+              ],
+              reflection: {
+                weakPoints: ['幂等细节可展开'],
+                suggestions: '多用数据说明结果',
+                nextFocus: '练异常场景追问',
+              },
+              report: {
+                overallScore: 80,
+                answeredCount: 2,
+                targetRounds: 2,
+                avgScore: 80,
+                maxScore: 80,
+                minScore: 80,
+                totalDurationMs: 75000,
+                avgAnswerDurationMs: 37500,
+                dimensions: [
+                  { name: '架构设计', score: 82 },
+                  { name: '稳定性', score: 76 },
+                  { name: '量化结果', score: 80 },
+                ],
+                scoreTrend: [
+                  { round: 1, score: 80, durationMs: 30000 },
+                  { round: 2, score: 80, durationMs: 45000 },
+                ],
+                items: [
+                  { round: 1, question: q1, answer: '我负责库存扣减。', score: 80, feedback: '结构清晰，补充幂等细节更佳。', durationMs: 30000, missingPoints: ['幂等细节'], competency: '架构设计' },
+                  { round: 2, question: q2, answer: '用对账任务兜底。', score: 80, feedback: '对账思路合理。', durationMs: 45000, missingPoints: [], competency: '稳定性' },
+                ],
+              },
+              trace: [],
+              warnings: [],
+            },
+          },
+        ]);
+      }
+      return jsonResponse({ message: 'unexpected request' }, 500);
+    });
+
+    renderWithRouter(
+      <ChatProvider>
+        <InterviewPage />
+      </ChatProvider>,
+    );
+
+    await chooseSearchableOption('目标岗位', '产品经理');
+    const notes = screen.getByLabelText('简历内容或补充说明');
+    await userEvent.type(notes, '秒杀项目经历');
+    await userEvent.click(screen.getByRole('button', { name: '开始模拟面试' }));
+
+    expect(await screen.findByRole('dialog', { name: '模拟面试间' })).toBeInTheDocument();
+    expect(screen.getByText(q1)).toBeInTheDocument();
+    expect(screen.getByText(/过程中不显示评分/)).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText('你的回答'), '我负责库存扣减。');
+    await userEvent.click(screen.getByRole('button', { name: '提交并下一题' }));
+
+    expect(await screen.findByText(q2)).toBeInTheDocument();
+    expect(screen.queryByText('80 分')).not.toBeInTheDocument();
+    const r1Call = fetchMock.mock.calls.filter(([input]) => requestUrl(input).includes('/api/interviews/501/reply/stream'))[0];
+    const b1 = requestBody<{ answer: string; finishAfterAnswer: boolean; answerDurationMs: number }>(r1Call?.[1]);
+    expect(b1.answer).toBe('我负责库存扣减。');
+    expect(b1.finishAfterAnswer).toBe(false);
+    expect(typeof b1.answerDurationMs).toBe('number');
+
+    await userEvent.type(screen.getByLabelText('你的回答'), '用对账任务兜底。');
+    await userEvent.click(screen.getByRole('button', { name: '提交并生成报告' }));
+
+    expect(await screen.findByRole('dialog', { name: '面试复盘报告' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: '能力维度雷达图' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: '各题得分柱状图' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: '各题答题用时柱状图' })).toBeInTheDocument();
+    expect(screen.getByText('幂等细节可展开')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '全部展开' }));
+    expect(screen.getByText('用对账任务兜底。')).toBeInTheDocument();
+  });
+
+  it('支持从聊天报告动作带入 reportSessionId 直接加载报告', async () => {
+    fetchMock.mockImplementation((input) => {
+      const url = requestUrl(input);
+      if (url.includes('/api/jobs/search')) return jsonResponse(jobsPayload);
+      if (url.includes('/api/resumes?')) return jsonResponse([]);
+      if (url.includes('/api/interviews/77')) {
+        return jsonResponse({
+          sessionId: 77,
+          status: 'completed',
+          title: '后端模拟面试',
+          planSummary: '本轮共 3 轮',
+          nextQuestion: null,
+          overallScore: 88,
+          turns: [],
+          reflection: { weakPoints: [], suggestions: '保持', nextFocus: '继续' },
+          report: {
+            overallScore: 88,
+            answeredCount: 0,
+            targetRounds: 3,
+            dimensions: [],
+            scoreTrend: [],
+            items: [],
+          },
+          trace: [],
+          warnings: [],
+        });
+      }
+      if (url.includes('/api/interviews?')) return jsonResponse([]);
+      return jsonResponse({ message: 'unexpected request' }, 500);
+    });
+
+    renderWithRouter(
+      <ChatProvider>
+        <InterviewPage />
+      </ChatProvider>,
+      {
+        routerProps: {
+          initialEntries: [{ pathname: '/interview', state: { reportSessionId: 77 } }],
+        },
+      },
+    );
+
+    expect(await screen.findByRole('dialog', { name: '面试复盘报告' })).toBeInTheDocument();
+    expect(screen.getByText('88')).toBeInTheDocument();
+  });
+});

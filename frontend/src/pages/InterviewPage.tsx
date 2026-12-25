@@ -1,24 +1,21 @@
 import { ResumeNotes } from '../components/ResumeNotes';
 import { combineResumeText } from '../lib/profile';
-import { ActiveInterviewCard } from '@/features/interview/components/ActiveInterviewCard';
 import { InterviewHistorySection } from '@/features/interview/components/InterviewHistorySection';
-import { upsertTraceStep } from '@/lib/utils';
+import { InterviewRoomOverlay } from '@/features/interview/components/InterviewRoomOverlay';
+import { InterviewReportOverlay } from '@/features/interview/components/InterviewReportOverlay';
 import { FileDropzone } from '@/components/FileDropzone';
 import { SearchableSelect } from '@/components/SearchableSelect';
-import { TraceTimeline } from '@/components/TraceTimeline';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import {
-  abandonChatInterviewSession,
   archiveInterviewSession,
   earlyExitInterview,
   fetchInterviewSession,
   fetchInterviewSessions,
   fetchJobs,
-  fetchPendingMemoryUpdates,
   fetchResumeAssets,
   parseResumeUpload,
   replyInterviewStream,
@@ -30,22 +27,8 @@ import { useChatProfile, useChatSessionId, useWorkflowResumeSyncTick } from '@/l
 import { readSessionState, useSessionState } from '@/lib/sessionState';
 import { WORKFLOW_STORE_KEYS } from '@/lib/syncWorkflowStoresFromChatResume';
 import { normalizeTargetRole } from '@/lib/targetRole';
-import {
-  buildCandidateProfile,
-  buildManualCandidateProfile,
-  buildResumeText,
-  getJobOptions,
-  getRoleOptions,
-} from '@/lib/profile';
-import {
-  type InterviewResponse,
-  type InterviewSessionSummary,
-  type JobSummary,
-  type PendingMemoryUpdate,
-  type ResumeAsset,
-  type ResumeUploadResponse,
-  type TraceStep,
-} from '@/lib/types';
+import { buildCandidateProfile, buildManualCandidateProfile, buildResumeText, getJobOptions, getRoleOptions } from '@/lib/profile';
+import type { InterviewResponse, InterviewSessionSummary, JobSummary, ResumeAsset, ResumeUploadResponse } from '@/lib/types';
 import {
   CHAT_INTERVIEW_LINK_KEY,
   MAX_INTERVIEW_ROUNDS,
@@ -61,14 +44,16 @@ import {
   withNormalizedInterviewStatus,
 } from '@/features/interview/utils';
 import type { ChatInterviewState } from '@/features/interview/utils';
-
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
-import { ArrowRight } from 'lucide-react';
+import { useLocation } from 'react-router-dom';
+import { ArrowRight, BarChart3, Loader2, Maximize2, Mic, Sparkles, Timer } from 'lucide-react';
+
+function interviewErrorText(e: unknown, fallback: string): string {
+  return e instanceof Error ? e.message : fallback;
+}
 
 export function InterviewPage() {
   const location = useLocation();
-  const navigate = useNavigate();
   const fromChatState = location.state as ChatInterviewState | null;
   const { profile: chatProfile, resumeText: chatResumeText } = useChatProfile();
   const workflowResumeSyncTick = useWorkflowResumeSyncTick();
@@ -100,13 +85,14 @@ export function InterviewPage() {
     'jobagent:interview:session',
     fromChatState?.interviewData ?? null,
   );
-  const [answer, setAnswer] = useSessionState('jobagent:interview:answer', '');
+  const [roomOpen, setRoomOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [loadingUpload, setLoadingUpload] = useState(false);
   const [loadingAction, setLoadingAction] = useState(false);
-  const [replyMode, setReplyMode] = useState<'continue' | 'finish' | 'early' | null>(null);
-  const [durationMs, setDurationMs] = useState<number | null>(null);
+  const [submittingAnswer, setSubmittingAnswer] = useState(false);
+  const [finishingReport, setFinishingReport] = useState(false);
+  const [roomError, setRoomError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [streamTrace, setStreamTrace] = useState<TraceStep[]>([]);
   const passedResumeText = fromChatState?.resumeText || chatResumeText || '';
   const passedSkills = fromChatState?.skills || chatProfile.skills || [];
   const effectiveTargetRole = targetRole || initialChatTargetRole;
@@ -150,10 +136,8 @@ export function InterviewPage() {
   const [historyActionId, setHistoryActionId] = useState<number | null>(null);
   const [selectedResumeAssetId, setSelectedResumeAssetId] = useState<number | null>(null);
   const autoStartedRef = useRef(false);
-  const [pendingUpdates, setPendingUpdates] = useState<PendingMemoryUpdate[]>([]);
-  const [pendingLoading, setPendingLoading] = useState(false);
+  const loadedReportRef = useRef<number | null>(null);
   const [showMoreSettings, setShowMoreSettings] = useState(false);
-  const [showAllHistory, setShowAllHistory] = useState(true);
   const [showHistoryPanel, setShowHistoryPanel] = useState(false);
 
   useEffect(() => {
@@ -204,7 +188,6 @@ export function InterviewPage() {
           return Number.isFinite(n) && n > 0 ? n : undefined;
         })();
 
-  /** 与后端合并「首题避让」：优先当前助手对话 session，便于面试页新开一场仍避开对话里已出现过的开场题 */
   const resolvedConversationSessionId = useMemo(() => {
     const fromCtx =
       assistantChatSessionIdFromContext != null && assistantChatSessionIdFromContext > 0
@@ -212,9 +195,7 @@ export function InterviewPage() {
         : undefined;
     return fromCtx ?? linkedAssistantChatSessionId;
   }, [assistantChatSessionIdFromContext, linkedAssistantChatSessionId]);
-  const sessionStatus = session ? normalizeInterviewStatus(session.status) : null;
 
-  // 共创带来的当前稿优先于会话中缓存的旧简历。
   useEffect(() => {
     if (fromChatState?.fromResume && fromChatState.resumeText) {
       setManualResumeText(fromChatState.resumeText);
@@ -240,13 +221,12 @@ export function InterviewPage() {
     setUploadResult(null);
     setSelectedResumeAssetId(null);
     setSession(null);
-    setAnswer('');
-    setReplyMode(null);
+    setRoomOpen(false);
+    setReportOpen(false);
     autoStartedRef.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workflowResumeSyncTick, location.key]);
 
-  // 从 Chat 跳入时，强制用传入的 targetRole 覆盖 sessionStorage 中可能的旧空值
   useEffect(() => {
     const norm = normalizeTargetRole(initialChatTargetRole);
     if (norm && norm !== targetRole) {
@@ -255,19 +235,16 @@ export function InterviewPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialChatTargetRole]);
 
-  // 从 Chat 重新跳入时，重置非持久化状态，确保开启新会话
   useEffect(() => {
     if (fromChatState?.reset) {
       autoStartedRef.current = false;
       setUploadResult(null);
       setSelectedUploadFile(null);
       setError(null);
-      setStreamTrace([]);
-      setDurationMs(null);
-      setReplyMode(null);
-      setAnswer('');
+      setRoomError(null);
+      setRoomOpen(false);
+      setReportOpen(false);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fromChatState?.reset]);
 
   useEffect(() => {
@@ -294,13 +271,32 @@ export function InterviewPage() {
     fromChatState?.recommendedUseInterviewMemory,
   ]);
 
-  // 一键开始页跳转时会带 interviewData；sessionStorage 里可能仍是旧会话，需显式覆盖
   useEffect(() => {
     const st = location.state as ChatInterviewState | null;
     if (st?.reset && st.interviewData) {
       setSession(st.interviewData);
+      if (st.interviewData.status === 'in_progress') setRoomOpen(true);
     }
   }, [location.state, setSession]);
+
+  useEffect(() => {
+    const reportId = fromChatState?.reportSessionId;
+    if (!reportId || loadedReportRef.current === reportId) return;
+    loadedReportRef.current = reportId;
+    fetchInterviewSession(reportId)
+      .then((detail) => {
+        const normalized = withNormalizedInterviewStatus(detail);
+        setSession(normalized);
+        if (normalized.status === 'completed') {
+          setReportOpen(true);
+          setRoomOpen(false);
+        } else if (normalized.status === 'in_progress') {
+          setRoomOpen(true);
+          setReportOpen(false);
+        }
+      })
+      .catch((e) => setError(interviewErrorText(e, '加载面试报告失败。')));
+  }, [fromChatState?.reportSessionId, setSession]);
 
   const roleOptions = useMemo(() => getRoleOptions(jobs), [jobs]);
   const jobOptions = useMemo(() => {
@@ -315,24 +311,7 @@ export function InterviewPage() {
     const label = [matched.company, matched.title, matched.city].filter(Boolean).join(' · ');
     return [{ value: matched.id, label: label || matched.title || matched.id }, ...base];
   }, [fromChatState?.matchedJob, jobs, targetRole]);
-  const selectedJob = useMemo(() => jobs.find((job) => job.id === targetJobId) ?? null, [jobs, targetJobId]);
-  const companyName = selectedJob?.company ?? '';
-  const sessionId = session?.sessionId ?? null;
-
-  useEffect(() => {
-    if (sessionId && sessionStatus === 'completed') {
-      setPendingLoading(true);
-      fetchPendingMemoryUpdates({
-        sessionId: resolvedConversationSessionId,
-        evidence: `interview_session:${sessionId}`,
-      })
-        .then(setPendingUpdates)
-        .catch(() => setPendingUpdates([]))
-        .finally(() => setPendingLoading(false));
-    } else {
-      setPendingUpdates([]);
-    }
-  }, [sessionId, sessionStatus, resolvedConversationSessionId]);
+    const sessionStatus = session ? normalizeInterviewStatus(session.status) : null;
 
   function handleUpload(file: File) {
     setError(null);
@@ -358,10 +337,24 @@ export function InterviewPage() {
     setManualSummary('');
     setSelectedSkills(asset.structuredContent?.skills ?? []);
     const role = normalizeTargetRole(asset.targetRole || targetRole);
-    if (role) {
-      setTargetRole(role);
-    }
+    if (role) setTargetRole(role);
     setSelectedResumeAssetId(asset.id);
+  }
+
+  function openSessionView(next: InterviewResponse) {
+    const normalized = withNormalizedInterviewStatus(next);
+    setSession(normalized);
+    setRoomError(null);
+    if (normalized.status === 'in_progress') {
+      setRoomOpen(true);
+      setReportOpen(false);
+    } else if (normalized.status === 'completed') {
+      setRoomOpen(false);
+      setReportOpen(true);
+    } else {
+      setRoomOpen(false);
+      setReportOpen(false);
+    }
   }
 
   async function handleLoadInterview(sessionId: number) {
@@ -369,19 +362,11 @@ export function InterviewPage() {
     setError(null);
     try {
       const detail = await fetchInterviewSession(sessionId);
-      const normalizedDetail = withNormalizedInterviewStatus(detail);
-      setSession(normalizedDetail);
-      setStreamTrace(detail.trace ?? []);
-      setAnswer('');
-      setReplyMode(null);
-      if (detail.resumeAssetId != null) {
-        setSelectedResumeAssetId(detail.resumeAssetId);
-      }
-      if (detail.targetJobId) {
-        setTargetJobId(detail.targetJobId);
-      }
+      openSessionView(detail);
+      if (detail.resumeAssetId != null) setSelectedResumeAssetId(detail.resumeAssetId);
+      if (detail.targetJobId) setTargetJobId(detail.targetJobId);
     } catch (historyError) {
-      setError(historyError instanceof Error ? historyError.message : '加载历史面试失败。');
+      setError(interviewErrorText(historyError, '加载历史面试失败。'));
     } finally {
       setHistoryActionId(null);
     }
@@ -394,13 +379,32 @@ export function InterviewPage() {
       await archiveInterviewSession(sessionId);
       if (session?.sessionId === sessionId) {
         setSession(null);
+        setRoomOpen(false);
+        setReportOpen(false);
       }
       await refreshHistoryAssets();
     } catch (historyError) {
-      setError(historyError instanceof Error ? historyError.message : '归档历史面试失败。');
+      setError(interviewErrorText(historyError, '归档历史面试失败。'));
     } finally {
       setHistoryActionId(null);
     }
+  }
+
+  function buildCompetencies() {
+    return selectedInterviewType === 'custom' && customCompetencies.trim()
+      ? customCompetencies
+          .split('\n')
+          .filter(Boolean)
+          .map((name, i) => ({
+            id: `cust.${i + 1}`,
+            name: name.trim(),
+            required: true,
+            category: 'custom',
+            questionStyle: 'custom',
+            rubric: ['证据具体', '过程清晰', '结果可验证'],
+            probeHints: ['请结合一个具体场景说明', '当时你的判断依据是什么', '结果如何验证'],
+          }))
+      : undefined;
   }
 
   async function handleStartFromChat() {
@@ -416,9 +420,7 @@ export function InterviewPage() {
       if (Number.isFinite(cachedSessionId) && cachedSessionId > 0) {
         try {
           const existing = await fetchInterviewSession(cachedSessionId);
-          setSession(withNormalizedInterviewStatus(existing));
-          setStreamTrace(existing.trace ?? []);
-          setAnswer('');
+          openSessionView(existing);
           void refreshHistoryAssets();
           return;
         } catch {
@@ -429,10 +431,7 @@ export function InterviewPage() {
 
     setError(null);
     setLoadingAction(true);
-    setStreamTrace([]);
-    const startedAt = window.performance.now();
     const openingAvoid = readInterviewOpeningHistory();
-
     try {
       const derivedResumeText = combineResumeText(manualResumeText || manualSummary, notes);
       const candidate = buildManualCandidateProfile({
@@ -442,7 +441,6 @@ export function InterviewPage() {
         resumeText: derivedResumeText ?? '',
         skills: selectedSkills,
       });
-
       const payload = {
         candidate,
         targetJobId: targetJobId || null,
@@ -461,33 +459,15 @@ export function InterviewPage() {
         focusInstructions: focusText.trim() ? focusText.split('\n').filter(Boolean) : undefined,
         avoidInstructions: avoidText.trim() ? avoidText.split('\n').filter(Boolean) : undefined,
         customInstructions: customText.trim() || undefined,
-        competencies:
-          selectedInterviewType === 'custom' && customCompetencies.trim()
-            ? customCompetencies
-                .split('\n')
-                .filter(Boolean)
-                .map((name, i) => ({
-                  id: `cust.${i + 1}`,
-                  name: name.trim(),
-                  required: true,
-                  category: 'custom',
-                  questionStyle: 'custom',
-                  rubric: ['证据具体', '过程清晰', '结果可验证'],
-                  probeHints: ['请结合一个具体场景说明', '当时你的判断依据是什么', '结果如何验证'],
-                }))
-            : undefined,
+        competencies: buildCompetencies(),
         avoidFirstQuestions: openingAvoid.length ? openingAvoid : undefined,
       };
       const startPromise = interviewLaunchId
         ? (interviewLaunchPromises.get(interviewLaunchId) ??
-          startInterviewStream(payload, {
-            onTraceStep: (step) => setStreamTrace((current) => upsertTraceStep(current, step)),
-          }).finally(() => {
+          startInterviewStream(payload, {}).finally(() => {
             interviewLaunchPromises.delete(interviewLaunchId);
           }))
-        : startInterviewStream(payload, {
-            onTraceStep: (step) => setStreamTrace((current) => upsertTraceStep(current, step)),
-          });
+        : startInterviewStream(payload, {});
       if (interviewLaunchId && !interviewLaunchPromises.has(interviewLaunchId)) {
         interviewLaunchPromises.set(interviewLaunchId, startPromise);
       }
@@ -495,28 +475,19 @@ export function InterviewPage() {
       if (interviewLaunchId && response.sessionId) {
         sessionStorage.setItem(launchSessionStorageKey(interviewLaunchId), String(response.sessionId));
       }
-      setSession(response);
-      setShowAllHistory(true);
-      setStreamTrace(response.trace);
-      setAnswer('');
-      setDurationMs(window.performance.now() - startedAt);
-      if (response.nextQuestion?.trim()) {
-        appendInterviewOpeningQuestion(response.nextQuestion);
-      }
+      openSessionView(response);
+      if (response.nextQuestion?.trim()) appendInterviewOpeningQuestion(response.nextQuestion);
       void refreshHistoryAssets();
     } catch (startError) {
       autoStartedRef.current = false;
-      setDurationMs(window.performance.now() - startedAt);
-      setError(startError instanceof Error ? startError.message : '暂时无法开始模拟面试，请稍后重试。');
+      setError(interviewErrorText(startError, '暂时无法开始模拟面试，请稍后重试。'));
     } finally {
       setLoadingAction(false);
     }
   }
 
   useEffect(() => {
-    if (hasExistingInterview) {
-      return;
-    }
+    if (hasExistingInterview) return;
     if (
       fromChat &&
       hasChatContext &&
@@ -529,33 +500,6 @@ export function InterviewPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fromChat, hasChatContext, shouldConfirmChatInterview, hasExistingInterview, session, loadingAction]);
-
-  function handleRestartInterview() {
-    if (isInterviewInProgress(session)) {
-      if (!window.confirm('当前面试仍在进行中，确定要结束并重新开始吗？')) {
-        return;
-      }
-    }
-    setError(null);
-    if (isInterviewInProgress(session) && session?.sessionId) {
-      void earlyExitInterview(session.sessionId, { conversationSessionId: resolvedConversationSessionId }).catch(
-        () => undefined,
-      );
-    }
-    if (resolvedConversationSessionId) {
-      void abandonChatInterviewSession(resolvedConversationSessionId).catch(() => undefined);
-      sessionStorage.removeItem(CHAT_INTERVIEW_LINK_KEY);
-    }
-    setSession(null);
-    setAnswer('');
-    setStreamTrace([]);
-    setReplyMode(null);
-    setDurationMs(null);
-    autoStartedRef.current = false;
-    if (fromChat && hasChatContext && !shouldConfirmChatInterview) {
-      void handleStartFromChat();
-    }
-  }
 
   async function handleStart() {
     const roleNorm = normalizeTargetRole(targetRole);
@@ -570,11 +514,7 @@ export function InterviewPage() {
 
     setError(null);
     setLoadingAction(true);
-    setReplyMode(null);
-    setStreamTrace([]);
-    const startedAt = window.performance.now();
     const openingAvoid = readInterviewOpeningHistory();
-
     try {
       let nextUploadResult = uploadResult;
       if (selectedUploadFile && !nextUploadResult) {
@@ -614,530 +554,456 @@ export function InterviewPage() {
           focusInstructions: focusText.trim() ? focusText.split('\n').filter(Boolean) : undefined,
           avoidInstructions: avoidText.trim() ? avoidText.split('\n').filter(Boolean) : undefined,
           customInstructions: customText.trim() || undefined,
-          competencies:
-            selectedInterviewType === 'custom' && customCompetencies.trim()
-              ? customCompetencies
-                  .split('\n')
-                  .filter(Boolean)
-                  .map((name, i) => ({
-                    id: `cust.${i + 1}`,
-                    name: name.trim(),
-                    required: true,
-                    category: 'custom',
-                    questionStyle: 'custom',
-                    rubric: ['证据具体', '过程清晰', '结果可验证'],
-                    probeHints: ['请结合一个具体场景说明', '当时你的判断依据是什么', '结果如何验证'],
-                  }))
-              : undefined,
+          competencies: buildCompetencies(),
           conversationSessionId: resolvedConversationSessionId,
           metadata: { source: 'interview_page', deliveryMode: 'page_structured', interviewType: selectedInterviewType },
           avoidFirstQuestions: openingAvoid.length ? openingAvoid : undefined,
         },
-        {
-          onTraceStep: (step) => setStreamTrace((current) => upsertTraceStep(current, step)),
-        },
+        {},
       );
-      setSession(response);
-      setShowAllHistory(true);
-      setStreamTrace(response.trace);
-      setAnswer('');
-      setDurationMs(window.performance.now() - startedAt);
-      if (response.nextQuestion?.trim()) {
-        appendInterviewOpeningQuestion(response.nextQuestion);
-      }
+      openSessionView(response);
+      if (response.nextQuestion?.trim()) appendInterviewOpeningQuestion(response.nextQuestion);
       void refreshHistoryAssets();
     } catch (startError) {
-      setDurationMs(window.performance.now() - startedAt);
-      setError(startError instanceof Error ? startError.message : '暂时无法开始模拟面试，请稍后重试。');
+      setError(interviewErrorText(startError, '暂时无法开始模拟面试，请稍后重试。'));
     } finally {
       setLoadingUpload(false);
       setLoadingAction(false);
     }
   }
 
-  async function handleEarlyExit() {
-    const currentSession = session;
-    if (!currentSession || !isInterviewInProgress(currentSession)) {
-      return;
-    }
+  async function handleReplyFromRoom(text: string, answerDurationMs: number, finishAfter: boolean) {
+    if (!session) return;
+    setRoomError(null);
     setError(null);
-    setLoadingAction(true);
-    setReplyMode('early');
-    setStreamTrace([]);
-    const startedAt = window.performance.now();
-    try {
-      const response = await earlyExitInterview(currentSession.sessionId, {
-        conversationSessionId: resolvedConversationSessionId,
-      });
-      setSession(response);
-      setShowAllHistory(true);
-      setStreamTrace(response.trace ?? []);
-      setAnswer('');
-      setDurationMs(window.performance.now() - startedAt);
-      void refreshHistoryAssets();
-    } catch (exitError) {
-      setDurationMs(window.performance.now() - startedAt);
-      setError(exitError instanceof Error ? exitError.message : '提前结束失败，请稍后重试。');
-    } finally {
-      setLoadingAction(false);
-      setReplyMode(null);
-    }
-  }
-
-  async function handleReply(mode: 'continue' | 'finish') {
-    if (!session || !answer.trim()) {
-      setError('先写下你的回答，再继续。');
-      return;
-    }
-
-    setError(null);
-    setLoadingAction(true);
-    setReplyMode(mode);
-    setStreamTrace([]);
-    const startedAt = window.performance.now();
-
+    setSubmittingAnswer(true);
+    if (finishAfter) setFinishingReport(true);
     try {
       const response = await replyInterviewStream(
         session.sessionId,
         {
-          answer,
-          finishAfterAnswer: mode === 'finish',
+          answer: text,
+          finishAfterAnswer: finishAfter,
+          answerDurationMs,
           conversationSessionId: resolvedConversationSessionId,
         },
-        {
-          onTraceStep: (step) => setStreamTrace((current) => upsertTraceStep(current, step)),
-        },
+        {},
       );
-      setSession(response);
-      setShowAllHistory(true);
-      setStreamTrace(response.trace);
-      setAnswer('');
-      setDurationMs(window.performance.now() - startedAt);
+      openSessionView(response);
       void refreshHistoryAssets();
     } catch (replyError) {
-      setDurationMs(window.performance.now() - startedAt);
-      setError(replyError instanceof Error ? replyError.message : '提交回答失败，请稍后重试。');
+      setRoomError(interviewErrorText(replyError, '提交回答失败，请稍后重试。'));
     } finally {
-      setLoadingAction(false);
-      setReplyMode(null);
+      setSubmittingAnswer(false);
+      setFinishingReport(false);
     }
   }
 
-  const showForm = session
-    ? false
-    : hasExistingInterview
-      ? false
-      : fromChat
-        ? !hasChatContext || shouldConfirmChatInterview
-        : true;
+  async function handleEarlyExitFromRoom() {
+    if (!session || !isInterviewInProgress(session)) return;
+    setRoomError(null);
+    setError(null);
+    setFinishingReport(true);
+    try {
+      const response = await earlyExitInterview(session.sessionId, {
+        conversationSessionId: resolvedConversationSessionId,
+      });
+      openSessionView(response);
+      void refreshHistoryAssets();
+    } catch (exitError) {
+      setRoomError(interviewErrorText(exitError, '结束面试失败，请稍后重试。'));
+      setFinishingReport(false);
+    }
+  }
+
+  function handleRestartToSetup() {
+    setRoomOpen(false);
+    setReportOpen(false);
+    setSession(null);
+    setRoomError(null);
+    setError(null);
+    autoStartedRef.current = true;
+  }
+
+  function handleCloseReport() {
+    setReportOpen(false);
+    if (session && session.status !== 'in_progress') setSession(null);
+    void refreshHistoryAssets();
+  }
+
+  const showForm = !session || sessionStatus === 'abandoned' || (sessionStatus === 'completed' && !reportOpen);
 
   return (
-    <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,1.02fr)_minmax(0,0.98fr)]">
-      <div className="grid min-w-0 gap-6">
-        <Card className="min-w-0 overflow-hidden">
-          <CardHeader>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <CardTitle>模拟面试</CardTitle>
-                <CardDescription>
-                  {fromChat
-                    ? '从对话中继承了你的简历和目标岗位信息，可以直接开始面试。每轮出题与点评通常约 10～20 秒。'
-                    : '这里只保留公司、岗位和简历。上传后系统会自动提取内容，按对应方向生成问题；每轮约 10～20 秒。'}
-                </CardDescription>
-              </div>
-              {session ? (
-                <Button type="button" variant="outline" size="sm" onClick={() => handleRestartInterview()}>
-                  重新开始
-                </Button>
-              ) : null}
+    <div className="mx-auto max-w-5xl space-y-6">
+      <section className="relative overflow-hidden rounded-3xl border border-amber-200/50 bg-gradient-to-br from-[#fffdf8] via-white to-amber-50/40 p-6 shadow-sm sm:p-7">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-2xl">
+            <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-amber-100/80 px-3 py-1 text-[11px] font-semibold text-amber-900">
+              <Sparkles className="size-3" />
+              沉浸式模拟面试
             </div>
-          </CardHeader>
-          <CardContent className="min-w-0 space-y-6">
-            <InterviewHistorySection
-              applyResumeAsset={applyResumeAsset}
-              handleArchiveInterview={handleArchiveInterview}
-              handleLoadInterview={handleLoadInterview}
-              historyActionId={historyActionId}
-              historyLoading={historyLoading}
-              interviewHistory={interviewHistory}
-              refreshHistoryAssets={refreshHistoryAssets}
-              resumeAssets={resumeAssets}
-              selectedResumeAssetId={selectedResumeAssetId}
-              setShowHistoryPanel={setShowHistoryPanel}
-              showHistoryPanel={showHistoryPanel}
-            />
+            <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-[26px]">像真实面试一样表达，结束后看完整复盘</h1>
+            <p className="mt-2 text-sm leading-6 text-slate-600">
+              全屏面试间即时切题，作答过程不展示分数与点评；结束后统一生成能力图表、计时统计、薄弱点建议与逐题回顾。
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2 text-xs text-slate-600">
+            <span className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-2 shadow-sm ring-1 ring-slate-200/70">
+              <Maximize2 className="size-3.5 text-amber-600" /> 全屏作答
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-2 shadow-sm ring-1 ring-slate-200/70">
+              <Timer className="size-3.5 text-amber-600" /> 自动计时
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-2 shadow-sm ring-1 ring-slate-200/70">
+              <BarChart3 className="size-3.5 text-amber-600" /> 图表报告
+            </span>
+          </div>
+        </div>
+      </section>
 
-            {showForm && (
-              <>
-                <div className="grid gap-5 md:grid-cols-2">
-                  <div className="space-y-3">
-                    <Label htmlFor="interview-role">目标岗位</Label>
-                    <SearchableSelect
-                      id="interview-role"
-                      value={targetRole}
-                      options={roleOptions}
-                      placeholder="输入岗位关键词搜索"
-                      emptyMessage="没有匹配的岗位"
-                      onChange={(nextRole) => {
-                        setTargetRole(normalizeTargetRole(nextRole));
-                        setTargetJobId('');
-                        setUploadResult(null);
-                      }}
-                    />
-                  </div>
-
-                  <div className="space-y-3">
-                    <Label htmlFor="interview-job">练习方向（可选）</Label>
-                    <SearchableSelect
-                      id="interview-job"
-                      value={targetJobId}
-                      options={jobOptions}
-                      placeholder="输入公司、岗位或城市搜索"
-                      emptyMessage={targetRole ? '暂无匹配方向，可直接开始面试' : '请先选择目标岗位'}
-                      onChange={setTargetJobId}
-                    />
-                  </div>
-                </div>
-
-                <FileDropzone
-                  id="interview-upload"
-                  label="上传简历"
-                  fileName={uploadedFileName || (manualResumeText || manualSummary ? '已关联简历' : '')}
-                  loading={loadingUpload}
-                  helperText="文件选填。开始面试时会同时读取文件和补充内容。"
-                  onFile={(file) => {
-                    handleUpload(file);
-                  }}
-                  onError={setError}
-                />
-                <ResumeNotes
-                  value={notes}
-                  onChange={setNotes}
-                  onRemove={
-                    selectedUploadFile || manualResumeText || manualSummary
-                      ? () => {
-                          setError(null);
-                          setUploadedFileName('');
-                          setSelectedUploadFile(null);
-                          writeSessionFile(interviewUploadFileKey, null);
-                          setUploadResult(null);
-                          setSelectedResumeAssetId(null);
-                          setManualResumeText('');
-                          setManualSummary('');
-                          setSelectedSkills([]);
-                        }
-                      : undefined
-                  }
-                />
-
-                {error ? <div className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div> : null}
-
-                {hasChatContext && (
-                  <div className="rounded-2xl border border-slate-200 bg-slate-50/90 p-5">
-                    <p className="text-sm font-semibold text-slate-950">使用对话中的信息</p>
-                    <p className="mt-2 text-sm leading-6 text-slate-600">
-                      已从对话中获取你的目标岗位和个人信息，面试将基于这些内容开始。
-                    </p>
-                  </div>
-                )}
-
-                {shouldConfirmChatInterview &&
-                (fromChatState?.recommendedInterviewReason || fromChatState?.recommendedTargetCompany) ? (
-                  <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-5">
-                    <p className="text-sm font-semibold text-slate-950">来自对话的推荐配置</p>
-                    {fromChatState?.recommendedInterviewReason ? (
-                      <p className="mt-2 text-sm leading-6 text-slate-700">
-                        {fromChatState.recommendedInterviewReason}
-                      </p>
-                    ) : null}
-                    {fromChatState?.recommendedTargetCompany ? (
-                      <Badge variant="accent" className="mt-3">
-                        {fromChatState.recommendedTargetCompany}
-                      </Badge>
-                    ) : null}
-                  </div>
-                ) : null}
-
-                {!session && (
-                  <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                    <div className="mb-4 flex items-center gap-2">
-                      <div className="size-2 rounded-full bg-amber-400" />
-                      <span className="text-sm font-semibold text-slate-800">面试配置</span>
-                    </div>
-                    <div className="grid gap-4">
-                      <div className="flex flex-wrap items-center gap-3">
-                        <span className="min-w-[80px] text-sm font-medium text-slate-700">面试类型</span>
-                        <div className="flex flex-wrap gap-1.5">
-                          {[
-                            { value: 'simple', label: '简洁通用' },
-                            { value: 'project_deep_dive', label: '项目深挖' },
-                            { value: 'technical_basic', label: '技术基础' },
-                            { value: 'behavioral', label: '行为面试' },
-                            { value: 'system_design', label: '系统设计' },
-                            { value: 'custom', label: '自定义' },
-                          ].map((t) => (
-                            <button
-                              key={t.value}
-                              type="button"
-                              onClick={() => setSelectedInterviewType(t.value)}
-                              className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors ${
-                                selectedInterviewType === t.value
-                                  ? 'bg-brand-500 text-[var(--brand-contrast)] shadow-sm'
-                                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                              }`}
-                            >
-                              {t.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-3">
-                        <span className="min-w-[80px] text-sm font-medium text-slate-700">面试方向数</span>
-                        <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1">
-                          <button
-                            type="button"
-                            className="grid size-7 place-items-center rounded-md text-sm text-slate-500 hover:bg-slate-100 disabled:opacity-35"
-                            disabled={selectedRounds <= MIN_INTERVIEW_ROUNDS}
-                            onClick={() => setSelectedRounds(clampInterviewRounds(selectedRounds - 1))}
-                          >
-                            -
-                          </button>
-                          <span className="min-w-12 text-center text-sm font-semibold text-slate-900">
-                            {selectedRounds}
-                          </span>
-                          <button
-                            type="button"
-                            className="grid size-7 place-items-center rounded-md text-sm text-slate-500 hover:bg-slate-100 disabled:opacity-35"
-                            disabled={selectedRounds >= MAX_INTERVIEW_ROUNDS}
-                            onClick={() => setSelectedRounds(clampInterviewRounds(selectedRounds + 1))}
-                          >
-                            +
-                          </button>
-                        </div>
-                      </div>
-
-                      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3 transition hover:border-slate-300">
-                        <span>
-                          <span className="block text-sm font-medium text-slate-800">使用长期记忆</span>
-                          <span className="block text-xs leading-5 text-slate-500 mt-0.5">
-                            读取历史薄弱点和最近简历，定制本场面试
-                          </span>
-                        </span>
-                        <div
-                          role="checkbox"
-                          aria-checked={useInterviewMemory}
-                          tabIndex={0}
-                          onClick={() => setUseInterviewMemory(!useInterviewMemory)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              setUseInterviewMemory(!useInterviewMemory);
-                            }
-                          }}
-                          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
-                            useInterviewMemory ? 'bg-amber-500' : 'bg-slate-300'
-                          }`}
-                        >
-                          <span
-                            className={`inline-block size-5 rounded-full bg-white shadow-sm transition-transform ${
-                              useInterviewMemory ? 'translate-x-[22px]' : 'translate-x-0.5'
-                            }`}
-                          />
-                        </div>
-                      </label>
-
-                      <div className="border-t border-slate-100 pt-3">
-                        <button
-                          type="button"
-                          className="flex items-center gap-2 text-sm text-slate-500 hover:text-slate-700"
-                          onClick={() => setShowMoreSettings((v) => !v)}
-                        >
-                          <span className={`transition-transform ${showMoreSettings ? 'rotate-90' : ''}`}>
-                            <ArrowRight className="size-3.5" />
-                          </span>
-                          更多设置
-                        </button>
-                        {showMoreSettings && (
-                          <div className="mt-3 grid gap-4 animate-in fade-in slide-in-from-top-1 duration-200">
-                            <div>
-                              <Label htmlFor="focusInstr">重点关注（一行一个）</Label>
-                              <Textarea
-                                id="focusInstr"
-                                className="mt-1"
-                                rows={2}
-                                placeholder="分布式系统设计&#10;高并发处理"
-                                value={focusText}
-                                onChange={(e) => setFocusText(e.target.value)}
-                              />
-                            </div>
-                            <div>
-                              <Label htmlFor="avoidInstr">避免方向（一行一个）</Label>
-                              <Textarea
-                                id="avoidInstr"
-                                className="mt-1"
-                                rows={2}
-                                placeholder="基础八股文&#10;手写算法"
-                                value={avoidText}
-                                onChange={(e) => setAvoidText(e.target.value)}
-                              />
-                            </div>
-                            <div>
-                              <Label htmlFor="customInstr">自定义指令</Label>
-                              <Textarea
-                                id="customInstr"
-                                className="mt-1"
-                                rows={2}
-                                placeholder="请用更亲切的口吻提问"
-                                value={customText}
-                                onChange={(e) => setCustomText(e.target.value)}
-                              />
-                            </div>
-                            {selectedInterviewType === 'custom' && (
-                              <div>
-                                <Label htmlFor="customComp">自定义能力点（一行一个）</Label>
-                                <Textarea
-                                  id="customComp"
-                                  className="mt-1"
-                                  rows={3}
-                                  placeholder="系统设计能力&#10;故障排查能力&#10;项目复盘能力"
-                                  value={customCompetencies}
-                                  onChange={(e) => setCustomCompetencies(e.target.value)}
-                                />
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {!session ? (
-                  <Button
-                    size="lg"
-                    onClick={
-                      fromChat && !selectedUploadFile && (manualResumeText || manualSummary)
-                        ? handleStartFromChat
-                        : handleStart
-                    }
-                    disabled={
-                      loadingUpload ||
-                      loadingAction ||
-                      (selectedInterviewType === 'custom' && !customCompetencies.trim())
-                    }
-                  >
-                    {loadingAction ? '正在生成第一问…' : '开始模拟面试'}
-                    <ArrowRight className="size-4" />
-                  </Button>
-                ) : null}
-              </>
-            )}
-
-            {fromChat && hasChatContext && session && (
-              <div className="flex items-center gap-2 text-sm text-slate-500">
-                <Badge variant="success">面试进行中</Badge>
-                <span>岗位：{effectiveTargetRole}</span>
-                {companyName ? <span>公司：{companyName}</span> : null}
+      {session && sessionStatus === 'in_progress' && !roomOpen ? (
+        <Card className="border-amber-200 bg-amber-50/50">
+          <CardContent className="flex flex-wrap items-center justify-between gap-4 py-4">
+            <div className="flex items-center gap-3">
+              <span className="size-2.5 animate-pulse rounded-full bg-emerald-500" />
+              <div>
+                <p className="text-sm font-semibold text-slate-900">有一场进行中的面试已收起</p>
+                <p className="text-xs text-slate-500">进度与已答内容已保存，随时可继续作答。</p>
               </div>
-            )}
+            </div>
+            <div className="flex items-center gap-2">
+              <Button type="button" size="sm" onClick={() => setRoomOpen(true)}>
+                <Mic className="size-4" />
+                返回面试间
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={finishingReport}
+                onClick={() => void handleEarlyExitFromRoom()}
+              >
+                {finishingReport ? <Loader2 className="size-4 animate-spin" /> : null}
+                结束并生成报告
+              </Button>
+            </div>
           </CardContent>
         </Card>
+      ) : null}
 
-        <div className="min-w-0 max-w-full overflow-hidden">
-          <TraceTimeline
-            trace={streamTrace}
-            isRunning={loadingAction}
-            durationMs={durationMs}
-            emptyMessage={
-              loadingAction ? '正在等待服务端返回实时进度…' : '开始模拟面试后，这里会实时显示生成问题和点评回答的过程。'
-            }
-          />
-        </div>
-      </div>
+      {session && sessionStatus === 'completed' && !reportOpen ? (
+        <Card className="border-slate-200 bg-white">
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4">
+            <div className="flex items-center gap-2 text-sm text-slate-700">
+              <BarChart3 className="size-4 text-amber-600" />
+              上一场面试报告已生成（综合得分 {session.overallScore ?? '--'} 分）
+            </div>
+            <Button type="button" size="sm" variant="outline" onClick={() => setReportOpen(true)}>
+              查看报告
+            </Button>
+          </CardContent>
+        </Card>
+      ) : null}
 
-      {session ? (
-        <div className="ja-page-enter grid min-w-0 gap-6">
-          {(() => {
-            const plan = (session.executionPlan ||
-              ((session.metadata as Record<string, unknown>)?.interview_state as Record<string, unknown> | undefined)
-                ?.execution_plan) as Record<string, unknown> | undefined;
-            if (!plan || !(plan.steps as unknown[])?.length) return null;
-            const steps = plan.steps as Array<Record<string, unknown>>;
-            const stepIndex = plan.current_step_index as number;
-            const targetRounds = plan.target_rounds as number;
-            const step = steps[stepIndex];
-            if (!step) return null;
-            const maxAttempts = (step.max_attempts as number) ?? (step.maxAttempts as number) ?? 3;
-            return (
-              <div className="grid min-w-0 gap-3 overflow-hidden rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-sm font-medium text-blue-800">
-                    方向 {stepIndex + 1}/{targetRounds}&ensp;·&ensp;
-                    {(step.objective as string) || '继续考察'}
-                  </span>
-                  <span className="text-xs text-blue-600">
-                    已答 {(step.attempts as number) ?? 0}/{maxAttempts}
-                    {step.status === 'retrying' ? <span className="ml-2 text-amber-600">继续追问</span> : null}
-                  </span>
+      <InterviewHistorySection
+        applyResumeAsset={applyResumeAsset}
+        handleArchiveInterview={handleArchiveInterview}
+        handleLoadInterview={handleLoadInterview}
+        historyActionId={historyActionId}
+        historyLoading={historyLoading}
+        interviewHistory={interviewHistory}
+        refreshHistoryAssets={refreshHistoryAssets}
+        resumeAssets={resumeAssets}
+        selectedResumeAssetId={selectedResumeAssetId}
+        setShowHistoryPanel={setShowHistoryPanel}
+        showHistoryPanel={showHistoryPanel}
+      />
+
+      {error ? <div className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div> : null}
+
+      {showForm && (
+        <Card className="min-w-0 overflow-hidden rounded-3xl border-slate-200/80 shadow-sm">
+          <CardHeader>
+            <CardTitle>面试设置</CardTitle>
+            <CardDescription>
+              {fromChat
+                ? '已继承对话中的目标岗位与简历信息，可调整后进入面试间。'
+                : '选择目标岗位并上传或填写简历，进入全屏面试间开始练习。'}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="min-w-0 space-y-6">
+            <div className="grid gap-5 md:grid-cols-2">
+              <div className="space-y-3">
+                <Label htmlFor="interview-role">目标岗位</Label>
+                <SearchableSelect
+                  id="interview-role"
+                  value={targetRole}
+                  options={roleOptions}
+                  placeholder="输入岗位关键词搜索"
+                  emptyMessage="没有匹配的岗位"
+                  onChange={(nextRole) => {
+                    setTargetRole(normalizeTargetRole(nextRole));
+                    setTargetJobId('');
+                    setUploadResult(null);
+                  }}
+                />
+              </div>
+
+              <div className="space-y-3">
+                <Label htmlFor="interview-job">练习方向（可选）</Label>
+                <SearchableSelect
+                  id="interview-job"
+                  value={targetJobId}
+                  options={jobOptions}
+                  placeholder="输入公司、岗位或城市搜索"
+                  emptyMessage={targetRole ? '暂无匹配方向，可直接开始面试' : '请先选择目标岗位'}
+                  onChange={setTargetJobId}
+                />
+              </div>
+            </div>
+
+            <FileDropzone
+              id="interview-upload"
+              label="上传简历"
+              fileName={uploadedFileName || (manualResumeText || manualSummary ? '已关联简历' : '')}
+              loading={loadingUpload}
+              helperText="文件选填。开始面试时会同时读取文件和补充内容。"
+              onFile={handleUpload}
+              onError={setError}
+            />
+            <ResumeNotes
+              value={notes}
+              onChange={setNotes}
+              onRemove={
+                selectedUploadFile || manualResumeText || manualSummary
+                  ? () => {
+                      setError(null);
+                      setUploadedFileName('');
+                      setSelectedUploadFile(null);
+                      writeSessionFile(interviewUploadFileKey, null);
+                      setUploadResult(null);
+                      setSelectedResumeAssetId(null);
+                      setManualResumeText('');
+                      setManualSummary('');
+                      setSelectedSkills([]);
+                    }
+                  : undefined
+              }
+            />
+
+            {hasChatContext && (
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/90 p-5">
+                <p className="text-sm font-semibold text-slate-950">使用对话中的信息</p>
+                <p className="mt-2 text-sm leading-6 text-slate-600">
+                  已从对话中获取你的目标岗位和个人信息，面试将基于这些内容开始。
+                </p>
+              </div>
+            )}
+
+            {shouldConfirmChatInterview &&
+            (fromChatState?.recommendedInterviewReason || fromChatState?.recommendedTargetCompany) ? (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-5">
+                <p className="text-sm font-semibold text-slate-950">来自对话的推荐配置</p>
+                {fromChatState?.recommendedInterviewReason ? (
+                  <p className="mt-2 text-sm leading-6 text-slate-700">{fromChatState.recommendedInterviewReason}</p>
+                ) : null}
+                {fromChatState?.recommendedTargetCompany ? (
+                  <Badge variant="accent" className="mt-3">
+                    {fromChatState.recommendedTargetCompany}
+                  </Badge>
+                ) : null}
+              </div>
+            ) : null}
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="mb-4 flex items-center gap-2">
+                <div className="size-2 rounded-full bg-amber-400" />
+                <span className="text-sm font-semibold text-slate-800">面试配置</span>
+              </div>
+              <div className="grid gap-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="min-w-[80px] text-sm font-medium text-slate-700">面试类型</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { value: 'simple', label: '综合通用' },
+                      { value: 'project_deep_dive', label: '项目深挖' },
+                      { value: 'technical_basic', label: '技术基础' },
+                      { value: 'behavioral', label: '行为面试' },
+                      { value: 'system_design', label: '系统设计' },
+                      { value: 'custom', label: '自定义' },
+                    ].map((t) => (
+                      <button
+                        key={t.value}
+                        type="button"
+                        onClick={() => setSelectedInterviewType(t.value)}
+                        className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors ${
+                          selectedInterviewType === t.value
+                            ? 'bg-brand-500 text-[var(--brand-contrast)] shadow-sm'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <div className="flex gap-1.5 flex-wrap">
-                  {steps.map((s, i) => (
-                    <span
-                      key={i}
-                      className={`rounded-full px-2 py-0.5 text-xs ${
-                        i === stepIndex
-                          ? 'bg-blue-100 text-blue-700 font-semibold'
-                          : s.status === 'completed'
-                            ? 'bg-emerald-100 text-emerald-700'
-                            : s.status === 'retrying'
-                              ? 'bg-amber-100 text-amber-700'
-                              : s.status === 'skipped'
-                                ? 'bg-slate-100 text-slate-400 line-through'
-                                : 'bg-slate-50 text-slate-300'
-                      }`}
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="min-w-[80px] text-sm font-medium text-slate-700">面试题数</span>
+                  <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white p-1">
+                    <button
+                      type="button"
+                      className="grid size-7 place-items-center rounded-md text-sm text-slate-500 hover:bg-slate-100 disabled:opacity-35"
+                      disabled={selectedRounds <= MIN_INTERVIEW_ROUNDS}
+                      onClick={() => setSelectedRounds(clampInterviewRounds(selectedRounds - 1))}
                     >
-                      {i + 1}
+                      -
+                    </button>
+                    <span className="min-w-12 text-center text-sm font-semibold text-slate-900">{selectedRounds}</span>
+                    <button
+                      type="button"
+                      className="grid size-7 place-items-center rounded-md text-sm text-slate-500 hover:bg-slate-100 disabled:opacity-35"
+                      disabled={selectedRounds >= MAX_INTERVIEW_ROUNDS}
+                      onClick={() => setSelectedRounds(clampInterviewRounds(selectedRounds + 1))}
+                    >
+                      +
+                    </button>
+                  </div>
+                  <span className="text-xs text-slate-400">答完设定题数自动生成复盘报告</span>
+                </div>
+
+                <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3 transition hover:border-slate-300">
+                  <span>
+                    <span className="block text-sm font-medium text-slate-800">使用长期记忆</span>
+                    <span className="mt-0.5 block text-xs leading-5 text-slate-500">
+                      读取历史薄弱点和最近简历，定制本场面试
                     </span>
-                  ))}
+                  </span>
+                  <div
+                    role="checkbox"
+                    aria-checked={useInterviewMemory}
+                    tabIndex={0}
+                    onClick={() => setUseInterviewMemory(!useInterviewMemory)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setUseInterviewMemory(!useInterviewMemory);
+                      }
+                    }}
+                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
+                      useInterviewMemory ? 'bg-amber-500' : 'bg-slate-300'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block size-5 rounded-full bg-white shadow-sm transition-transform ${
+                        useInterviewMemory ? 'translate-x-[22px]' : 'translate-x-0.5'
+                      }`}
+                    />
+                  </div>
+                </label>
+
+                <div className="border-t border-slate-100 pt-3">
+                  <button
+                    type="button"
+                    className="flex items-center gap-2 text-sm text-slate-500 hover:text-slate-700"
+                    onClick={() => setShowMoreSettings((v) => !v)}
+                  >
+                    <span className={`transition-transform ${showMoreSettings ? 'rotate-90' : ''}`}>
+                      <ArrowRight className="size-3.5" />
+                    </span>
+                    更多设置
+                  </button>
+                  {showMoreSettings && (
+                    <div className="mt-3 grid gap-4">
+                      <div>
+                        <Label htmlFor="focusInstr">重点关注（一行一个）</Label>
+                        <Textarea
+                          id="focusInstr"
+                          className="mt-1"
+                          rows={2}
+                          placeholder="分布式系统设计&#10;高并发处理"
+                          value={focusText}
+                          onChange={(e) => setFocusText(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="avoidInstr">避免方向（一行一个）</Label>
+                        <Textarea
+                          id="avoidInstr"
+                          className="mt-1"
+                          rows={2}
+                          placeholder="基础八股文&#10;手写算法"
+                          value={avoidText}
+                          onChange={(e) => setAvoidText(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="customInstr">自定义指令</Label>
+                        <Textarea
+                          id="customInstr"
+                          className="mt-1"
+                          rows={2}
+                          placeholder="请用更亲切的口吻提问"
+                          value={customText}
+                          onChange={(e) => setCustomText(e.target.value)}
+                        />
+                      </div>
+                      {selectedInterviewType === 'custom' && (
+                        <div>
+                          <Label htmlFor="customComp">自定义能力点（一行一个）</Label>
+                          <Textarea
+                            id="customComp"
+                            className="mt-1"
+                            rows={3}
+                            placeholder="系统设计能力&#10;故障排查能力&#10;项目复盘能力"
+                            value={customCompetencies}
+                            onChange={(e) => setCustomCompetencies(e.target.value)}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
-            );
-          })()}
-
-          <ActiveInterviewCard
-            answer={answer}
-            fromChat={fromChat}
-            handleEarlyExit={handleEarlyExit}
-            handleReply={handleReply}
-            loadingAction={loadingAction}
-            navigate={navigate}
-            pendingLoading={pendingLoading}
-            pendingUpdates={pendingUpdates}
-            replyMode={replyMode}
-            session={session}
-            sessionStatus={sessionStatus}
-            setAnswer={setAnswer}
-            setPendingUpdates={setPendingUpdates}
-            setShowAllHistory={setShowAllHistory}
-            showAllHistory={showAllHistory}
-          />
-        </div>
-      ) : (
-        <Card>
-          <CardHeader>
-            <CardTitle>面试对话</CardTitle>
-            <CardDescription>面试结束后，这里会同时显示评分、薄弱点和下一轮该重点练什么。</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="flex min-h-[360px] items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center text-sm leading-6 text-slate-500">
-              {fromChat && hasChatContext
-                ? '正在基于对话信息准备面试…'
-                : '选择目标岗位并上传或填写简历后，开始模拟面试'}
             </div>
+
+            <Button
+              size="lg"
+              onClick={
+                fromChat && !selectedUploadFile && (manualResumeText || manualSummary)
+                  ? handleStartFromChat
+                  : handleStart
+              }
+              disabled={
+                loadingUpload ||
+                loadingAction ||
+                (selectedInterviewType === 'custom' && !customCompetencies.trim())
+              }
+            >
+              {loadingAction ? <Loader2 className="size-4 animate-spin" /> : null}
+              {loadingAction ? '正在准备面试间…' : '开始模拟面试'}
+              <ArrowRight className="size-4" />
+            </Button>
           </CardContent>
         </Card>
       )}
+
+      {session && isInterviewInProgress(session) && roomOpen ? (
+        <InterviewRoomOverlay
+          session={session}
+          submitting={submittingAnswer}
+          finishing={finishingReport}
+          errorMessage={roomError}
+          onSubmitAnswer={(text, durationMs, finishAfter) => void handleReplyFromRoom(text, durationMs, finishAfter)}
+          onEarlyExit={() => void handleEarlyExitFromRoom()}
+          onMinimize={() => setRoomOpen(false)}
+        />
+      ) : null}
+
+      {session && sessionStatus === 'completed' && reportOpen ? (
+        <InterviewReportOverlay session={session} onClose={handleCloseReport} onRestart={handleRestartToSetup} />
+      ) : null}
+
     </div>
   );
 }

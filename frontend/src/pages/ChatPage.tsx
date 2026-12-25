@@ -798,6 +798,13 @@ export function ChatPage() {
   }
 
   function handleAction(action: ChatAction, msg?: MessageMeta) {
+    if (action.actionType === 'view_interview_report') {
+      const targetId = action.interviewConfig?.interviewSessionId;
+      if (targetId) {
+        void navigate('/interview', { state: { reportSessionId: targetId } });
+      }
+      return;
+    }
     if (action.actionType === 'start_interview') {
       setInterviewEntryChoice({ msg, interviewConfig: action.interviewConfig });
       return;
