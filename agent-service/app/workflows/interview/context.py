@@ -6,7 +6,10 @@ from dataclasses import dataclass, field
 
 from ...data_store import get_data_store
 from ...models import InterviewRequest, InterviewTurn, JobPosting
-from .history import get_interview_type_from_session as _read_interview_type_from_session
+from .history import (
+    get_interview_type_from_interview_session as _read_interview_type_from_interview_session,
+    get_interview_type_from_session as _read_interview_type_from_session,
+)
 
 
 DEFAULT_CONTEXT_INTERVIEW_ROUNDS = 7
@@ -68,7 +71,9 @@ class InterviewContextBuilder:
 
         interview_type = getattr(request, "interview_type", "simple") or "simple"
         if request.action == "reply" and interview_type == "simple":
-            persisted = _read_interview_type_from_session(request.conversation_session_id)
+            persisted = _read_interview_type_from_interview_session(request.interview_session_id)
+            if not persisted:
+                persisted = _read_interview_type_from_session(request.conversation_session_id)
             if persisted:
                 interview_type = persisted
 

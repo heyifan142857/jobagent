@@ -63,6 +63,26 @@ def get_interview_type_from_session(conversation_session_id: int | None) -> str 
     return getattr(context, "interview_plan_type", None) or None
 
 
+def get_interview_type_from_interview_session(interview_session_id: int | None) -> str | None:
+    if not interview_session_id:
+        return None
+    row = get_backend_store().get_interview_session(interview_session_id)
+    if not row:
+        return None
+    try:
+        import json
+        meta = json.loads(row["metadata_json"]) if row["metadata_json"] else {}
+    except (json.JSONDecodeError, TypeError):
+        return None
+    if not isinstance(meta, dict):
+        return None
+    state = meta.get("interview_state") or {}
+    plan_spec = state.get("plan_spec") if isinstance(state, dict) else None
+    if isinstance(plan_spec, dict) and plan_spec.get("interview_type"):
+        return str(plan_spec["interview_type"])
+    return meta.get("interview_type") or meta.get("interviewType") or None
+
+
 def persist_interview_type_to_session(conversation_session_id: int | None, interview_type: str) -> None:
     if not conversation_session_id or not interview_type:
         return

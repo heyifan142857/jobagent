@@ -33,6 +33,8 @@ class AgentContext:
     target_job_id: str | None = None
     # 对话内多轮模拟面试：绑定 backend interview_session.id，进行中时用户下一条消息走 reply 工作流
     active_interview_session_id: int | None = None
+    interview_plan_type: str | None = None
+    interview_state: dict | None = None
     # 各场面试中实际使用过的「开场第一问」文本，用于下一场换题
     interview_opening_question_history: list[str] = field(default_factory=list)
     completed_workflows: list[str] = field(default_factory=list)
@@ -383,6 +385,8 @@ class AgentContext:
             "active_resume_asset_id": self.active_resume_asset_id,
             "target_job_id": self.target_job_id,
             "active_interview_session_id": self.active_interview_session_id,
+            "interview_plan_type": self.interview_plan_type,
+            "interview_state": self.interview_state,
             "interview_opening_question_history": self.interview_opening_question_history,
             "completed_workflows": self.completed_workflows,
             "tool_results": self.tool_results,
@@ -418,6 +422,8 @@ class AgentContext:
             active_resume_asset_id=payload.get("active_resume_asset_id"),
             target_job_id=payload.get("target_job_id"),
             active_interview_session_id=payload.get("active_interview_session_id"),
+            interview_plan_type=payload.get("interview_plan_type"),
+            interview_state=payload.get("interview_state") if isinstance(payload.get("interview_state"), dict) else None,
             interview_opening_question_history=list(opening_hist) if isinstance(opening_hist, list) else [],
             completed_workflows=payload.get("completed_workflows") or [],
             tool_results=payload.get("tool_results") or {},

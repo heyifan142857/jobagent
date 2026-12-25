@@ -23,7 +23,7 @@ class ReflexionState(TypedDict, total=False):
 
 def review_answers_heuristic(history: list[InterviewTurn]) -> Reflection:
     weak_points: list[str] = []
-    scores = [turn.score or 0 for turn in history if turn.speaker == "candidate"]
+    scores = [turn.score for turn in history if turn.speaker == "agent" and turn.score is not None]
     contents = " ".join(turn.content for turn in history if turn.speaker == "candidate")
     if scores and sum(scores) / len(scores) < 75:
         weak_points.append("回答结构不够稳定，亮点表达偏弱。")
@@ -50,14 +50,25 @@ def review_answers_with_llm(
     target_role: str,
     resume_text: str | None,
 ) -> tuple[Reflection, list[str]]:
-    candidate_turns = [turn for turn in history if turn.speaker == "candidate"]
-    agent_turns = [turn for turn in history if turn.speaker == "agent"]
-    qa_pairs = []
-    for index, candidate_turn in enumerate(candidate_turns):
-        question = agent_turns[index].content if index < len(agent_turns) else "（面试问题未记录）"
-        qa_pairs.append(f"问：{question}\n答：{candidate_turn.content}")
+    pairs: list[dict[str, Any]] = []
+    last_question: str | None = None
+    for turn in history:
+        if turn.speaker == "agent" and turn.score is None:
+            content = (turn.content or "").strip()
+            if content:
+                last_question = content
+        elif turn.speaker == "candidate":
+            pairs.append({"question": last_question or "（面试问题未记录）", "answer": turn.content or "", "score": None})
+        elif turn.speaker == "agent" and turn.score is not None and pairs and pairs[-1]["score"] is None:
+            pairs[-1]["score"] = int(turn.score)
 
-    qa_text = "\n\n".join(qa_pairs)
+    qa_blocks = []
+    for pair in pairs:
+        block = f"问：{pair['question']}\n答：{pair['answer']}"
+        if pair["score"] is not None:
+            block += f"\n该题得分：{pair['score']}分"
+        qa_blocks.append(block)
+    qa_text = "\n\n".join(qa_blocks)
     resume_hint = ""
     if resume_text:
         resume_hint = f"\n\n求职者简历要点：{resume_text[:500]}"
@@ -287,9 +298,9 @@ def run_interview_early_exit_completion_impl(
         )
         index += 1
 
-    ref_models = drop_trailing_agent_question(
-        strip_scored_feedback_agent_rows([InterviewTurn.model_validate(turn) for turn in merged])
-    )
+    ref_models = [InterviewTurn.model_validate(turn) for turn in merged]
+    while ref_models and ref_models[-1].speaker == "agent" and ref_models[-1].score is None:
+        ref_models.pop()
     graph = build_reflexion_graph()
     rg_state = graph.invoke({
         "history": ref_models,
@@ -314,7 +325,8 @@ def run_interview_early_exit_completion_impl(
     else:
         plan_out = "面试结束（提前退出）"
 
-    overall = last_scored_overall(merged)
+    scored_values = [int(row["score"]) for row in merged if row.get("speaker") == "agent" and row.get("score") is not None]
+    overall = round(sum(scored_values) / len(scored_values)) if scored_values else last_scored_overall(merged)
     all_trace = [*eval_trace, reflection_step]
     response = InterviewResponse(
         status="completed",

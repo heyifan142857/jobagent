@@ -1077,7 +1077,7 @@ export function InterviewPage() {
                     {(step.objective as string) || '继续考察'}
                   </span>
                   <span className="text-xs text-blue-600">
-                    已问 {(step.attempts as number) ?? 0}/{maxAttempts}
+                    已答 {(step.attempts as number) ?? 0}/{maxAttempts}
                     {step.status === 'retrying' ? <span className="ml-2 text-amber-600">继续追问</span> : null}
                   </span>
                 </div>

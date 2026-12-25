@@ -207,7 +207,7 @@ def _coverage_summary_text(state: InterviewSessionState) -> str | None:
 
 
 def _minimum_required_rounds(state: InterviewSessionState) -> int:
-    target = max(1, min(12, state.target_rounds or DEFAULT_INTERVIEW_ROUNDS))
+    target = max(1, min(20, state.target_rounds or DEFAULT_INTERVIEW_ROUNDS))
     return min(target, 3)
 
 
@@ -910,14 +910,15 @@ class InterviewAgent(BaseAgentRuntime):
                         current_competency_id=state.current_competency_id,
                         finish_reason="plan_completed",
                     )
-                return InterviewStepDecision(
-                    action="follow_up",
-                    reason="execution plan still has active or pending directions",
-                    target_rounds=bounded_target,
-                    answered_rounds=answered_rounds,
-                    coverage=compute_competency_coverage(state),
-                    current_competency_id=state.current_competency_id,
-                )
+                if answered_rounds < bounded_target:
+                    return InterviewStepDecision(
+                        action="follow_up",
+                        reason="execution plan still has active or pending directions",
+                        target_rounds=bounded_target,
+                        answered_rounds=answered_rounds,
+                        coverage=compute_competency_coverage(state),
+                        current_competency_id=state.current_competency_id,
+                    )
         if answered_rounds >= bounded_target:
             decision = InterviewStepDecision(
                 action="finish",
@@ -1022,7 +1023,7 @@ class InterviewAgent(BaseAgentRuntime):
             from .execution_plan import plan_completed
             plan = state.execution_plan
             any_evaluated = any(s.attempts > 0 for s in plan.steps)
-            if any_evaluated:
+            if any_evaluated and decision.finish_reason != "budget_reached":
                 if not plan_completed(state):
                     step = plan.steps[plan.current_step_index] if plan.current_step_index < len(plan.steps) else None
                     step_label = f"step {step.index + 1}/{len(plan.steps)}" if step else "unknown"
@@ -1492,6 +1493,8 @@ class InterviewAgent(BaseAgentRuntime):
             "evidenceSummary": evaluation.evidence_summary,
             "nextProbe": evaluation.next_probe,
         }
+        prior_scores = [turn.score for turn in context.history if turn.speaker == "agent" and turn.score is not None]
+        overall_score = round(sum(prior_scores + [answer_score]) / (len(prior_scores) + 1))
         _plan_step = current_plan_step(state)
         evaluate_step = (fallback_step if evaluate_warnings else completed_step)(
             "interview.evaluate_answer",
@@ -1542,7 +1545,7 @@ class InterviewAgent(BaseAgentRuntime):
                 status="completed",
                 planSummary="面试结束",
                 nextQuestion=None,
-                overallScore=answer_score,
+                overallScore=overall_score,
                 turns=scored_turns,
                 reflection=reflection,
                 trace=[evaluate_step, reflection_step],
@@ -1608,7 +1611,7 @@ class InterviewAgent(BaseAgentRuntime):
             status="in_progress",
             planSummary=plan_display,
             nextQuestion=next_question,
-            overallScore=answer_score,
+            overallScore=overall_score,
             turns=scored_turns,
             reflection=None,
             trace=[evaluate_step, next_question_step],

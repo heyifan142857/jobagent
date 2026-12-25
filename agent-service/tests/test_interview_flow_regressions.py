@@ -1,0 +1,302 @@
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+from starlette.requests import Request
+
+from app import backend_store as backend_store_module
+from app.agent.context import AgentContext
+from app.backend_api import (
+    get_interview,
+    interview_early_exit,
+    reply_interview,
+    reply_interview_stream,
+    start_interview,
+)
+from app.models import CandidateProfile, ChatRequest, InterviewEarlyExitApiPayload, InterviewReplyApiPayload, InterviewStartApiPayload, InterviewTurn
+from app.workflows.chat import run_chat
+from app.workflows.interview import agent as interview_agent_mod
+from app.workflows.interview import reflection as reflection_mod
+from app.workflows.interview.interview_store import ConversationInterviewStateStore, InterviewStateRef
+from app.workflows.interview.state import InterviewSessionState
+from app.workflows.interview.history import get_interview_type_from_session, persist_interview_type_to_session
+
+
+@pytest.fixture
+def temp_store(tmp_path, monkeypatch):
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    monkeypatch.setenv("LLM_BASE_URL", "")
+    monkeypatch.setenv("LLM_API_KEY", "")
+    monkeypatch.setenv("LLM_MODEL", "")
+    monkeypatch.setenv("WEB_SEARCH_API_KEY", "")
+    settings = get_settings()
+    monkeypatch.setattr(settings, "log_dir", str(tmp_path / "logs"), raising=False)
+    settings.llm_base_url = ""
+    settings.llm_api_key = ""
+    settings.llm_model = ""
+
+    store = backend_store_module.BackendStore()
+    monkeypatch.setattr(backend_store_module, "_store", store)
+
+    orig_invoke = interview_agent_mod.invoke_tool_logged
+
+    def fake_invoke(tool, arguments, **kwargs):
+        name = getattr(tool, "name", "") or ""
+        if name == interview_agent_mod.SEARCH_INTERVIEW_KNOWLEDGE_TOOL_NAME:
+            return {"results": [], "digest": "", "count": 0}
+        return orig_invoke(tool, arguments, **kwargs)
+
+    monkeypatch.setattr(interview_agent_mod, "invoke_tool_logged", fake_invoke)
+    monkeypatch.setattr(interview_agent_mod.InterviewAgent, "_interview_knowledge_decisions", lambda *a, **k: [])
+    from app.rag.retriever import KnowledgeRetriever
+    monkeypatch.setattr(KnowledgeRetriever, "search_many", lambda *a, **k: [])
+    yield store
+    get_settings.cache_clear()
+
+
+def _scope(port: int = 10001) -> Request:
+    return Request({
+        "type": "http",
+        "headers": [],
+        "method": "POST",
+        "path": "/",
+        "client": ("127.0.0.1", port),
+        "server": ("testserver", 80),
+    })
+
+
+def test_context_roundtrip_preserves_interview_state_fields(temp_store) -> None:
+    ctx = AgentContext(interview_plan_type="behavioral", interview_state={"answered_rounds": 2})
+    restored = AgentContext.from_dict(ctx.to_dict())
+    assert restored.interview_plan_type == "behavioral"
+    assert restored.interview_state == {"answered_rounds": 2}
+
+    sid = temp_store.create_conversation(ctx.to_dict())
+    persist_interview_type_to_session(sid, "system_design")
+    assert get_interview_type_from_session(sid) == "system_design"
+
+    class _State:
+        plan_spec = None
+        competency_states = []
+        current_competency_id = "c1"
+        asked_questions = ["q"]
+        answered_rounds = 1
+        execution_plan = None
+
+    ConversationInterviewStateStore().save(InterviewStateRef("conversation", sid), _State())
+    temp_store.update_conversation(sid, AgentContext.from_dict(temp_store.get_conversation(sid)["context"]).to_dict())
+    assert ConversationInterviewStateStore().load(InterviewStateRef("conversation", sid))["current_competency_id"] == "c1"
+
+
+def test_chat_quick_interview_keeps_type_focus_and_15_rounds_after_replies(temp_store) -> None:
+    ctx = AgentContext(candidate={"name": "张三", "targetRole": "后端工程师"}, resume_text="Java Redis 高并发")
+    sid = temp_store.create_conversation(ctx.to_dict())
+
+    started = run_chat(
+        ChatRequest(
+            message="开始模拟面试",
+            sessionId=sid,
+            confirmedAction={
+                "actionType": "start_interview",
+                "deliveryMode": "chat_quick",
+                "interviewConfig": {
+                    "interviewType": "behavioral",
+                    "rounds": 15,
+                    "focusInstructions": ["跨团队沟通"],
+                    "useInterviewMemory": False,
+                },
+            },
+        )
+    )
+    iid = started.interview_session_backend_id
+    assert iid is not None
+    saved_conv = AgentContext.from_dict(temp_store.get_conversation(sid)["context"])
+    assert saved_conv.active_interview_session_id == iid
+    assert temp_store.get_interview_session(iid)["candidate_json"] is not None
+
+    for i in range(1, 4):
+        run_chat(ChatRequest(message=f"第{i}次跨团队协调回答，推动缓存优化使延迟降低40%，项目系统更稳定。", sessionId=sid))
+
+    row = temp_store.get_interview_session(iid)
+    assert row["status"] == "in_progress"
+    meta = json.loads(row["metadata_json"])
+    plan_spec = meta["interview_state"]["plan_spec"]
+    assert plan_spec["interview_type"] == "behavioral"
+    assert plan_spec["target_rounds"] == 15
+    assert "跨团队沟通" in plan_spec["prompt_profile"]["focus_instructions"]
+    assert meta["interview_state"]["execution_plan"]["current_step_index"] > 0 or meta["interview_state"]["execution_plan"]["steps"][0]["attempts"] > 0
+
+    scored = [t for t in temp_store.get_interview_turns(iid) if t["score"] is not None]
+    assert len(scored) == 3
+    assert all(t["evaluation"] is not None and "covered" in t["evaluation"] for t in scored)
+
+
+def test_chat_completion_syncs_profile_weak_points_and_survives_context_save(temp_store, monkeypatch) -> None:
+    from app.workflows.interview.types import InterviewAnswerEvaluation
+
+    monkeypatch.setattr(
+        interview_agent_mod,
+        "score_answer_evaluation_with_llm",
+        lambda *a, **k: InterviewAnswerEvaluation(
+            score=65,
+            feedback="缺少具体指标。",
+            warnings=[],
+            covered=False,
+            missing_points=["量化指标"],
+            evidence_summary="回答笼统",
+        ),
+    )
+    from app.models import Reflection
+
+    monkeypatch.setattr(
+        reflection_mod,
+        "review_answers_with_llm",
+        lambda *a, **k: (
+            Reflection(weakPoints=["回答缺少量化结果"], suggestions="补充指标。", nextFocus="项目复盘"),
+            [],
+        ),
+    )
+    ctx = AgentContext(candidate={"name": "张三", "targetRole": "后端工程师"}, resume_text="Java")
+    sid = temp_store.create_conversation(ctx.to_dict())
+    started = run_chat(
+        ChatRequest(
+            message="开始模拟面试",
+            sessionId=sid,
+            confirmedAction={
+                "actionType": "start_interview",
+                "deliveryMode": "chat_quick",
+                "interviewConfig": {"interviewType": "simple", "rounds": 3, "useInterviewMemory": False},
+            },
+        )
+    )
+    iid = started.interview_session_backend_id
+    run_chat(ChatRequest(message="我做了一点优化，效果还行。", sessionId=sid))
+    exited = run_chat(ChatRequest(message="结束面试", sessionId=sid))
+    assert exited.interview is not None and exited.interview.status == "completed"
+
+    saved_conv = AgentContext.from_dict(temp_store.get_conversation(sid)["context"])
+    assert saved_conv.active_interview_session_id is None
+    assert any(a.get("metadata", {}).get("marker") == f"interview_result:{iid}" for a in saved_conv.artifacts)
+    uid = temp_store.load_memory_snapshot(session_id=sid)["userId"]
+    profile = temp_store.read_user_profile(uid)
+    assert profile.get("interviewWeakPointItems") or profile.get("interviewWeakPoints")
+
+
+def test_budget_finishes_with_active_execution_plan_but_keeps_weak_probe_guard(temp_store) -> None:
+    from app.workflows.interview.execution_plan import build_execution_plan
+    from app.workflows.interview.interview_plan import build_default_plan_spec
+
+    agent = interview_agent_mod.InterviewAgent()
+    spec = build_default_plan_spec("simple", "后端工程师", 3)
+    plan = build_execution_plan(spec)
+    plan.steps[0].attempts = 1
+    plan.steps[0].status = "retrying"
+    state = InterviewSessionState(
+        phase="scoring",
+        plan_spec=spec,
+        execution_plan=plan,
+        answered_rounds=3,
+        target_rounds=3,
+        current_competency_id=spec.competencies[0].id,
+    )
+    from app.models import InterviewRequest
+
+    ctx = agent.build_context(InterviewRequest(action="reply", candidate=CandidateProfile(name="A", targetRole="后端"), rounds=3, answer="a"))
+    decision = agent.decide_next_step(ctx, state=state)
+    assert decision.action == "finish"
+    assert decision.finish_reason == "budget_reached"
+
+
+def test_review_answers_pairs_each_answer_with_its_own_question(monkeypatch) -> None:
+    captured = {}
+
+    def fake_render(engine, system_message, human_message, fallback):
+        captured["human"] = human_message
+        return SimpleNamespace(text="弱点：表达不具体\n建议：多举数据\n下一步：复盘项目", warnings=[])
+
+    monkeypatch.setattr(reflection_mod, "render_result", fake_render)
+    history = [
+        InterviewTurn(speaker="agent", content="Q1 请介绍项目"),
+        InterviewTurn(speaker="candidate", content="A1 回答项目"),
+        InterviewTurn(speaker="agent", content="F1 对A1的点评", score=80),
+        InterviewTurn(speaker="agent", content="Q2 请介绍并发"),
+        InterviewTurn(speaker="candidate", content="A2 回答并发"),
+    ]
+    reflection_mod.review_answers_with_llm(object(), history, "后端", None)
+    text = captured["human"]
+    assert "问：Q1 请介绍项目\n答：A1 回答项目" in text
+    assert "问：Q2 请介绍并发\n答：A2 回答并发" in text
+    assert "问：F1" not in text
+
+
+def test_review_heuristic_uses_agent_feedback_scores() -> None:
+    high = [
+        InterviewTurn(speaker="agent", content="Q1"),
+        InterviewTurn(speaker="candidate", content="项目 系统 优化 提升 30% 因为...所以..."),
+        InterviewTurn(speaker="agent", content="很好", score=95),
+    ]
+    low = [InterviewTurn(speaker="candidate", content="不知道"), InterviewTurn(speaker="agent", content="偏弱", score=40)]
+    assert "回答结构不够稳定，亮点表达偏弱。" not in reflection_mod.review_answers_heuristic(high).weak_points
+    assert "回答结构不够稳定，亮点表达偏弱。" in reflection_mod.review_answers_heuristic(low).weak_points
+
+
+def test_overall_score_is_average_and_lifecycle_and_evaluation_persist(temp_store, monkeypatch) -> None:
+    from app.workflows.interview.types import InterviewAnswerEvaluation
+
+    scores = iter([60, 90, 80])
+    def fake_score(*a, **k):
+        s = next(scores)
+        return InterviewAnswerEvaluation(
+            score=s,
+            feedback=f"第{s}分点评",
+            warnings=[],
+            covered=s >= 70,
+            missing_points=[] if s >= 70 else ["缺少细节"],
+            evidence_summary=f"证据{s}",
+            next_probe=None,
+        )
+
+    monkeypatch.setattr(interview_agent_mod, "score_answer_evaluation_with_llm", fake_score)
+    started = start_interview(
+        _scope(),
+        InterviewStartApiPayload(
+            candidate={"name": "李四", "targetRole": "后端工程师"},
+            resumeText="Java",
+            rounds=3,
+            interviewType="simple",
+        ),
+    )
+    iid = started["sessionId"]
+
+    with pytest.raises(HTTPException) as blank_err:
+        reply_interview(_scope(10002), iid, InterviewReplyApiPayload(answer="   "))
+    assert blank_err.value.status_code == 400
+
+    r1 = reply_interview(_scope(10003), iid, InterviewReplyApiPayload(answer="第一次作答"))
+    r2 = reply_interview(_scope(10004), iid, InterviewReplyApiPayload(answer="第二次作答"))
+    r3 = reply_interview(_scope(10005), iid, InterviewReplyApiPayload(answer="第三次作答"))
+    assert r1["status"] == "in_progress" and r1["overallScore"] == 60
+    assert r2["overallScore"] == 75
+    assert r3["status"] == "completed"
+    assert r3["overallScore"] == round((60 + 90 + 80) / 3)
+    assert temp_store.get_interview_session(iid)["status"] == "completed"
+    assert temp_store.get_interview_session(iid)["plan_summary"].startswith("本轮共 3 轮")
+
+    for caller in (
+        lambda: reply_interview(_scope(10006), iid, InterviewReplyApiPayload(answer="已完成后再答")),
+        lambda: reply_interview_stream(_scope(10007), iid, InterviewReplyApiPayload(answer="流式再答")),
+        lambda: interview_early_exit(iid, InterviewEarlyExitApiPayload(conversationSessionId=None)),
+    ):
+        with pytest.raises(HTTPException) as err:
+            caller()
+        assert err.value.status_code == 400
+
+    detail = get_interview(iid)
+    scored = [t for t in detail["turns"] if t["score"] is not None]
+    assert len(scored) == 3
+    assert [t["evaluation"]["evidenceSummary"] for t in scored] == ["证据60", "证据90", "证据80"]

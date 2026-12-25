@@ -175,8 +175,6 @@ def chat_interview_metadata(payload: ChatRequest) -> dict[str, Any]:
     if not isinstance(config, dict):
         config = {}
     interview_type = str(config.get("interviewType") or "simple").strip() or "simple"
-    if interview_type == "custom":
-        interview_type = "simple"
     metadata: dict[str, Any] = {
         "source": "chat",
         "deliveryMode": action.get("deliveryMode") or "chat_quick",

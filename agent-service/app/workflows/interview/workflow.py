@@ -17,14 +17,14 @@ def interview_target_rounds_from_plan_summary(plan_summary: str | None, default:
     if not match:
         return default
     try:
-        return max(1, min(12, int(match.group(1))))
+        return max(1, min(20, int(match.group(1))))
     except ValueError:
         return default
 
 
 def reply_target_rounds(request: InterviewRequest) -> int:
     if request.rounds is not None and request.rounds > 0:
-        return max(1, min(12, request.rounds))
+        return max(1, min(20, request.rounds))
     base = (request.base_plan_summary or "").strip()
     if base:
         return interview_target_rounds_from_plan_summary(base)

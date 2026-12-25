@@ -162,6 +162,7 @@ class BackendStore:
                     content text not null,
                     score integer,
                     feedback text,
+                    evaluation_json text,
                     created_at text default current_timestamp
                 );
 
@@ -318,6 +319,7 @@ class BackendStore:
             self._ensure_column(connection, "interview_session", "deleted_at", "text")
             self._ensure_column(connection, "interview_session", "tags_json", "text")
             self._ensure_column(connection, "interview_session", "metadata_json", "text")
+            self._ensure_column(connection, "interview_turn", "evaluation_json", "text")
             self._ensure_column(connection, "match_report", "job_snapshot_json", "text")
             self._ensure_column(connection, "conversation_session", "chat_revision", "integer not null default 0")
             self._ensure_column(connection, "conversation_session", "archived_at", "text")
@@ -749,8 +751,8 @@ class BackendStore:
         for index, turn in enumerate(turns):
             connection.execute(
                 """
-                insert into interview_turn(session_id, turn_index, speaker, content, score, feedback)
-                values (?, ?, ?, ?, ?, ?)
+                insert into interview_turn(session_id, turn_index, speaker, content, score, feedback, evaluation_json)
+                values (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     session_id,
@@ -759,6 +761,7 @@ class BackendStore:
                     turn.get("content"),
                     turn.get("score"),
                     turn.get("feedback"),
+                    json.dumps(turn.get("evaluation"), ensure_ascii=False) if turn.get("evaluation") is not None else None,
                 ),
             )
 
@@ -826,7 +829,7 @@ class BackendStore:
             connection.execute(
                 """
                 update interview_session
-                set status = 'abandoned', updated_at = current_timestamp
+                set status = 'abandoned', current_question = NULL, updated_at = current_timestamp
                 where id = ? and status = 'in_progress'
                 """,
                 (session_id,),
@@ -835,7 +838,7 @@ class BackendStore:
     def get_interview_turns(self, session_id: int) -> list[dict[str, Any]]:
         with self._connect() as connection:
             rows = connection.execute(
-                "select speaker, content, score, feedback from interview_turn where session_id = ? order by turn_index asc",
+                "select speaker, content, score, feedback, evaluation_json from interview_turn where session_id = ? order by turn_index asc",
                 (session_id,),
             ).fetchall()
         return [
@@ -844,6 +847,7 @@ class BackendStore:
                 "content": row["content"],
                 "score": row["score"],
                 "feedback": row["feedback"],
+                "evaluation": json.loads(row["evaluation_json"]) if row["evaluation_json"] else None,
             }
             for row in rows
         ]

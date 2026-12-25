@@ -13,7 +13,7 @@ from ..agent.intent_gate import (
     INTERVIEW_RESTART_PHRASES,
     normalize_intent_text,
 )
-from ..api.interview_sync import patch_conversation_active_interview, sync_interview_result_to_conversation
+from ..api.interview_sync import patch_conversation_active_interview, persist_interview, sync_interview_result_to_context
 from ..backend_store import BackendStore, get_backend_store
 from ..models import CandidateProfile, ChatRequest, ChatResponse, InterviewRequest, InterviewTurn, TraceStep
 
@@ -120,8 +120,6 @@ class InterviewChatBridge:
         resume_text = context.resume_text or request.resume_text or context.active_resume_text()
         interview_config = self._confirmed_interview_config(request)
         interview_type = str(interview_config.get("interviewType") or "simple").strip() or "simple"
-        if interview_type == "custom":
-            interview_type = "simple"
         try:
             rounds = int(interview_config.get("rounds") or DEFAULT_INTERVIEW_ROUNDS)
         except (TypeError, ValueError):
@@ -157,20 +155,70 @@ class InterviewChatBridge:
         use_interview_memory = interview_config.get("useInterviewMemory")
         use_interview_memory = bool(use_interview_memory) if use_interview_memory is not None else None
 
-        resp = run_interview(
-            InterviewRequest(
-                action="start",
-                candidate=profile,
-                target_job_id=context.target_job_id or request.target_job_id,
-                resume_text=resume_text,
-                rounds=rounds,
-                conversation_session_id=sid,
-                interview_type=interview_type,
-                focus_instructions=focus_items or None,
-                custom_instructions=str(custom_instructions).strip() if custom_instructions else None,
-                use_interview_memory=use_interview_memory,
-            )
+        avoid_raw = interview_config.get("avoidInstructions")
+        avoid_items = (
+            [str(item).strip() for item in avoid_raw if str(item).strip()]
+            if isinstance(avoid_raw, list)
+            else []
         )
+        competencies_raw = interview_config.get("competencies")
+        competencies = (
+            [item for item in competencies_raw if isinstance(item, dict)]
+            if isinstance(competencies_raw, list)
+            else []
+        )
+        if interview_type == "custom" and not competencies:
+            names = [item[:40] for item in focus_items[:8]] or [str(custom_instructions or "自定义综合考察")[:40]]
+            competencies = [
+                {
+                    "id": f"cust.{idx + 1}",
+                    "name": name,
+                    "category": "custom",
+                    "required": True,
+                    "questionStyle": "custom",
+                    "rubric": ["证据具体", "过程清晰", "结果可验证"],
+                    "probeHints": ["请结合一个具体场景说明", "当时你的判断依据是什么", "结果如何验证"],
+                }
+                for idx, name in enumerate(names)
+            ]
+
+        interview_request = InterviewRequest(
+            action="start",
+            candidate=profile,
+            target_job_id=context.target_job_id or request.target_job_id,
+            resume_text=resume_text,
+            rounds=rounds,
+            conversation_session_id=sid,
+            interview_type=interview_type,
+            focus_instructions=focus_items or None,
+            avoid_instructions=avoid_items or None,
+            custom_instructions=str(custom_instructions).strip() if custom_instructions else None,
+            competencies=competencies or None,
+            use_interview_memory=use_interview_memory,
+        )
+        resp = run_interview(interview_request)
+
+        chat_metadata: dict[str, Any] = {
+            "source": "chat",
+            "deliveryMode": "chat_quick",
+            "interviewType": interview_type,
+            "useInterviewMemory": use_interview_memory if use_interview_memory is not None else True,
+        }
+        if target_company:
+            chat_metadata["targetCompany"] = target_company
+        if target_role:
+            chat_metadata["targetRole"] = target_role
+        saved = persist_interview(
+            None,
+            interview_request.target_job_id,
+            resume_text,
+            profile.model_dump(by_alias=True),
+            resp,
+            sid,
+            metadata=chat_metadata,
+        )
+        backend_id = saved.get("sessionId")
+        context.active_interview_session_id = backend_id if resp.status == "in_progress" else None
 
         context.add_user_message(msg)
         body = format_interview_for_chat_display(resp)
@@ -181,7 +229,7 @@ class InterviewChatBridge:
             interview=resp,
             trace=list(resp.trace),
             warnings=resp.warnings,
-            interview_session_backend_id=None,
+            interview_session_backend_id=backend_id,
         )
 
     def try_reply(self, request: ChatRequest, context: AgentContext) -> ChatResponse | None:
@@ -241,9 +289,7 @@ class InterviewChatBridge:
                 )
                 context.active_interview_session_id = None
                 try:
-                    if context.session_id is not None:
-                        patch_conversation_active_interview(context.session_id, None)
-                        sync_interview_result_to_conversation(context.session_id, aid, payload, merged_turns)
+                    sync_interview_result_to_context(context, aid, payload, merged_turns, add_message=False)
                 except Exception:
                     logger.exception("chat.interview.exit_sync_failed session=%s interview=%s", context.session_id, aid)
                 context.add_user_message(msg)
@@ -291,7 +337,18 @@ class InterviewChatBridge:
         from ..workflows.interview import format_interview_for_chat_display, interview_target_rounds_from_plan_summary, run_interview
 
         stored_plan = row["plan_summary"] or ""
+        session_meta = self._interview_metadata(row)
+        state_meta = session_meta.get("interview_state") or {}
+        plan_spec_meta = state_meta.get("plan_spec") if isinstance(state_meta.get("plan_spec"), dict) else {}
         planned_rounds = interview_target_rounds_from_plan_summary(stored_plan)
+        raw_target = plan_spec_meta.get("target_rounds")
+        try:
+            if raw_target is not None and int(raw_target) > 0:
+                planned_rounds = max(1, min(20, int(raw_target)))
+        except (TypeError, ValueError):
+            pass
+        interview_type = str(session_meta.get("interviewType") or session_meta.get("interview_type") or "simple")
+        use_memory = session_meta.get("useInterviewMemory")
         resp = run_interview(
             InterviewRequest(
                 action="reply",
@@ -304,15 +361,15 @@ class InterviewChatBridge:
                 answer=msg,
                 finish_after_answer=False,
                 conversation_session_id=context.session_id,
+                interview_session_id=aid,
+                interview_type=interview_type,
+                use_interview_memory=bool(use_memory) if use_memory is not None else True,
             )
         )
         payload = resp.model_dump(by_alias=True)
         merged_turns = turns_raw + payload.get("turns", [])
         out_status = payload.get("status") or "in_progress"
-        if out_status == "completed":
-            plan_for_db = (payload.get("planSummary") or "").strip() or stored_plan
-        else:
-            plan_for_db = stored_plan or (payload.get("planSummary") or "").strip()
+        plan_for_db = stored_plan or (payload.get("planSummary") or "").strip()
         store.update_interview_session(
             aid,
             status=out_status,
@@ -323,10 +380,10 @@ class InterviewChatBridge:
             reflection=payload.get("reflection"),
         )
 
-        if payload.get("status") == "completed":
+        if out_status == "completed":
             context.active_interview_session_id = None
             try:
-                sync_interview_result_to_conversation(context.session_id, aid, payload, merged_turns)
+                sync_interview_result_to_context(context, aid, payload, merged_turns, add_message=False)
             except Exception:
                 logger.exception("chat.interview.sync_completed_failed session=%s interview=%s", context.session_id, aid)
         else:
