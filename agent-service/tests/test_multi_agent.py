@@ -799,25 +799,22 @@ def test_run_start_interview_passes_explicit_config(monkeypatch: pytest.MonkeyPa
 
 
 def test_chat_quick_interview_uses_confirmed_config(monkeypatch: pytest.MonkeyPatch):
-    from app.models import ChatRequest, InterviewResponse
+    from app.models import ChatRequest, CandidateProfile
     from app.services.interview_chat_bridge import InterviewChatBridge
 
     captured: dict = {}
 
-    def fake_run_interview(request):
-        captured["request"] = request
-        return InterviewResponse(
-            status="in_progress",
-            planSummary="plan",
-            nextQuestion="Q",
-            overallScore=0,
-            turns=[],
-            trace=[],
-            warnings=[],
-        )
+    def fake_start_session(payload):
+        captured["payload"] = payload
+        return {
+            "sessionId": 321,
+            "status": "in_progress",
+            "nextQuestion": "Q",
+            "metadata": {"targetRounds": payload.rounds},
+            "warnings": [],
+        }
 
-    monkeypatch.setattr("app.workflows.interview.run_interview", fake_run_interview)
-    monkeypatch.setattr("app.workflows.interview.format_interview_for_chat_display", lambda response: "Q")
+    monkeypatch.setattr("app.services.interview_chat_bridge.start_interview_session", fake_start_session)
 
     ctx = AgentContext(session_id=None, candidate={"name": "Test", "targetRole": ""})
     request = ChatRequest(
@@ -840,13 +837,15 @@ def test_chat_quick_interview_uses_confirmed_config(monkeypatch: pytest.MonkeyPa
     response = InterviewChatBridge().try_force_start(request, ctx)
 
     assert response is not None
-    interview_request = captured["request"]
-    assert interview_request.candidate.target_role == "Backend Engineer"
-    assert interview_request.interview_type == "project_deep_dive"
-    assert interview_request.rounds == 9
-    assert interview_request.focus_instructions == ["project tradeoffs", "目标公司：ByteDance"]
-    assert interview_request.custom_instructions == "probe architecture decisions"
-    assert interview_request.use_interview_memory is False
+    assert response.interview is None
+    payload = captured["payload"]
+    assert payload.candidate.targetRole == "Backend Engineer"
+    assert payload.interviewType == "project_deep_dive"
+    assert payload.rounds == 9
+    assert payload.focusInstructions == ["project tradeoffs", "目标公司：ByteDance"]
+    assert payload.customInstructions == "probe architecture decisions"
+    assert payload.useInterviewMemory is False
+    assert ctx.active_interview_session_id == 321
 
 
 def test_initial_interview_recommendation_uses_argument_planner():

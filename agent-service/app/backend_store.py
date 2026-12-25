@@ -163,6 +163,7 @@ class BackendStore:
                     score integer,
                     feedback text,
                     evaluation_json text,
+                    duration_ms integer,
                     created_at text default current_timestamp
                 );
 
@@ -320,6 +321,7 @@ class BackendStore:
             self._ensure_column(connection, "interview_session", "tags_json", "text")
             self._ensure_column(connection, "interview_session", "metadata_json", "text")
             self._ensure_column(connection, "interview_turn", "evaluation_json", "text")
+            self._ensure_column(connection, "interview_turn", "duration_ms", "integer")
             self._ensure_column(connection, "match_report", "job_snapshot_json", "text")
             self._ensure_column(connection, "conversation_session", "chat_revision", "integer not null default 0")
             self._ensure_column(connection, "conversation_session", "archived_at", "text")
@@ -751,8 +753,8 @@ class BackendStore:
         for index, turn in enumerate(turns):
             connection.execute(
                 """
-                insert into interview_turn(session_id, turn_index, speaker, content, score, feedback, evaluation_json)
-                values (?, ?, ?, ?, ?, ?, ?)
+                insert into interview_turn(session_id, turn_index, speaker, content, score, feedback, evaluation_json, duration_ms)
+                values (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     session_id,
@@ -762,6 +764,7 @@ class BackendStore:
                     turn.get("score"),
                     turn.get("feedback"),
                     json.dumps(turn.get("evaluation"), ensure_ascii=False) if turn.get("evaluation") is not None else None,
+                    turn.get("duration_ms", turn.get("durationMs")),
                 ),
             )
 
@@ -838,7 +841,7 @@ class BackendStore:
     def get_interview_turns(self, session_id: int) -> list[dict[str, Any]]:
         with self._connect() as connection:
             rows = connection.execute(
-                "select speaker, content, score, feedback, evaluation_json from interview_turn where session_id = ? order by turn_index asc",
+                "select speaker, content, score, feedback, evaluation_json, duration_ms from interview_turn where session_id = ? order by turn_index asc",
                 (session_id,),
             ).fetchall()
         return [
@@ -848,6 +851,7 @@ class BackendStore:
                 "score": row["score"],
                 "feedback": row["feedback"],
                 "evaluation": json.loads(row["evaluation_json"]) if row["evaluation_json"] else None,
+                "duration_ms": row["duration_ms"],
             }
             for row in rows
         ]

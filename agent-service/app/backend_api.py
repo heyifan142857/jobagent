@@ -1526,279 +1526,56 @@ def restore_interview(session_id: int) -> dict[str, Any]:
 
 @_api_limiter.limit("20/minute")
 def start_interview(request: Request, payload: InterviewStartApiPayload = Body(...)) -> dict[str, Any]:
-    existing_id = _existing_interview_for_launch(payload.model_dump(by_alias=True))
-    if existing_id is not None:
-        return get_interview(existing_id)
-    candidate_dict = payload.candidate.model_dump(by_alias=True)
-    candidate_id = get_backend_store().save_candidate(candidate_dict)
-    resume_asset_id = _optional_int(payload.resumeAssetId)
-    avoid_list = payload.avoidFirstQuestions
-    rounds = payload.rounds if payload.rounds > 0 else DEFAULT_INTERVIEW_ROUNDS
-    metadata = dict(payload.metadata or {})
-    metadata.setdefault("useInterviewMemory", True if payload.useInterviewMemory is None else bool(payload.useInterviewMemory))
-    request = InterviewRequest(
-        action="start",
-        candidate=_candidate_from_payload(candidate_dict),
-        targetJobId=payload.targetJobId,
-        resumeText=payload.resumeText,
-        rounds=rounds,
-        avoidFirstQuestions=avoid_list or None,
-        history=[],
-        answer=None,
-        finishAfterAnswer=False,
-        conversationSessionId=payload.conversationSessionId or payload.chatSessionId or payload.sessionId,
-        interviewType=payload.interviewType or "simple",
-        focusInstructions=payload.focusInstructions,
-        avoidInstructions=payload.avoidInstructions,
-        customInstructions=payload.customInstructions,
-        competencies=payload.competencies,
-        useInterviewMemory=payload.useInterviewMemory,
-    )
-    conv_session_id = payload.conversationSessionId or payload.chatSessionId or payload.sessionId
-    return _persist_interview(
-        candidate_id,
-        payload.targetJobId,
-        payload.resumeText,
-        candidate_dict,
-        run_interview(request),
-        conv_session_id,
-        resume_asset_id,
-        metadata,
-    )
+    from .services.interview_session_service import start_interview_session
+
+    return start_interview_session(payload)
 
 
 @_api_limiter.limit("20/minute")
 def start_interview_stream(request: Request, payload: InterviewStartApiPayload = Body(...)) -> StreamingResponse:
-    existing_id = _existing_interview_for_launch(payload.model_dump(by_alias=True))
-    if existing_id is not None:
-        return _single_result_stream(get_interview(existing_id))
-    candidate_dict = payload.candidate.model_dump(by_alias=True)
-    candidate_id = get_backend_store().save_candidate(candidate_dict)
-    resume_asset_id = _optional_int(payload.resumeAssetId)
-    avoid_list = payload.avoidFirstQuestions
-    rounds = payload.rounds if payload.rounds > 0 else DEFAULT_INTERVIEW_ROUNDS
-    metadata = dict(payload.metadata or {})
-    metadata.setdefault("useInterviewMemory", True if payload.useInterviewMemory is None else bool(payload.useInterviewMemory))
-    request = InterviewRequest(
-        action="start",
-        candidate=_candidate_from_payload(candidate_dict),
-        targetJobId=payload.targetJobId,
-        resumeText=payload.resumeText,
-        rounds=rounds,
-        avoidFirstQuestions=avoid_list or None,
-        history=[],
-        answer=None,
-        finishAfterAnswer=False,
-        conversationSessionId=payload.conversationSessionId or payload.chatSessionId or payload.sessionId,
-        interviewType=payload.interviewType or "simple",
-        focusInstructions=payload.focusInstructions,
-        avoidInstructions=payload.avoidInstructions,
-        customInstructions=payload.customInstructions,
-        competencies=payload.competencies,
-        useInterviewMemory=payload.useInterviewMemory,
-    )
-    conv_session_id = payload.conversationSessionId or payload.chatSessionId or payload.sessionId
-    return _stream(
-        iter_interview_events(request),
-        lambda response: _persist_interview(
-            candidate_id,
-            payload.targetJobId,
-            payload.resumeText,
-            candidate_dict,
-            response,
-            conv_session_id,
-            resume_asset_id,
-            metadata,
-        ),
-    )
+    from .services.interview_session_service import start_interview_session
+
+    out = start_interview_session(payload)
+    return _payload_stream(out)
 
 
-def _reply_target_rounds(session: Any, session_metadata: dict[str, Any], payload: InterviewReplyApiPayload) -> int:
-    pr = payload.plannedRounds or payload.rounds
-    if isinstance(pr, int) and pr > 0:
-        return max(1, min(20, pr))
-    state_meta = session_metadata.get("interview_state") or {}
-    plan_spec = state_meta.get("plan_spec") if isinstance(state_meta.get("plan_spec"), dict) else {}
-    execution_plan = state_meta.get("execution_plan") if isinstance(state_meta.get("execution_plan"), dict) else {}
-    for raw in (plan_spec.get("target_rounds"), execution_plan.get("target_rounds")):
-        try:
-            if raw is not None and int(raw) > 0:
-                return max(1, min(20, int(raw)))
-        except (TypeError, ValueError):
-            continue
-    return interview_target_rounds_from_plan_summary(session["plan_summary"] or "")
+def _payload_stream(out: dict[str, Any]) -> StreamingResponse:
+    def generate():
+        for step in out.get("trace") or []:
+            yield trace_event(step)
+        yield result_event(out)
 
-
-def _build_reply_request(
-    session: Any,
-    session_id: int,
-    payload: InterviewReplyApiPayload,
-) -> InterviewRequest:
-    if session["status"] != "in_progress":
-        raise HTTPException(status_code=400, detail="Interview not in progress")
-    answer_text = (payload.answer or "").strip()
-    if not answer_text:
-        raise HTTPException(status_code=400, detail="Answer cannot be empty")
-
-    turns = get_backend_store().get_interview_turns(session_id)
-    turns.append({"speaker": "candidate", "content": answer_text, "score": None, "feedback": None})
-    candidate_json = json.loads(session["candidate_json"]) if session["candidate_json"] else None
-    session_metadata = json.loads(session["metadata_json"]) if session["metadata_json"] else {}
-    reply_rounds = _reply_target_rounds(session, session_metadata, payload)
-    conv_id = payload.conversationSessionId or payload.chatSessionId or session["conversation_session_id"]
-    return InterviewRequest(
-        action="reply",
-        candidate=CandidateProfile.model_validate(candidate_json) if candidate_json else None,
-        targetJobId=session["job_posting_id"],
-        resumeText=session["resume_text"],
-        rounds=reply_rounds,
-        basePlanSummary=session["plan_summary"] or "",
-        history=[InterviewTurn.model_validate(turn) for turn in turns],
-        answer=answer_text,
-        finishAfterAnswer=payload.finishAfterAnswer,
-        conversationSessionId=conv_id,
-        interviewSessionId=session_id,
-        useInterviewMemory=bool(session_metadata.get("useInterviewMemory", True)),
-    )
+    return StreamingResponse(generate(), media_type="application/x-ndjson")
 
 
 @_api_limiter.limit("20/minute")
 def reply_interview(request: Request, session_id: int, payload: InterviewReplyApiPayload) -> dict[str, Any]:
-    session = get_backend_store().get_interview_session(session_id)
-    if session is None:
-        raise HTTPException(status_code=404, detail="Interview session not found")
-    interview_request = _build_reply_request(session, session_id, payload)
-    response = run_interview(interview_request)
-    return _reply_stream_result(session_id, payload, response)
+    from .services.interview_session_service import reply_interview_session
+
+    return reply_interview_session(session_id, payload, sync_conversation=True)
+
+
+@_api_limiter.limit("20/minute")
+def reply_interview_stream(request: Request, session_id: int, payload: InterviewReplyApiPayload) -> StreamingResponse:
+    from .services.interview_session_service import reply_interview_session
+
+    out = reply_interview_session(session_id, payload, sync_conversation=True)
+    return _payload_stream(out)
 
 
 def interview_early_exit(
     session_id: int,
     payload: InterviewEarlyExitApiPayload = Body(default_factory=InterviewEarlyExitApiPayload),
 ) -> dict[str, Any]:
-    """与对话内「结束面试」一致：不追加当前输入框答案，直接补点评与复盘或标记放弃。"""
-    store = get_backend_store()
-    session_row = store.get_interview_session(session_id)
-    if session_row is None:
-        raise HTTPException(status_code=404, detail="Interview session not found")
-    if session_row["status"] != "in_progress":
-        raise HTTPException(status_code=400, detail="Interview not in progress")
+    from .services.interview_session_service import early_exit_session
 
-    turns_before = store.get_interview_turns(session_id)
-    from .workflows.interview import _count_substantive_candidate_answers, run_interview_early_exit_completion
-
-    cand_n = _count_substantive_candidate_answers(turns_before)
-    conv_raw = payload.conversationSessionId or payload.chatSessionId or session_row["conversation_session_id"]
-    try:
-        conv_int = int(conv_raw) if conv_raw is not None else None
-    except (TypeError, ValueError):
-        conv_int = None
-
-    if cand_n == 0:
-        store.mark_interview_session_abandoned(session_id)
-        _patch_conversation_active_interview(conv_int, None)
-        return {
-            "sessionId": session_id,
-            "status": "abandoned",
-            "planSummary": "面试已提前结束（尚无实质作答）",
-            "nextQuestion": None,
-            "overallScore": None,
-            "turns": turns_before,
-            "reflection": None,
-            "trace": [],
-            "warnings": ["没有可复盘的实质作答，面试已提前结束。"],
-        }
-
-    cand_json = session_row["candidate_json"]
-    tr = ""
-    if cand_json:
-        try:
-            data = json.loads(cand_json)
-            tr = (data.get("targetRole") or data.get("target_role") or "").strip()
-        except (json.JSONDecodeError, TypeError):
-            tr = ""
-    target_role = tr or "目标岗位"
-
-    merged_turns, resp, _trace_steps = run_interview_early_exit_completion(
-        turns_before,
-        target_role,
-        session_row["resume_text"],
-        session_row["plan_summary"] or "",
-    )
-    payload_out = resp.model_dump(by_alias=True)
-    plan_for_db = (payload_out.get("planSummary") or "").strip() or (session_row["plan_summary"] or "")
-    store.update_interview_session(
-        session_id,
-        status="completed",
-        plan_summary=plan_for_db,
-        current_question=None,
-        overall_score=payload_out.get("overallScore"),
-        turns=merged_turns,
-        reflection=payload_out.get("reflection"),
-    )
-    _patch_conversation_active_interview(conv_int, None)
-    _sync_interview_result_to_conversation(conv_int, session_id, payload_out, merged_turns)
-    return {
-        "sessionId": session_id,
-        "status": payload_out.get("status"),
-        "planSummary": payload_out.get("planSummary"),
-        "nextQuestion": payload_out.get("nextQuestion"),
-        "overallScore": payload_out.get("overallScore"),
-        "turns": merged_turns,
-        "reflection": payload_out.get("reflection"),
-        "trace": payload_out.get("trace") or [],
-        "warnings": payload_out.get("warnings") or [],
-    }
-
-
-@_api_limiter.limit("20/minute")
-def reply_interview_stream(request: Request, session_id: int, payload: InterviewReplyApiPayload) -> StreamingResponse:
-    def mapper(response: Any) -> dict[str, Any]:
-        return _reply_stream_result(session_id, payload, response)
-
-    session = get_backend_store().get_interview_session(session_id)
-    if session is None:
-        raise HTTPException(status_code=404, detail="Interview session not found")
-    interview_request = _build_reply_request(session, session_id, payload)
-    return _stream(iter_interview_events(interview_request), mapper)
-
-
-def _reply_stream_result(session_id: int, payload: InterviewReplyApiPayload, response: Any) -> dict[str, Any]:
-    from .api.interview_sync import reply_stream_result
-
-    return reply_stream_result(session_id, payload, response)
+    return early_exit_session(session_id, payload.conversationSessionId or payload.chatSessionId, sync_conversation=True)
 
 
 def get_interview(session_id: int) -> dict[str, Any]:
-    session = get_backend_store().get_interview_session(session_id)
-    if session is None:
-        raise HTTPException(status_code=404, detail="Interview session not found")
-    reflection = json.loads(session["reflection_json"]) if session["reflection_json"] else None
-    tags = json.loads(session["tags_json"]) if session["tags_json"] else []
-    metadata = json.loads(session["metadata_json"]) if session["metadata_json"] else {}
-    return {
-        "sessionId": session_id,
-        "candidateId": session["candidate_profile_id"],
-        "resumeAssetId": session["resume_asset_id"],
-        "conversationSessionId": session["conversation_session_id"],
-        "targetJobId": session["job_posting_id"],
-        "title": session["title"],
-        "status": session["status"],
-        "planSummary": session["plan_summary"],
-        "nextQuestion": session["current_question"],
-        "overallScore": session["overall_score"],
-        "turns": get_backend_store().get_interview_turns(session_id),
-        "reflection": reflection,
-        "tags": tags,
-        "metadata": metadata,
-        "executionPlan": metadata.get("interview_state", {}).get("execution_plan"),
-        "archivedAt": session["archived_at"],
-        "deletedAt": session["deleted_at"],
-        "createdAt": session["created_at"],
-        "updatedAt": session["updated_at"],
-        "trace": [],
-        "warnings": [],
-    }
+    from .services.interview_session_service import build_session_payload
+
+    return build_session_payload(session_id)
 
 
 def overview() -> dict[str, Any]:

@@ -1,4 +1,4 @@
-"""Chat-embedded mock interview: start, reply, early exit, and session cleanup."""
+"""Chat-embedded mock interview: instant question turns, hidden scoring, final report handoff."""
 
 from __future__ import annotations
 
@@ -13,9 +13,13 @@ from ..agent.intent_gate import (
     INTERVIEW_RESTART_PHRASES,
     normalize_intent_text,
 )
-from ..api.interview_sync import patch_conversation_active_interview, persist_interview, sync_interview_result_to_context
 from ..backend_store import BackendStore, get_backend_store
-from ..models import CandidateProfile, ChatRequest, ChatResponse, InterviewRequest, InterviewTurn, TraceStep
+from ..models import CandidateInput, CandidateProfile, ChatAction, ChatRequest, ChatResponse, InterviewReplyApiPayload, InterviewStartApiPayload
+from .interview_session_service import (
+    early_exit_session,
+    reply_interview_session,
+    start_interview_session,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +86,53 @@ def wants_new_interview_session(msg: str) -> bool:
     return False
 
 
+def _report_action(interview_session_id: int) -> ChatAction:
+    return ChatAction(
+        action_type="view_interview_report",
+        description="查看完整报告（图表与逐题回顾）",
+        interview_config={"interviewSessionId": interview_session_id},
+    )
+
+
+def _format_opening_message(out: dict[str, Any]) -> str:
+    q = (out.get("nextQuestion") or "").strip()
+    meta = out.get("metadata") or {}
+    target = int(meta.get("targetRounds") or 7)
+    return (
+        f"好，我们开始模拟面试。本场共 {target} 题，我提问你作答，过程中不显示评分，结束后统一给你复盘报告。\n\n"
+        f"**第 1 / {target} 题**\n{q}\n\n——\n请直接作答；想提前结束并生成报告时说「结束面试」即可。"
+    )
+
+
+def _format_running_question_message(out: dict[str, Any]) -> str:
+    q = (out.get("nextQuestion") or "").strip()
+    meta = out.get("metadata") or {}
+    target = int(meta.get("targetRounds") or 7)
+    turns = out.get("turns") or []
+    answered = sum(1 for t in turns if t.get("speaker") == "candidate")
+    next_no = min(target, answered + 1)
+    return f"**第 {next_no} / {target} 题**\n{q}\n\n——\n继续作答即可；想提前结束时说「结束面试」。"
+
+
+def _format_completed_message(out: dict[str, Any]) -> str:
+    report = out.get("report") or {}
+    refl = out.get("reflection") or {}
+    score = out.get("overallScore")
+    answered = int(report.get("answeredCount") or sum(1 for t in (out.get("turns") or []) if t.get("speaker") == "candidate"))
+    lines: list[str] = []
+    head = f"【模拟面试结束】综合得分：**{score} 分**" if score is not None else "【模拟面试结束】"
+    lines.append(f"{head}（完成 {answered} 题）")
+    weak_points = [str(w).strip() for w in (refl.get("weakPoints") or []) if str(w).strip()]
+    if weak_points:
+        lines.append("薄弱点：" + "、".join(weak_points))
+    if (refl.get("suggestions") or "").strip():
+        lines.append("改进建议：" + str(refl["suggestions"]).strip())
+    if (refl.get("nextFocus") or "").strip():
+        lines.append("下一步重点：" + str(refl["nextFocus"]).strip())
+    lines.append("点击下方按钮查看能力雷达图、得分与用时分布，以及逐题点评和回顾。")
+    return "\n".join(lines)
+
+
 class InterviewChatBridge:
     def __init__(self, store: BackendStore | None = None) -> None:
         self._store = store or get_backend_store()
@@ -97,7 +148,7 @@ class InterviewChatBridge:
         self._store.update_conversation(conversation_session_id, ctx.to_dict())
 
     def try_force_start(self, request: ChatRequest, context: AgentContext) -> ChatResponse | None:
-        """用户在前端确认 Chat 快速面试后，强制新开一场。"""
+        """用户确认在对话中快速面试后，立即开一场即时切题的面试。"""
         msg = (request.message or "").strip()
         if not self._confirmed_chat_quick_start(request) or not msg:
             return None
@@ -109,17 +160,12 @@ class InterviewChatBridge:
             context.chat_revision = 0
         self._abandon_in_progress_interviews(sid)
         context.active_interview_session_id = None
-        try:
-            if sid is not None:
-                patch_conversation_active_interview(sid, None)
-        except Exception:
-            logger.exception("chat.interview.force_start_patch_failed session=%s", sid)
 
         profile = self._resolve_candidate_profile(request, context)
         if profile is None:
             return None
 
-        from ..workflows.interview import DEFAULT_INTERVIEW_ROUNDS, format_interview_for_chat_display, run_interview
+        from ..workflows.interview import DEFAULT_INTERVIEW_ROUNDS
 
         resume_text = context.resume_text or request.resume_text or context.active_resume_text()
         interview_config = self._confirmed_interview_config(request)
@@ -131,6 +177,7 @@ class InterviewChatBridge:
         rounds = max(3, min(20, rounds))
         target_role = str(interview_config.get("targetRole") or "").strip()
         target_company = str(interview_config.get("targetCompany") or "").strip()
+        effective_role = target_role or profile.target_role or "目标岗位"
         if target_role and not profile.target_role:
             profile = CandidateProfile(
                 name=profile.name,
@@ -146,33 +193,23 @@ class InterviewChatBridge:
             )
             if isinstance(context.candidate, dict):
                 context.candidate["targetRole"] = target_role
-        focus_instructions = interview_config.get("focusInstructions")
-        if not isinstance(focus_instructions, list):
-            focus_items: list[str] = []
-        else:
-            focus_items = [str(item).strip() for item in focus_instructions if str(item).strip()]
+
+        focus_raw = interview_config.get("focusInstructions")
+        focus_items = [str(item).strip() for item in focus_raw if str(item).strip()] if isinstance(focus_raw, list) else []
         if target_company:
             company_focus = f"目标公司：{target_company}"
             if company_focus not in focus_items:
                 focus_items.append(company_focus)
-        custom_instructions = interview_config.get("customInstructions")
-        use_interview_memory = interview_config.get("useInterviewMemory")
-        use_interview_memory = bool(use_interview_memory) if use_interview_memory is not None else None
-
         avoid_raw = interview_config.get("avoidInstructions")
-        avoid_items = (
-            [str(item).strip() for item in avoid_raw if str(item).strip()]
-            if isinstance(avoid_raw, list)
-            else []
-        )
+        avoid_items = [str(item).strip() for item in avoid_raw if str(item).strip()] if isinstance(avoid_raw, list) else []
+        custom_instructions = str(interview_config.get("customInstructions") or "").strip() or None
+        use_memory_raw = interview_config.get("useInterviewMemory")
+        use_interview_memory = bool(use_memory_raw) if use_memory_raw is not None else None
+
         competencies_raw = interview_config.get("competencies")
-        competencies = (
-            [item for item in competencies_raw if isinstance(item, dict)]
-            if isinstance(competencies_raw, list)
-            else []
-        )
+        competencies = [c for c in competencies_raw if isinstance(c, dict)] if isinstance(competencies_raw, list) else []
         if interview_type == "custom" and not competencies:
-            names = [item[:40] for item in focus_items[:8]] or [str(custom_instructions or "自定义综合考察")[:40]]
+            names = [item[:40] for item in focus_items[:8]] or [(custom_instructions or "自定义综合考察")[:40]]
             competencies = [
                 {
                     "id": f"cust.{idx + 1}",
@@ -186,58 +223,47 @@ class InterviewChatBridge:
                 for idx, name in enumerate(names)
             ]
 
-        interview_request = InterviewRequest(
-            action="start",
-            candidate=profile,
-            target_job_id=context.target_job_id or request.target_job_id,
-            resume_text=resume_text,
+        candidate_dict = profile.model_dump(by_alias=True)
+        candidate_dict["targetRole"] = effective_role
+        start_payload = InterviewStartApiPayload(
+            candidate=CandidateInput(name=profile.name or "同学", targetRole=effective_role),
+            targetJobId=context.target_job_id or request.target_job_id,
+            resumeText=resume_text,
             rounds=rounds,
-            conversation_session_id=sid,
-            interview_type=interview_type,
-            focus_instructions=focus_items or None,
-            avoid_instructions=avoid_items or None,
-            custom_instructions=str(custom_instructions).strip() if custom_instructions else None,
+            conversationSessionId=sid,
+            interviewType=interview_type,
+            focusInstructions=focus_items or None,
+            avoidInstructions=avoid_items or None,
+            customInstructions=custom_instructions,
             competencies=competencies or None,
-            use_interview_memory=use_interview_memory,
+            useInterviewMemory=use_interview_memory,
+            metadata={
+                "source": "chat",
+                "deliveryMode": "chat_quick",
+                "interviewType": interview_type,
+                "useInterviewMemory": use_interview_memory if use_interview_memory is not None else True,
+                **({"targetCompany": target_company} if target_company else {}),
+                **({"targetRole": effective_role} if effective_role else {}),
+            },
         )
-        resp = run_interview(interview_request)
+        out = start_interview_session(start_payload)
+        iid = int(out["sessionId"])
+        context.active_interview_session_id = iid
 
-        chat_metadata: dict[str, Any] = {
-            "source": "chat",
-            "deliveryMode": "chat_quick",
-            "interviewType": interview_type,
-            "useInterviewMemory": use_interview_memory if use_interview_memory is not None else True,
-        }
-        if target_company:
-            chat_metadata["targetCompany"] = target_company
-        if target_role:
-            chat_metadata["targetRole"] = target_role
-        saved = persist_interview(
-            None,
-            interview_request.target_job_id,
-            resume_text,
-            profile.model_dump(by_alias=True),
-            resp,
-            sid,
-            metadata=chat_metadata,
-        )
-        backend_id = saved.get("sessionId")
-        context.active_interview_session_id = backend_id if resp.status == "in_progress" else None
-
+        body = _format_opening_message(out)
         context.add_user_message(msg)
-        body = format_interview_for_chat_display(resp)
         context.add_assistant_message(body)
         return ChatResponse(
             session_id=context.session_id,
             message=body,
-            interview=resp,
-            trace=list(resp.trace),
-            warnings=resp.warnings,
-            interview_session_backend_id=backend_id,
+            interview=None,
+            trace=[],
+            warnings=out.get("warnings") or [],
+            interview_session_backend_id=None,
         )
 
     def try_reply(self, request: ChatRequest, context: AgentContext) -> ChatResponse | None:
-        """若当前对话绑定了进行中的 interview_session，将用户消息视为作答。"""
+        """若当前对话绑定了进行中的 chat_quick 面试，将用户消息作为作答即时切题。"""
         aid = context.active_interview_session_id
         if aid is None:
             return None
@@ -251,160 +277,69 @@ class InterviewChatBridge:
             return None
 
         if user_requests_exit_interview(msg):
-            return self._handle_exit_interview(context, aid, row, msg)
-
-        if msg in INTERVIEW_READY_ACK_PHRASES:
-            cq = (row["current_question"] or "").strip()
+            out = early_exit_session(aid, context.session_id, sync_conversation=False)
             context.add_user_message(msg)
-            if cq:
-                out = f"好的。当前题目如下，请在下框写出你的**具体回答**（不要只发确认语）：\n\n{cq}\n\n——\n输入你的作答内容即可继续。"
-            else:
-                out = "好的，请在下框写出你对当前题目的具体回答。"
-            context.add_assistant_message(out)
-            return ChatResponse(session_id=context.session_id, message=out, trace=[])
-
-        return self._handle_interview_answer(context, aid, row, msg)
-
-    def _handle_exit_interview(self, context: AgentContext, aid: int, row: Any, msg: str) -> ChatResponse:
-        store = self._store
-        turns_before = list(store.get_interview_turns(aid))
-        from ..workflows.interview import _count_substantive_candidate_answers, format_interview_for_chat_display, run_interview_early_exit_completion
-
-        cand_n = _count_substantive_candidate_answers(turns_before)
-        if cand_n > 0:
-            try:
-                target_role = self._target_role_from_row(row, context)
-                merged_turns, resp, trace_steps = run_interview_early_exit_completion(
-                    turns_before,
-                    target_role,
-                    row["resume_text"],
-                    row["plan_summary"] or "",
-                )
-                payload = resp.model_dump(by_alias=True)
-                plan_for_db = (payload.get("planSummary") or "").strip() or (row["plan_summary"] or "")
-                store.update_interview_session(
-                    aid,
-                    status="completed",
-                    plan_summary=plan_for_db,
-                    current_question=None,
-                    overall_score=payload.get("overallScore"),
-                    turns=merged_turns,
-                    reflection=payload.get("reflection"),
-                )
+            if out.get("status") == "completed":
+                self._sync_completion_into_context(context, aid, out)
                 context.active_interview_session_id = None
-                try:
-                    sync_interview_result_to_context(context, aid, payload, merged_turns, add_message=False)
-                except Exception:
-                    logger.exception("chat.interview.exit_sync_failed session=%s interview=%s", context.session_id, aid)
-                context.add_user_message(msg)
-                body = format_interview_for_chat_display(resp)
+                body = _format_completed_message(out)
                 context.add_assistant_message(body)
                 return ChatResponse(
                     session_id=context.session_id,
                     message=body,
-                    interview=resp,
-                    trace=trace_steps,
-                    warnings=resp.warnings,
-                    interview_session_backend_id=aid,
+                    actions=[_report_action(aid)],
+                    trace=[],
+                    warnings=out.get("warnings") or [],
                 )
-            except Exception:
-                logger.exception("chat.interview.exit_review_failed interview=%s", aid)
+            context.active_interview_session_id = None
+            out_msg = "好的，已结束本场模拟面试（尚无实质作答，未生成评分）。想重新练一场或聊聊岗位，随时告诉我。"
+            context.add_assistant_message(out_msg)
+            return ChatResponse(session_id=context.session_id, message=out_msg, trace=[])
 
+        if msg in INTERVIEW_READY_ACK_PHRASES:
+            cq = (row["current_question"] or "").strip()
+            context.add_user_message(msg)
+            out_msg = (
+                f"当前题目如下，请直接写下你的回答：\n\n{cq}\n\n——\n输入作答即可进入下一题。"
+                if cq
+                else "请直接写下你对当前题目的回答。"
+            )
+            context.add_assistant_message(out_msg)
+            return ChatResponse(session_id=context.session_id, message=out_msg, trace=[])
+
+        out = reply_interview_session(
+            aid,
+            InterviewReplyApiPayload(answer=msg, conversationSessionId=context.session_id),
+            sync_conversation=False,
+        )
+        context.add_user_message(msg)
+        if out.get("status") == "completed":
+            self._sync_completion_into_context(context, aid, out)
+            context.active_interview_session_id = None
+            body = _format_completed_message(out)
+            context.add_assistant_message(body)
+            return ChatResponse(
+                session_id=context.session_id,
+                message=body,
+                actions=[_report_action(aid)],
+                trace=[],
+                warnings=out.get("warnings") or [],
+            )
+
+        context.active_interview_session_id = aid
+        body = _format_running_question_message(out)
+        context.add_assistant_message(body)
+        return ChatResponse(session_id=context.session_id, message=body, trace=[], warnings=out.get("warnings") or [])
+
+    @staticmethod
+    def _sync_completion_into_context(context: AgentContext, aid: int, out: dict[str, Any]) -> None:
         context.active_interview_session_id = None
         try:
-            store.mark_interview_session_abandoned(aid)
+            from ..api.interview_sync import sync_interview_result_to_context
+
+            sync_interview_result_to_context(context, aid, out, out.get("turns") or [], add_message=False)
         except Exception:
-            logger.exception("chat.interview.exit_mark_abandoned_failed interview=%s", aid)
-        try:
-            if context.session_id is not None:
-                patch_conversation_active_interview(context.session_id, None)
-        except Exception:
-            logger.exception("chat.interview.exit_patch_conversation_failed session=%s", context.session_id)
-        context.add_user_message(msg)
-        out = "好的，已退出对话内模拟面试。需要匹配岗位、改简历或重新开始面试，直接说即可。"
-        context.add_assistant_message(out)
-        return ChatResponse(session_id=context.session_id, message=out, trace=[])
-
-    def _handle_interview_answer(
-        self,
-        context: AgentContext,
-        aid: int,
-        row: Any,
-        msg: str,
-    ) -> ChatResponse:
-        store = self._store
-        turns_raw = list(store.get_interview_turns(aid))
-        turns_raw.append({"speaker": "candidate", "content": msg, "score": None, "feedback": None})
-
-        candidate = self._candidate_from_row(row, context)
-        history = [InterviewTurn.model_validate(t) for t in turns_raw]
-        from ..workflows.interview import format_interview_for_chat_display, interview_target_rounds_from_plan_summary, run_interview
-
-        stored_plan = row["plan_summary"] or ""
-        session_meta = self._interview_metadata(row)
-        state_meta = session_meta.get("interview_state") or {}
-        plan_spec_meta = state_meta.get("plan_spec") if isinstance(state_meta.get("plan_spec"), dict) else {}
-        planned_rounds = interview_target_rounds_from_plan_summary(stored_plan)
-        raw_target = plan_spec_meta.get("target_rounds")
-        try:
-            if raw_target is not None and int(raw_target) > 0:
-                planned_rounds = max(1, min(20, int(raw_target)))
-        except (TypeError, ValueError):
-            pass
-        interview_type = str(session_meta.get("interviewType") or session_meta.get("interview_type") or "simple")
-        use_memory = session_meta.get("useInterviewMemory")
-        resp = run_interview(
-            InterviewRequest(
-                action="reply",
-                candidate=candidate,
-                target_job_id=row["job_posting_id"],
-                resume_text=row["resume_text"],
-                rounds=planned_rounds,
-                base_plan_summary=stored_plan,
-                history=history,
-                answer=msg,
-                finish_after_answer=False,
-                conversation_session_id=context.session_id,
-                interview_session_id=aid,
-                interview_type=interview_type,
-                use_interview_memory=bool(use_memory) if use_memory is not None else True,
-            )
-        )
-        payload = resp.model_dump(by_alias=True)
-        merged_turns = turns_raw + payload.get("turns", [])
-        out_status = payload.get("status") or "in_progress"
-        plan_for_db = stored_plan or (payload.get("planSummary") or "").strip()
-        store.update_interview_session(
-            aid,
-            status=out_status,
-            plan_summary=plan_for_db,
-            current_question=payload.get("nextQuestion"),
-            overall_score=payload.get("overallScore"),
-            turns=merged_turns,
-            reflection=payload.get("reflection"),
-        )
-
-        if out_status == "completed":
-            context.active_interview_session_id = None
-            try:
-                sync_interview_result_to_context(context, aid, payload, merged_turns, add_message=False)
-            except Exception:
-                logger.exception("chat.interview.sync_completed_failed session=%s interview=%s", context.session_id, aid)
-        else:
-            context.active_interview_session_id = aid
-
-        context.add_user_message(msg)
-        body = format_interview_for_chat_display(resp)
-        context.add_assistant_message(body)
-        trace_out = [TraceStep.model_validate(x) for x in (payload.get("trace") or []) if isinstance(x, dict)]
-        return ChatResponse(
-            session_id=context.session_id,
-            message=body,
-            interview=resp,
-            trace=trace_out,
-            warnings=resp.warnings,
-            interview_session_backend_id=aid,
-        )
+            logger.exception("chat.interview.sync_context_failed interview=%s", aid)
 
     def _abandon_in_progress_interviews(self, conversation_session_id: int | None) -> None:
         if conversation_session_id is None:
@@ -483,35 +418,6 @@ class InterviewChatBridge:
                     skills=[str(s).strip() for s in (merged.get("skills") or []) if str(s).strip()],
                     projects=[str(p).strip() for p in (merged.get("projects") or []) if str(p).strip()],
                 )
-
-    @staticmethod
-    def _target_role_from_row(row: Any, context: AgentContext) -> str:
-        cand_json = row["candidate_json"]
-        tr = ""
-        if cand_json:
-            try:
-                data = json.loads(cand_json)
-                tr = (data.get("targetRole") or data.get("target_role") or "").strip()
-            except (json.JSONDecodeError, TypeError):
-                tr = ""
-        if not tr and context.candidate:
-            tr = str((context.candidate or {}).get("targetRole") or "").strip()
-        return tr or "目标岗位"
-
-    @staticmethod
-    def _candidate_from_row(row: Any, context: AgentContext) -> CandidateProfile | None:
-        cand_json = row["candidate_json"]
-        if cand_json:
-            try:
-                return CandidateProfile.model_validate(json.loads(cand_json))
-            except (json.JSONDecodeError, ValueError):
-                pass
-        if context.candidate:
-            try:
-                return CandidateProfile.model_validate(context.candidate)
-            except ValueError:
-                pass
-        return None
 
 
 def get_interview_chat_bridge() -> InterviewChatBridge:

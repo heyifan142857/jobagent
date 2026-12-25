@@ -347,6 +347,7 @@ class InterviewTurn(AppModel):
     score: int | None = None
     feedback: str | None = None
     evaluation: dict[str, Any] | None = None
+    duration_ms: int | None = Field(default=None, alias="durationMs")
 
 
 class Reflection(AppModel):
@@ -536,6 +537,7 @@ class InterviewReplyApiPayload(AppModel):
     finishAfterAnswer: bool = Field(default=False, alias="finishAfterAnswer")
     plannedRounds: int | None = Field(default=None, alias="plannedRounds")
     rounds: int | None = None
+    answerDurationMs: int | None = Field(default=None, alias="answerDurationMs")
     conversationSessionId: int | None = Field(default=None, alias="conversationSessionId")
     chatSessionId: int | None = Field(default=None, alias="chatSessionId")
 
