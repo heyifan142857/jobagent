@@ -6,6 +6,7 @@ export type RecommendedInterviewType =
 
 export type ChatInterviewState = {
   fromChat?: boolean;
+  fromResume?: boolean;
   reset?: boolean;
   chatSessionId?: number;
   targetRole?: string;

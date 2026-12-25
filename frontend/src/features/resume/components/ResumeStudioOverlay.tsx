@@ -1,3 +1,5 @@
+import { ResumeAnswerField } from './ResumeAnswerField';
+import { useResumeAnswers } from '../useResumeAnswers';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -50,6 +52,7 @@ type ActiveEdit = {
 type LineDiffOp = { type: 'same' | 'add' | 'del'; text: string };
 
 const FIELD_LABELS: Record<string, string> = {
+  fact: '事实核实',
   projectName: '项目定位',
   responsibilities: '个人贡献',
   techStack: '技术细节',
@@ -137,6 +140,17 @@ function ensurePeriod(value: string): string {
   return /[。！？.!?]$/.test(trimmed) ? trimmed : `${trimmed}。`;
 }
 
+function previewFactEdit(markdown: string, anchor: string | null | undefined, answer: string) {
+  if (!anchor || markdown.indexOf(anchor) !== markdown.lastIndexOf(anchor)) return null;
+  const lines = markdown.split('\n');
+  const lineIndex = lines.findIndex((line) => line.includes(anchor));
+  if (lineIndex < 0) return null;
+  const oldLine = lines[lineIndex];
+  const newLine = oldLine.replace(anchor, () => answer);
+  lines[lineIndex] = newLine;
+  return { markdown: lines.join('\n'), edit: { lineIndex, oldLine, newLine } };
+}
+
 function buildLocalPreviewEdit(
   markdown: string,
   question: ResumeUserInputRequest,
@@ -160,14 +174,18 @@ function buildLocalPreviewEdit(
   const originalLine = matchedIndex >= 0 ? lines[matchedIndex] || '' : question.anchorText || question.projectName || '';
   const bulletPrefix = originalLine.match(/^\s*[-*]\s+/)?.[0] ?? '- ';
 
-  if (field === 'projectName') {
-    const replacement = `### ${cleanAnswer}`;
-    if (targetIndex < lines.length) lines[targetIndex] = replacement;
-    else lines.push('', '## 项目', replacement);
-    return {
-      markdown: lines.join('\n'),
-      edit: { lineIndex: targetIndex, oldLine: originalLine, newLine: replacement },
-    };
+  if (question.type === 'missing_project') {
+    let section = lines.findIndex((line) => /^##\s+项目/.test(line));
+    if (section < 0) {
+      const skills = lines.findIndex((line) => /^##\s+技能/.test(line));
+      section = skills < 0 ? lines.length : skills;
+      lines.splice(section, 0, '## 项目');
+    }
+    let lineIndex = section + 1;
+    while (lineIndex < lines.length && !/^##\s/.test(lines[lineIndex])) lineIndex += 1;
+    const newLine = field === 'projectName' ? `### ${cleanAnswer}` : `- ${cleanAnswer}`;
+    lines.splice(lineIndex, 0, newLine);
+    return { markdown: lines.join('\n'), edit: { lineIndex, oldLine: '', newLine } };
   }
 
   if (field === 'techStack') {
@@ -366,7 +384,7 @@ export function ResumeStudioOverlay({
   targetRole,
   targetCompany,
   plan,
-  questions,
+  questions: requests,
   baseMarkdown,
   finalResult,
   error,
@@ -376,7 +394,7 @@ export function ResumeStudioOverlay({
   onRetry,
 }: ResumeStudioOverlayProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [draft, setDraft] = useState('');
+  const { items: questions, answer, update, ready, value, confirmed } = useResumeAnswers(requests, currentIndex);
   const [summaries, setSummaries] = useState<StudioAnswerSummary[]>([]);
   const [markdown, setMarkdown] = useState(baseMarkdown || '');
   const [activeEdit, setActiveEdit] = useState<ActiveEdit | null>(null);
@@ -386,6 +404,7 @@ export function ResumeStudioOverlay({
   const baseInitializedRef = useRef(Boolean(baseMarkdown));
   const completedOnceRef = useRef(false);
   const editKeyRef = useRef(0);
+  const previousDrafts = useRef<string[]>([]);
   const lineElementRef = useRef<HTMLElement | null>(null);
   const questionCardRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -494,8 +513,10 @@ export function ResumeStudioOverlay({
 
   function commitAnswer(skip: boolean) {
     if (!activeQuestion || stage !== 'asking') return;
-    const value = draft.trim();
-    if (!skip && !value && field) return;
+
+    if (!skip && (!ready || (field && !value))) return;
+    if (skip) update({ choice: 'skip', text: '' });
+    previousDrafts.current[currentIndex] = markdown;
     const questionId = activeQuestion.id || `question-${currentIndex}`;
     const effectiveAnswer = skip ? '' : value || '按优化计划直接开始';
     const summary: StudioAnswerSummary = {
@@ -507,38 +528,35 @@ export function ResumeStudioOverlay({
     const nextSummaries = [...summaries, summary];
     setSummaries(nextSummaries);
 
-    if (!skip && value) {
-      const result = buildLocalPreviewEdit(markdown, activeQuestion, value);
-      setMarkdown(result.markdown);
-      editKeyRef.current += 1;
-      setActiveEdit({ ...result.edit, key: editKeyRef.current });
+    if (!skip && value && answer.choice !== 'source') {
+      const result = field === 'fact'
+        ? previewFactEdit(markdown, activeQuestion.anchorText, value)
+        : buildLocalPreviewEdit(markdown, activeQuestion, value);
+      if (result) {
+        setMarkdown(result.markdown);
+        editKeyRef.current += 1;
+        setActiveEdit({ ...result.edit, key: editKeyRef.current });
+      } else {
+        setActiveEdit(null);
+      }
     } else {
       setActiveEdit(null);
     }
 
-    setDraft('');
     if (currentIndex + 1 < questions.length) {
       setCurrentIndex((index) => index + 1);
       return;
     }
 
-    const clarifications: ResumeClarification[] = nextSummaries
-      .filter((item) => !item.skipped)
-      .map((item) => {
-        const sourceQuestion = questions.find((q, index) => (q.id || `question-${index}`) === item.questionId);
-        const rawAnswer = item.answer === '按优化计划直接开始' ? '' : item.answer;
-        return {
-          questionId: item.questionId,
-          field: sourceQuestion?.fields[0] || '',
-          answer: rawAnswer,
-          projectKey: sourceQuestion?.projectKey,
-          projectName: sourceQuestion?.projectName,
-          projectIndex: sourceQuestion?.projectIndex,
-          originalText: sourceQuestion?.anchorText,
-        };
-      })
-      .filter((item) => item.answer.trim());
-    onComplete(clarifications);
+    onComplete(confirmed(skip));
+  }
+
+  function previousQuestion() {
+    if (!currentIndex) return;
+    setActiveEdit(null);
+    setMarkdown(previousDrafts.current[currentIndex - 1] ?? baseMarkdown);
+    setSummaries((current) => current.slice(0, -1));
+    setCurrentIndex(currentIndex - 1);
   }
 
   const generationSteps = [
@@ -705,40 +723,24 @@ export function ResumeStudioOverlay({
                   <h2 className="text-xl leading-8 font-semibold tracking-tight text-slate-950 md:text-[22px] md:leading-9 dark:text-white">
                     {activeQuestion.question || activeQuestion.message}
                   </h2>
-                  {activeQuestion.hint && (
-                    <p className="mt-2.5 text-sm leading-6 text-slate-500 dark:text-slate-400">{activeQuestion.hint}</p>
-                  )}
-                  {activeQuestion.anchorText && (
-                    <div className="mt-4 hidden rounded-xl border border-brand-200/70 bg-brand-50/70 px-3.5 py-2.5 text-xs leading-6 text-slate-600 sm:block dark:border-brand-500/20 dark:bg-brand-500/5 dark:text-slate-300">
-                      <span className="mr-2 font-medium text-brand-800 dark:text-brand-300">原文对应</span>
-                      {activeQuestion.anchorText}
-                    </div>
-                  )}
-
                   {field ? (
                     <div className="mt-5">
                       <div className="mb-2 flex items-center justify-between">
-                        <label htmlFor="studio-answer" className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                        <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
                           你的回答
-                        </label>
+                        </span>
                         <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
                           <Keyboard className="size-3" /> Ctrl + Enter 提交
                         </span>
                       </div>
-                      <textarea
-                        ref={textareaRef}
-                        id="studio-answer"
-                        rows={3}
-                        value={draft}
-                        placeholder={activeQuestion.placeholder || '写下你确定的事实，越具体越好…'}
-                        onChange={(event) => setDraft(event.target.value)}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && draft.trim()) {
-                            event.preventDefault();
-                            commitAnswer(false);
-                          }
-                        }}
-                        className="w-full resize-none rounded-2xl border border-slate-200 bg-white px-4 py-3.5 text-sm leading-7 text-slate-900 shadow-xs transition placeholder:text-slate-400 focus:border-brand-400 focus:ring-4 focus:ring-brand-500/15 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      <ResumeAnswerField
+                        item={activeQuestion}
+                        answer={answer}
+                        update={update}
+                        inputRef={textareaRef}
+                        label="你的回答"
+                        separateSkip
+                        onConfirm={() => commitAnswer(false)}
                       />
                     </div>
                   ) : (
@@ -748,12 +750,15 @@ export function ResumeStudioOverlay({
                   )}
 
                   <div className="mt-4 flex flex-wrap items-center gap-2.5 pb-4">
+                    {currentIndex > 0 && (
+                      <Button size="lg" variant="outline" onClick={previousQuestion}>上一题</Button>
+                    )}
                     {field ? (
                       <Button
                         size="lg"
                         variant="accent"
                         className="shadow-md shadow-brand-500/15"
-                        disabled={!draft.trim()}
+                        disabled={!ready || !value}
                         onClick={() => commitAnswer(false)}
                       >
                         {currentIndex + 1 === questions.length ? '完成补充，开始优化' : '确认，下一题'}
@@ -772,7 +777,7 @@ export function ResumeStudioOverlay({
                     )}
                     {field && (
                       <Button size="lg" variant="ghost" className="text-slate-500 hover:text-slate-900" onClick={() => commitAnswer(true)}>
-                        {currentIndex + 1 === questions.length ? '跳过这题并完成' : '没有数据，跳过'}
+                        {currentIndex + 1 === questions.length ? '跳过这题并完成' : field === 'fact' ? '暂不确认，跳过' : '没有数据，跳过'}
                       </Button>
                     )}
                   </div>
@@ -888,7 +893,7 @@ export function ResumeStudioOverlay({
                 />
                 <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
                   {stage === 'completed'
-                    ? '优化终稿 · 已通过事实与格式检查'
+                    ? '优化终稿 · 请核对经历和数据'
                     : stage === 'generating'
                       ? '正在写入优化内容'
                       : summaries.length

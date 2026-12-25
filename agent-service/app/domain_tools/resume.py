@@ -8,7 +8,7 @@ from typing import Any, Iterable
 from ..data_store import get_data_store
 from ..llm import NarrativeEngine
 from ..models import CandidateProfile, StructuredResume
-from ..resume_phrases import summary_phrases_for_role
+from ..target_role_normalize import normalize_resume_title, normalize_role_terms
 
 logger = logging.getLogger(__name__)
 
@@ -18,7 +18,11 @@ SECTION_HEADINGS = {
     "projects": {"项目", "项目经历", "项目经验"},
     "skills": {"技能", "专业技能", "技能清单", "技术栈", "技能亮点"},
 }
-DATE_RANGE_PATTERN = re.compile(r"(?:19|20)\d{2}[./-]\d{1,2}\s*(?:[-~至]\s*(?:(?:19|20)\d{2}[./-]\d{1,2}|至今))?")
+_YEAR = r"(?:19|20)\d{2}"
+_YEAR_MONTH = rf"{_YEAR}[./-](?:0?[1-9]|1[0-2])(?!\d)"
+DATE_RANGE_PATTERN = re.compile(
+    rf"{_YEAR}\s*[-~至]\s*(?:{_YEAR}|至今)(?!\d)|{_YEAR_MONTH}(?:\s*[-~至]\s*(?:{_YEAR_MONTH}|至今))?"
+)
 DESCRIPTION_LABELS = {"项目描述", "项目介绍", "项目简介", "项目概述"}
 WORK_LABELS = {"工作内容", "职责描述", "主要工作", "项目职责", "职责"}
 PLACEHOLDER_PROJECT = "补充与你目标岗位最相关的项目成果。"
@@ -31,26 +35,6 @@ _TRAIT_WORDS: set[str] = {
     "快", "抗造", "诚实", "便宜", "踏实", "勤奋", "努力", "靠谱",
     "负责", "耐心", "认真", "乐观", "好学", "动手", "抗压", "守信",
 }
-
-_TRAIT_TO_PROFESSIONAL: dict[str, str] = {
-    "快": "效率高、执行力强",
-    "抗造": "抗压能力强、韧性好",
-    "诚实": "诚实守信、实事求是",
-    "便宜": "薪资期望灵活、注重性价比",
-    "踏实": "踏实稳重",
-    "勤奋": "勤奋刻苦",
-    "努力": "积极努力",
-    "靠谱": "做事可靠",
-    "负责": "尽职尽责",
-    "耐心": "耐心细致",
-    "认真": "认真负责",
-    "乐观": "乐观积极",
-    "好学": "好学上进",
-    "动手": "动手能力强",
-    "抗压": "抗压能力强",
-    "守信": "诚实守信",
-}
-
 
 @dataclass
 class EducationEntry:
@@ -267,9 +251,11 @@ def _extract_personal_fields(header_lines: list[str], candidate_profile: Candida
         cleaned = _clean_resume_line(line)
         if not cleaned:
             continue
-        if index == 0 and (" - " in cleaned or "|" in cleaned):
-            fields["title"] = cleaned.replace("|", " - ")
-            continue
+        if index == 0:
+            title = normalize_resume_title(cleaned)
+            if " - " in title:
+                fields["title"] = title
+                continue
         if cleaned.startswith("性别"):
             fields["gender"] = cleaned.split("：", maxsplit=1)[-1].split(":", maxsplit=1)[-1].strip()
             continue
@@ -281,19 +267,22 @@ def _extract_personal_fields(header_lines: list[str], candidate_profile: Candida
             continue
     if not fields["title"]:
         fields["title"] = f"{candidate_profile.name} - {candidate_profile.target_role}"
+    fields["title"] = normalize_resume_title(fields["title"])
     return fields
 
 
 def _extract_summary(header_lines: list[str], candidate_profile: CandidateProfile) -> str:
-    if candidate_profile.summary:
-        return _clean_resume_line(candidate_profile.summary)
-    ignored_prefixes = ("性别", "出生年月", "出生日期", "个人主页")
+    # Profile builders may pass the entire upload as a fallback summary.
+    summary = candidate_profile.summary or ""
+    if summary and not summary.lstrip().startswith("# ") and len(summary) <= 400:
+        return normalize_role_terms(_clean_resume_line(summary))
+    ignored_prefixes = ("性别", "出生年月", "出生日期", "个人主页", "手机", "电话", "微信", "QQ", "GitHub", "生日", "邮箱")
     content_lines = [
         _clean_resume_line(line)
         for line in header_lines[1:]
         if _clean_resume_line(line) and not _clean_resume_line(line).startswith(ignored_prefixes)
     ]
-    return " ".join(content_lines[:2]).strip() or "具备项目经历，正在针对目标岗位完善简历表达。"
+    return " ".join(content_lines[:2]).strip()
 
 
 def _parse_education_entries(lines: list[str]) -> list[EducationEntry]:
@@ -788,8 +777,17 @@ def build_resume_outline(
     text = _normalize_text(resume_text or candidate_profile.summary or "")
     if structured_resume is not None:
         structured = structured_resume if isinstance(structured_resume, StructuredResume) else StructuredResume.model_validate(structured_resume)
-        header_lines, _ = _split_resume_sections(text)
+        header_lines, raw_sections = _split_resume_sections(text)
         personal = _extract_personal_fields(header_lines, candidate_profile)
+        # A name-only structured skill must not erase limitations in the source.
+        source_skills = {entry.name: entry for entry in _parse_skill_entries(raw_sections["skills"])}
+        # Flattened project lines lose the distinction between headings and short
+        # bullets. Recover known Markdown headings without discarding user edits.
+        project_lines = structured.projects or candidate_profile.projects
+        headings = {line.removeprefix(PROJECT_HEADING_MARKER) for line in raw_sections["projects"]
+                    if line.startswith(PROJECT_HEADING_MARKER)}
+        if headings and headings.issubset(project_lines):
+            project_lines = [PROJECT_HEADING_MARKER + line if line in headings else line for line in project_lines]
         outline = ResumeOutline(
             title=personal["title"] or structured.headline or f"{candidate_profile.name} - {candidate_profile.target_role}",
             gender=personal["gender"],
@@ -798,14 +796,14 @@ def build_resume_outline(
             summary=_clean_resume_line(structured.summary) or _extract_summary(header_lines, candidate_profile),
             education=_parse_education_entries(structured.education),
             internships=_parse_timeline_entries(structured.internships),
-            projects=_parse_project_entries(structured.projects or candidate_profile.projects),
-            skills=_dedupe_skill_entries([SkillEntry(name=skill) for skill in structured.skills]),
+            projects=_parse_project_entries(project_lines),
+            skills=_dedupe_skill_entries([source_skills.get(skill, SkillEntry(name=skill)) for skill in structured.skills]),
         )
-        return _filter_outline_traits(outline)
-    heuristic_outline = _build_heuristic_resume_outline(text, candidate_profile)
-    if fast:
-        return _filter_outline_traits(heuristic_outline)
-    outline = _build_llm_resume_outline(text, candidate_profile, heuristic_outline)
+    else:
+        heuristic = _build_heuristic_resume_outline(text, candidate_profile)
+        outline = heuristic if fast else _build_llm_resume_outline(text, candidate_profile, heuristic)
+    outline.title = normalize_resume_title(outline.title)
+    outline.summary = normalize_role_terms(outline.summary)
     return _filter_outline_traits(outline)
 
 
@@ -819,30 +817,18 @@ def outline_to_structured_resume(
     discovered: list[str] = []
     lowered = text.lower()
     for token in vocabulary:
-        if token.lower() in lowered and token not in discovered:
+        if re.search(rf"(?<![a-z0-9_]){re.escape(token.lower())}(?![a-z0-9_])", lowered) and token not in discovered:
             discovered.append(token)
     skills = _unique_values([*candidate_profile.skills, *_extract_outline_skill_names(outline), *discovered])[:14]
     projects = _flatten_projects(outline.projects) or candidate_profile.projects or [PLACEHOLDER_PROJECT]
     education = _flatten_education(outline.education)
     internships = _flatten_timeline(outline.internships)
-    # Append professionalized personality traits to the summary
-    summary = outline.summary.strip() or "。".join(summary_phrases_for_role(candidate_profile.target_role, skills)[:2]) + "。"
-    if outline.traits:
-        trait_phrases = [
-            _TRAIT_TO_PROFESSIONAL.get(t.name, t.name)
-            for t in outline.traits
-            if t.name
-        ]
-        if trait_phrases:
-            suffix = "，".join(trait_phrases)
-            if not summary.endswith("。"):
-                summary += "。"
-            summary += suffix + "。"
+    summary = outline.summary.strip() or (f"求职方向：{candidate_profile.target_role}" if candidate_profile.target_role.strip() else "")
     return StructuredResume(
         headline=outline.title.strip() or f"{candidate_profile.name} - {candidate_profile.target_role}",
         summary=summary,
         skills=skills,
-        education=education or ([candidate_profile.education] if candidate_profile.education else ["本科在读/已毕业，专业信息可补充"]),
+        education=education or ([candidate_profile.education] if candidate_profile.education else []),
         projects=projects,
         experience=[],
         internships=internships,

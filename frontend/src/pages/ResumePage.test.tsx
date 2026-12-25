@@ -158,6 +158,7 @@ describe('ResumePage', () => {
               question: '订单系统最后交付了什么结果？',
               hint: '有真实数据最好，没有也可以跳过。',
               placeholder: '写下真实结果',
+              followUpPrompts: ['补充接口耗时'],
               fields: ['results'],
               projectName: '订单系统',
               projectIndex: 0,
@@ -170,6 +171,7 @@ describe('ResumePage', () => {
               message: '订单模块用了哪些数据库？',
               question: '订单模块用了哪些数据库？',
               fields: ['techStack'],
+              answerOptions: ['MySQL 和 Redis'],
               projectName: '订单系统',
               projectIndex: 0,
               projectKey: 'outline:0',
@@ -196,6 +198,10 @@ describe('ResumePage', () => {
     expect(screen.getByRole('button', { name: '确认，下一题' })).toHaveClass('bg-brand-500');
     expect(screen.queryByText(/resume\.user_input_gate/)).not.toBeInTheDocument();
 
+    await userEvent.click(screen.getByRole('radio', { name: '补充接口耗时' }));
+    expect(answerInput).toHaveValue('');
+    expect(screen.getByRole('button', { name: '确认，下一题' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('radio', { name: '自己填写' }));
     await userEvent.type(answerInput, '接口上线并服务 200 名用户');
     await userEvent.click(screen.getByRole('button', { name: '确认，下一题' }));
 
@@ -208,7 +214,8 @@ describe('ResumePage', () => {
       { timeout: 3000 },
     );
 
-    await userEvent.type(screen.getByLabelText('你的回答'), 'MySQL 和 Redis');
+    await userEvent.click(screen.getByRole('radio', { name: 'MySQL 和 Redis' }));
+    expect(screen.getByLabelText('你的回答')).toHaveValue('MySQL 和 Redis');
     await userEvent.click(screen.getByRole('button', { name: '完成补充，开始优化' }));
 
     expect(screen.getByText('正在生成终版简历')).toBeInTheDocument();
@@ -263,6 +270,7 @@ describe('ResumePage', () => {
       if (payload.planMode === 'preview') {
         return streamResult(
           previewPayload([
+            { id: 'q0', type: 'project_detail', message: '负责什么工作？', fields: ['responsibilities'], answerOptions: ['开发接口'] },
             { id: 'q1', type: 'project_detail', message: '有可靠的性能数据吗？', fields: ['results'] },
           ]),
         );
@@ -275,6 +283,11 @@ describe('ResumePage', () => {
     await userEvent.type(screen.getByLabelText('简历内容或补充说明'), 'Python 项目开发');
     await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
 
+    await userEvent.click(await screen.findByRole('radio', { name: '开发接口' }, { timeout: 5000 }));
+    await userEvent.click(screen.getByRole('button', { name: '确认，下一题' }));
+    await userEvent.click(screen.getByRole('button', { name: '上一题' }));
+    expect(screen.getByRole('radio', { name: '开发接口' })).toBeChecked();
+    await userEvent.click(screen.getByRole('button', { name: '没有数据，跳过' }));
     await screen.findByRole('button', { name: '跳过这题并完成' }, { timeout: 5000 });
     await userEvent.click(screen.getByRole('button', { name: '跳过这题并完成' }));
     await userEvent.click(
@@ -284,6 +297,41 @@ describe('ResumePage', () => {
     await waitFor(() => expect(submissions).toHaveLength(2));
     expect(submissions[1].clarifications).toEqual([]);
     expect(screen.getByRole('heading', { name: '直接完成的简历' })).toBeInTheDocument();
+  }, 15000);
+
+  it('replaces a disputed fact in place and submits its original anchor', async () => {
+    const original = '参与 Java 接口开发。';
+    const answer = '协助测试接口。';
+    const submissions: unknown[] = [];
+    fetchMock.mockImplementation((input, init) => {
+      const url = requestUrl(input);
+      if (url.includes('/api/jobs/search')) return jsonResponse(jobsPayload);
+      if (!url.includes('/api/resumes/generate/stream')) return jsonResponse([]);
+      const payload = requestBody<{ planMode: string; clarifications: unknown[] }>(init);
+      if (payload.planMode === 'preview') {
+        return streamResult(previewPayload([
+          { id: 'semantic-1', type: 'missing_evidence', message: '你在接口工作中承担什么职责？',
+            fields: ['fact'], projectKey: 'projects:1', anchorText: original, answerOptions: [original] },
+          { id: 'q2', type: 'project_detail', message: '有什么成果？', fields: ['results'] },
+        ]));
+      }
+      submissions.push(payload.clarifications);
+      return streamResult(completedPayload());
+    });
+    renderWithRouter(<ResumePage />);
+    await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
+    await userEvent.type(screen.getByLabelText('简历内容或补充说明'), original);
+    await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
+    await userEvent.click(await screen.findByRole('radio', { name: original }, { timeout: 5000 }));
+    const editor = screen.getByLabelText('你的回答');
+    await userEvent.clear(editor);
+    await userEvent.type(editor, answer);
+    await userEvent.click(screen.getByRole('button', { name: '确认，下一题' }));
+    await waitFor(() => expect(document.querySelector('.studio-paper')?.textContent).toContain(answer));
+    await userEvent.click(screen.getByRole('button', { name: '跳过这题并完成' }));
+    await waitFor(() => expect(submissions).toEqual([[expect.objectContaining({
+      questionId: 'semantic-1', field: 'fact', projectKey: 'projects:1', originalText: original, answer,
+    })]]));
   }, 15000);
 
   it('can exit fullscreen immediately and restores page scrolling', async () => {

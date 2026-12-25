@@ -8,12 +8,14 @@ from urllib.parse import quote
 from docx import Document
 from fastapi import BackgroundTasks, Body, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
-from PIL import Image, ImageDraw, ImageFont
 from pypdf import PdfReader
 
+from .api.resume_export import UnsupportedGlyph, render_docx, render_pdf
+from .target_role_normalize import normalize_resume_heading, normalize_resume_title
 from .backend_store import get_backend_store
 from .data_store import get_data_store
 from .job_identity import PROVIDER_LOCAL
+from .resume_profile_infer import normalize_target_role as _normalize_target_role
 from .profile_update_quality import (
     build_memory_summary_structured,
     build_stable_memory_summary,
@@ -1317,242 +1319,6 @@ def generate_resume_stream(request: Request, payload: ResumeApiPayload = Body(..
     )
 
 
-def _markdown_lines(title: str, markdown: str) -> list[str]:
-    text = markdown.strip() or title
-    lines = []
-    for raw in text.splitlines():
-        stripped = raw.strip()
-        if not stripped:
-            lines.append("")
-            continue
-        stripped = re.sub(r"^#{1,6}\s*", "", stripped)
-        stripped = re.sub(r"^\s*[-*+]\s+", "- ", stripped)
-        stripped = stripped.replace("**", "").replace("__", "").replace("`", "")
-        lines.append(stripped)
-    return lines or [title]
-
-
-def _render_docx(title: str, markdown: str) -> bytes:
-    document = Document()
-    for line in _markdown_lines(title, markdown):
-        if not line:
-            document.add_paragraph("")
-        elif line.startswith("- "):
-            document.add_paragraph(line[2:], style="List Bullet")
-        else:
-            document.add_paragraph(line)
-    buffer = io.BytesIO()
-    document.save(buffer)
-    return buffer.getvalue()
-
-
-def _escape_pdf_text(value: str) -> str:
-    return value.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
-
-
-def _pdf_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
-    candidates = [
-        r"C:\Windows\Fonts\msyhbd.ttc" if bold else r"C:\Windows\Fonts\msyh.ttc",
-        r"C:\Windows\Fonts\simhei.ttf",
-        r"C:\Windows\Fonts\simsun.ttc",
-    ]
-    for path in candidates:
-        try:
-            return ImageFont.truetype(path, size=size)
-        except OSError:
-            continue
-    return ImageFont.load_default()
-
-
-def _wrap_text(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.ImageFont, max_width: int) -> list[str]:
-    if not text:
-        return [""]
-    lines: list[str] = []
-    current = ""
-    for char in text:
-        candidate = current + char
-        if draw.textlength(candidate, font=font) <= max_width or not current:
-            current = candidate
-            continue
-        lines.append(current)
-        current = char.strip() if char.isspace() else char
-    if current:
-        lines.append(current)
-    return lines or [""]
-
-
-def _reportlab_font_path() -> str:
-    candidates = [
-        r"C:\Windows\Fonts\simhei.ttf",
-        r"C:\Windows\Fonts\msyh.ttc",
-        r"C:\Windows\Fonts\simsun.ttc",
-    ]
-    for path in candidates:
-        try:
-            with open(path, "rb"):
-                return path
-        except OSError:
-            continue
-    raise FileNotFoundError("No CJK font found for PDF export")
-
-
-def _render_pdf_text(title: str, markdown: str) -> bytes:
-    from reportlab.lib import colors
-    from reportlab.lib.pagesizes import A4
-    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-    from reportlab.lib.units import mm
-    from reportlab.pdfbase import pdfmetrics
-    from reportlab.pdfbase.ttfonts import TTFont
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
-
-    font_name = "JobAgentCJK"
-    bold_font_name = "JobAgentCJKBold"
-    font_path = _reportlab_font_path()
-    if font_name not in pdfmetrics.getRegisteredFontNames():
-        pdfmetrics.registerFont(TTFont(font_name, font_path))
-    if bold_font_name not in pdfmetrics.getRegisteredFontNames():
-        pdfmetrics.registerFont(TTFont(bold_font_name, font_path))
-
-    output = io.BytesIO()
-    document = SimpleDocTemplate(
-        output,
-        pagesize=A4,
-        rightMargin=18 * mm,
-        leftMargin=18 * mm,
-        topMargin=18 * mm,
-        bottomMargin=18 * mm,
-        title=title,
-    )
-    styles = getSampleStyleSheet()
-    body_style = ParagraphStyle(
-        "JobAgentBody",
-        parent=styles["BodyText"],
-        fontName=font_name,
-        fontSize=10.5,
-        leading=16,
-        textColor=colors.HexColor("#0f172a"),
-        spaceAfter=6,
-        wordWrap="CJK",
-    )
-    bullet_style = ParagraphStyle(
-        "JobAgentBullet",
-        parent=body_style,
-        leftIndent=14,
-        firstLineIndent=-8,
-    )
-    heading_style = ParagraphStyle(
-        "JobAgentHeading",
-        parent=body_style,
-        fontName=bold_font_name,
-        fontSize=13,
-        leading=18,
-        spaceBefore=10,
-        spaceAfter=8,
-    )
-    title_style = ParagraphStyle(
-        "JobAgentTitle",
-        parent=heading_style,
-        fontSize=18,
-        leading=24,
-        alignment=1,
-        spaceBefore=0,
-        spaceAfter=12,
-    )
-
-    flowables = []
-
-    raw_markdown = markdown.strip() or f"# {title}"
-    for raw in raw_markdown.splitlines():
-        stripped = raw.strip()
-        if not stripped:
-            flowables.append(Spacer(1, 4))
-            continue
-        if stripped.startswith("#"):
-            level = len(stripped) - len(stripped.lstrip("#"))
-            text = re.sub(r"^#{1,6}\s*", "", stripped)
-            flowables.append(Paragraph(_pdf_markup(text), title_style if level == 1 else heading_style))
-            continue
-        if re.match(r"^\s*[-*+]\s+", stripped):
-            text = re.sub(r"^\s*[-*+]\s+", "", stripped)
-            flowables.append(Paragraph(f"- {_pdf_markup(text)}", bullet_style))
-            continue
-        flowables.append(Paragraph(_pdf_markup(stripped), body_style))
-
-    document.build(flowables)
-    return output.getvalue()
-
-
-def _pdf_markup(text: str) -> str:
-    escaped = (
-        text.replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace("**", "")
-        .replace("__", "")
-        .replace("`", "")
-    )
-    return escaped
-
-
-def _render_pdf(title: str, markdown: str) -> bytes:
-    try:
-        return _render_pdf_text(title, markdown)
-    except Exception:
-        return _render_pdf_image(title, markdown)
-
-
-def _render_pdf_image(title: str, markdown: str) -> bytes:
-    width, height = 1240, 1754
-    margin_x, margin_y = 96, 88
-    max_width = width - margin_x * 2
-    line_gap = 12
-    body_font = _pdf_font(28)
-    bullet_font = _pdf_font(28)
-    heading_font = _pdf_font(34, bold=True)
-    title_font = _pdf_font(42, bold=True)
-
-    pages: list[Image.Image] = []
-    page = Image.new("RGB", (width, height), "white")
-    draw = ImageDraw.Draw(page)
-    y = margin_y
-
-    def new_page() -> None:
-        nonlocal page, draw, y
-        pages.append(page)
-        page = Image.new("RGB", (width, height), "white")
-        draw = ImageDraw.Draw(page)
-        y = margin_y
-
-    raw_markdown = markdown.strip() or f"# {title}"
-    for raw in raw_markdown.splitlines():
-        stripped = raw.strip()
-        if not stripped:
-            y += 18
-            continue
-        is_heading = stripped.startswith("#")
-        is_bullet = bool(re.match(r"^\s*[-*+]\s+", stripped))
-        level = len(stripped) - len(stripped.lstrip("#")) if is_heading else 0
-        text = re.sub(r"^#{1,6}\s*", "", stripped)
-        text = re.sub(r"^\s*[-*+]\s+", "• ", text)
-        text = text.replace("**", "").replace("__", "").replace("`", "")
-        font = title_font if level == 1 else heading_font if is_heading else bullet_font if is_bullet else body_font
-        spacing_after = 20 if is_heading else 10
-        for wrapped in _wrap_text(draw, text, font, max_width):
-            bbox = draw.textbbox((margin_x, y), wrapped, font=font)
-            line_height = bbox[3] - bbox[1] + line_gap
-            if y + line_height > height - margin_y:
-                new_page()
-            draw.text((margin_x, y), wrapped, fill=(15, 23, 42), font=font)
-            y += line_height
-        y += spacing_after
-
-    pages.append(page)
-    output = io.BytesIO()
-    first, rest = pages[0], pages[1:]
-    first.save(output, format="PDF", save_all=True, append_images=rest, resolution=150.0)
-    return output.getvalue()
-
-
 def rewrite_review_item(payload: RewriteReviewItemRequest) -> dict[str, Any]:
     """Instant rewrite of a single review item based on user supplement text.
 
@@ -1671,16 +1437,19 @@ def rewrite_review_item(payload: RewriteReviewItemRequest) -> dict[str, Any]:
 
 
 def export_resume(payload: ExportResumeApiPayload) -> Response:
-    title = payload.title or "resume"
-    markdown = payload.markdown or ""
+    title = normalize_resume_title(payload.title or "resume") or "resume"
+    markdown = normalize_resume_heading(payload.markdown or "")
     fmt = (payload.format or "DOCX").upper()
-    safe_title = re.sub(r'[\\/:*?"<>|\s]+', "-", title).strip("-") or "resume"
+    safe_title = re.sub(r'[-\\/:*?"<>|\s]+', "-", title).strip("-") or "resume"
     if fmt == "PDF":
-        content = _render_pdf(title, markdown)
+        try:
+            content = render_pdf(title, markdown, font=payload.pdf_font, size=payload.pdf_size or 10.5, margin=payload.pdf_margin)
+        except UnsupportedGlyph as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         media_type = "application/pdf"
         filename = f"{safe_title}.pdf"
     else:
-        content = _render_docx(title, markdown)
+        content = render_docx(title, markdown)
         media_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         filename = f"{safe_title}.docx"
     return Response(
@@ -2268,43 +2037,6 @@ def _clean_summary_text(text: str) -> str:
         value = value.replace(marker, "")
     value = " ".join(value.split())
     return value[:180].strip()
-
-
-def _normalize_target_role(value: Any, *, fallback: str = "") -> str:
-    text = _clean_summary_text(value)
-    if not text:
-        return fallback
-    if len(text) > 80:
-        return fallback
-    from .target_role_normalize import REJECT_MARKERS
-    if any(marker in text for marker in REJECT_MARKERS):
-        return fallback
-    if re.search(r"\d{4}\.\d{2}", text):
-        return fallback
-
-    normalized = re.sub(r"\s*[|｜/\\>]+\s*", " - ", text)
-    parts = [part.strip() for part in re.split(r"\s*[-—–·]\s*", normalized) if part.strip()]
-    role_keywords = ("后端工程师", "后端开发", "后端", "前端", "全栈", "测试", "运维", "算法", "产品", "研发", "工程师", "开发")
-    tech_keywords = ("java", "go", "python", "c++", "c#", "node", "android", "ios", "flutter", "php", "rust", "kotlin", "scala")
-
-    for part in parts[::-1]:
-        lowered = part.lower()
-        if any(keyword in part for keyword in role_keywords):
-            return part
-        if any(keyword in lowered for keyword in tech_keywords):
-            if "后端" in text and "后端" not in part:
-                return "后端工程师"
-            return part
-
-    if any(keyword in text for keyword in role_keywords):
-        if "后端" in text:
-            return "后端工程师"
-        return text
-    if any(keyword in text.lower() for keyword in tech_keywords):
-        if "后端" in text:
-            return "后端工程师"
-        return text
-    return fallback
 
 
 def _build_resume_memory_summary(structured: dict[str, Any], extracted_text: str) -> str:

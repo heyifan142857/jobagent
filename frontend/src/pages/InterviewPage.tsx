@@ -214,23 +214,26 @@ export function InterviewPage() {
   }, [assistantChatSessionIdFromContext, linkedAssistantChatSessionId]);
   const sessionStatus = session ? normalizeInterviewStatus(session.status) : null;
 
-  /** 对话内上传简历后同步到 sessionStorage；本页已打开时靠 tick 刷新表单并清掉旧面试会话 */
+  // 共创带来的当前稿优先于会话中缓存的旧简历。
   useEffect(() => {
-    if (workflowResumeSyncTick === 0) {
-      return;
-    }
-    const text = readSessionState<string>(WORKFLOW_STORE_KEYS.interviewManualResumeText, '');
-    if (!text.trim()) {
-      return;
-    }
-    setManualResumeText(text);
-    setManualSummary(readSessionState(WORKFLOW_STORE_KEYS.interviewManualSummary, ''));
-    setSelectedSkills(readSessionState<string[]>(WORKFLOW_STORE_KEYS.interviewSelectedSkills, []));
-
-    setUploadedFileName(readSessionState(WORKFLOW_STORE_KEYS.interviewUploadedFileName, ''));
-    const tr = readSessionState<string>(WORKFLOW_STORE_KEYS.interviewTargetRole, '');
-    if (tr.trim()) {
-      setTargetRole(normalizeTargetRole(tr));
+    if (fromChatState?.fromResume && fromChatState.resumeText) {
+      setManualResumeText(fromChatState.resumeText);
+      setManualSummary('');
+      setSelectedSkills([]);
+      setNotes('');
+      setUploadedFileName('简历共创 · 当前稿');
+      setTargetJobId(fromChatState.targetJobId || '');
+      setTargetRole(normalizeTargetRole(fromChatState.targetRole || ''));
+    } else {
+      if (workflowResumeSyncTick === 0) return;
+      const text = readSessionState<string>(WORKFLOW_STORE_KEYS.interviewManualResumeText, '');
+      if (!text.trim()) return;
+      setManualResumeText(text);
+      setManualSummary(readSessionState(WORKFLOW_STORE_KEYS.interviewManualSummary, ''));
+      setSelectedSkills(readSessionState<string[]>(WORKFLOW_STORE_KEYS.interviewSelectedSkills, []));
+      setUploadedFileName(readSessionState(WORKFLOW_STORE_KEYS.interviewUploadedFileName, ''));
+      const role = readSessionState<string>(WORKFLOW_STORE_KEYS.interviewTargetRole, '');
+      if (role.trim()) setTargetRole(normalizeTargetRole(role));
     }
     removeSessionFile(interviewUploadFileKey);
     setSelectedUploadFile(null);
@@ -241,7 +244,7 @@ export function InterviewPage() {
     setReplyMode(null);
     autoStartedRef.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workflowResumeSyncTick]);
+  }, [workflowResumeSyncTick, location.key]);
 
   // 从 Chat 跳入时，强制用传入的 targetRole 覆盖 sessionStorage 中可能的旧空值
   useEffect(() => {

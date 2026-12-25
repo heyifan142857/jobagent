@@ -10,7 +10,9 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from .resume_quality import audit_draft, review_source
 from ..data_store import get_data_store
+from ..target_role_normalize import normalize_resume_heading, normalize_resume_title, normalize_role_terms, normalize_target_role
 from ..domain_tools.resume import ProjectEntry, _split_tech_tokens
 from ..llm import NarrativeEngine
 from ..models import (
@@ -34,12 +36,7 @@ from ..models import (
     StructuredResume,
     TraceStep,
 )
-from ..resume_phrases import (
-    PROJECT_ACTION_PATTERNS,
-    PROJECT_RESULT_PATTERNS,
-    expression_references_for_role,
-    summary_phrases_for_role,
-)
+from ..resume_phrases import expression_references_for_role
 from ..tools import PARSE_RESUME_TOOL, ResumeOutline, build_resume_outline, search_external_jobs
 from ..workflow_tool_audit import invoke_tool_logged
 
@@ -75,7 +72,6 @@ VAGUE_GENERIC_PROJECT = (
     "负责测试", "参与了代码审查", "按时完成了分配的开发任务",
     "保证了项目的正常推进", "负责后端部分接口的开发",
 )
-ACTION_VERBS = ("设计并实现", "重构并优化", "构建", "落地", "拆解并交付", "排查并修复")
 METRIC_PATTERN = re.compile(r"(?:提升|降低|减少|缩短|提高|达到|从|至|到)?[^。；;\n]{0,16}(?:\d+(?:\.\d+)?%|\d+\s*(?:ms|s|秒|QPS|万|个|台|次))[^。；;\n]{0,18}", re.IGNORECASE)
 SUMMARY_SELF_TRAITS = ("动手能力", "热情", "学习能力", "文献学习", "代码习惯", "协作", "沟通", "责任感", "计算机基础", "算法")
 SUMMARY_PROJECT_SIGNALS = ("负责", "参与", "开发", "实现", "设计", "优化", "重构", "搭建", "上线", "项目", "系统")
@@ -482,160 +478,6 @@ def _has_metric(text: str) -> bool:
     return bool(METRIC_PATTERN.search(text))
 
 
-def _extract_metric(text: str) -> str | None:
-    match = METRIC_PATTERN.search(text)
-    return match.group(0).strip("，,。；; ") if match else None
-
-
-def _extract_project_metric(text: str) -> str | None:
-    qps_match = re.search(r"QPS\s*从\s*\d+\s*提升到\s*\d+", text, re.IGNORECASE)
-    if qps_match:
-        return f"将 {qps_match.group(0)}"
-    percent_match = re.search(
-        r"(?:响应速度|加载时间|接口耗时|查询耗时|效率|成本)?\s*(?:提升|提高|降低|减少)\s*\d+(?:\.\d+)?%",
-        text,
-        re.IGNORECASE,
-    )
-    if percent_match:
-        return percent_match.group(0).strip()
-    return _extract_metric(text)
-
-
-def _mentioned_technologies(text: str, skills: list[str], keywords: list[str]) -> list[str]:
-    candidates = _unique([*skills, *keywords])
-    return [item for item in candidates if item and _contains_skill(text, item)][:4]
-
-
-def _rewrite_action(item: str) -> str:
-    for pattern, action in PROJECT_ACTION_PATTERNS:
-        if re.search(pattern, item, re.IGNORECASE):
-            return action
-    return ACTION_VERBS[0]
-
-
-def _rewrite_result(item: str) -> str:
-    metric = _extract_metric(item)
-    if metric:
-        return metric
-    for pattern, result in PROJECT_RESULT_PATTERNS:
-        if re.search(pattern, item, re.IGNORECASE):
-            return result
-    return "支撑业务功能稳定交付"
-
-
-def _result_already_covered(result: str, text: str) -> bool:
-    if result in text:
-        return True
-    result_topics = [
-        ("扩展",),
-        ("稳定", "线上"),
-        ("性能", "响应", "耗时", "QPS"),
-        ("权限", "认证", "登录", "SSO"),
-        ("解耦", "耦合"),
-        ("复用", "封装"),
-    ]
-    return any(
-        any(keyword in result for keyword in topic)
-        and any(keyword in text for keyword in topic)
-        for topic in result_topics
-    )
-
-
-def _drop_overlapping_action_prefix(action: str, text: str) -> str:
-    overlap_prefixes = {
-        "定位数据库瓶颈并优化": ("定位", "优化", "查询", "通过慢查询定位"),
-        "设计缓存策略并优化": ("使用", "采用", "通过使用", "查询", "优化"),
-        "引入消息机制并解耦": ("使用", "采用", "引入"),
-        "定位并排查": ("排查", "协助排查", "定位"),
-        "开发、重构并维护": ("开发", "重构", "维护"),
-        "拆解需求并设计技术方案": ("需求分析", "分析", "设计"),
-        "设计并落地": ("设计",),
-        "设计并实现": ("开发", "实现", "建设"),
-        "拆解并分析": ("分析",),
-    }
-    stripped = text.strip()
-    for prefix in overlap_prefixes.get(action, ()):
-        if stripped.startswith(prefix):
-            return stripped[len(prefix):].lstrip(" ，,、")
-    return stripped
-
-
-def _rewrite_common_backend_item(cleaned: str) -> str | None:
-    if "电商购物系统" in cleaned and "系统架构设计" in cleaned:
-        return "负责电商购物系统架构设计与后端开发，重点优化高并发场景下的核心链路性能。"
-
-    if "Redis" in cleaned and "商品详情" in cleaned and "缓存" in cleaned:
-        metric = _extract_project_metric(cleaned)
-        sentence = "使用 Redis 缓存商品详情页数据，提升高并发访问处理能力"
-        if metric:
-            sentence = f"{sentence}，{metric}"
-        return f"{sentence}。"
-
-    if "Redis" in cleaned and "QPS" in cleaned:
-        metric = _extract_project_metric(cleaned)
-        sentence = "使用 Redis 优化秒杀商品列表查询性能"
-        if metric:
-            sentence = f"{sentence}，{metric}"
-        return f"{sentence}。"
-
-    if "需求分析" in cleaned and "技术方案设计" in cleaned:
-        subject = re.sub(r"^(参与|协助|负责|完成|进行)\s*", "", cleaned)
-        subject = re.split(r"的需求分析", subject, maxsplit=1)[0].strip(" ，,")
-        result = _rewrite_result(cleaned)
-        return f"拆解{subject}需求并设计技术方案，{result}。"
-
-    if "开发、重构" in cleaned and "维护" in cleaned:
-        subject = re.sub(r"^(参与|协助|负责|完成|进行)\s*", "", cleaned)
-        subject = re.split(r"的开发、重构", subject, maxsplit=1)[0].strip(" ，,")
-        rest = ""
-        if "，" in cleaned:
-            rest = cleaned.split("，", maxsplit=1)[1].rstrip("。；;")
-            rest = re.sub(r"^(参与|协助|负责|完成|进行)\s*", "", rest)
-        result = _rewrite_result(cleaned)
-        sentence = f"开发、重构并维护{subject}"
-        if rest:
-            sentence = f"{sentence}，{rest}"
-        if not _result_already_covered(result, sentence):
-            sentence = f"{sentence}，{result}"
-        return f"{sentence}。"
-
-    if "RabbitMQ" in cleaned or "消息队列" in cleaned:
-        content = re.sub(r"^(使用|采用|通过|基于)\s*", "", cleaned).rstrip("。；;")
-        content = re.sub(r"RabbitMQ", "RabbitMQ ", content, count=1)
-        result = _rewrite_result(cleaned)
-        sentence = f"引入 {content}"
-        if not _result_already_covered(result, sentence):
-            sentence = f"{sentence}，{result}"
-        return f"{sentence}。"
-
-    if "Nginx" in cleaned and ("Tomcat" in cleaned or "高并发" in cleaned):
-        result = _rewrite_result(cleaned)
-        sentence = "使用 Nginx 反向代理并搭建 Tomcat 集群，缓解前台页面高并发访问压力"
-        if not _result_already_covered(result, sentence):
-            sentence = f"{sentence}，{result}"
-        return f"{sentence}。"
-
-    return None
-
-
-def _rewrite_bullet(item: str, structured: StructuredResume, jd: JobDescriptionAnalysis) -> str:
-    cleaned = _clean_item(item)
-    common_rewrite = _rewrite_common_backend_item(cleaned)
-    if common_rewrite:
-        return common_rewrite
-
-    action = _rewrite_action(cleaned)
-
-    stripped = re.sub(r"^(参与|协助|负责|完成|做过|进行)\s*", "", cleaned)
-    stripped = stripped.rstrip("。；;")
-    stripped = _drop_overlapping_action_prefix(action, stripped)
-    result = _rewrite_result(cleaned)
-
-    if result and not _result_already_covered(result, stripped):
-        return f"{action}{stripped}，{result}。"
-    return f"{action}{stripped}。"
-
-
 def _batch_rewrite_bullets(
     engine: NarrativeEngine,
     items: list[tuple[int, str]],
@@ -659,7 +501,7 @@ def _batch_rewrite_bullets(
 
     # Build fallback dict first
     fallback_dict: dict[int, str] = {
-        idx: _rewrite_bullet(text, structured, jd)
+        idx: _clean_item(text)
         for idx, text in items
     }
 
@@ -677,7 +519,7 @@ def _batch_rewrite_bullets(
         system_message=(
             "你是中文技术简历改写 Agent。输入是一组简历 bullet，"
             "请为每条输出改写后的版本。"
-            "使用「动作动词 + 技术/职责 + 结果」的表达，弱化参与/协助/负责等空泛开头。"
+            "用具体动作和已有结果描述工作，保持参与、协助和负责等职责边界，不得推断项目或成果。"
             "必须保留原文已有数字指标，不得新增未给出的数字、公司、奖项或经历。"
             "注意语气谦虚客观，避免自夸或贬低他人的措辞。\n"
             "请严格输出 JSON 对象，不要输出解释：\n"
@@ -729,37 +571,6 @@ def _batch_rewrite_bullets(
     return result
 
 
-def _rewrite_bullet_with_llm(
-    engine: NarrativeEngine,
-    item: str,
-    structured: StructuredResume,
-    jd: JobDescriptionAnalysis,
-) -> str:
-    fallback = _rewrite_bullet(item, structured, jd)
-    cleaned = _clean_item(item)
-    if not cleaned:
-        return fallback
-    rendered = engine.render(
-        system_message=(
-            "你是中文技术简历改写 Agent。只输出一条简历 bullet，不要输出解释。"
-            "使用「动作动词 + 技术/职责 + 结果」的表达，弱化参与/协助/负责等空泛开头。"
-            "必须保留原文已有数字指标，不得新增未给出的数字、公司、奖项或经历。"
-            "注意语气谦虚客观，避免自夸或贬低他人的措辞。"
-        ),
-        human_message=(
-            f"目标岗位：{structured.headline}\n"
-            f"JD 关键词：{', '.join(jd.keywords[:12])}\n"
-            f"候选技能：{', '.join(structured.skills[:12])}\n"
-            f"原句：{cleaned}\n"
-            "请改写为 1 条中文 bullet 正文，结尾用句号，不要带项目符号。"
-        ),
-        fallback=lambda: fallback,
-    )
-    optimized = _sanitize_text(rendered)
-    optimized = re.sub(r"^\s*(?:[-*•]\s*|\d+[.)、]\s*)", "", optimized).strip()
-    return optimized if 8 <= len(optimized) <= 180 else fallback
-
-
 def _sanitize_text(value: str) -> str:
     normalized = unicodedata.normalize("NFKC", value or "")
     normalized = re.sub(r"\s+", " ", normalized)
@@ -798,16 +609,9 @@ def _looks_like_project_description(summary: str) -> bool:
     return project_hits >= 2 and not _looks_like_personal_profile(summary)
 
 
-def _default_profile_summary(target_role: str, skills: list[str]) -> str:
-    phrases = [phrase.rstrip("。；;，, ") for phrase in summary_phrases_for_role(target_role, skills) if phrase.strip()]
-    if not phrases:
-        return "具备扎实的计算机基础与良好的工程实现能力，能够持续学习并优化交付质量。"
-    return "，".join([phrases[0], *phrases[1:2]]) + "。"
-
-
 def _render_summary(engine: NarrativeEngine, request: ResumeRequest, structured: StructuredResume, jd: JobDescriptionAnalysis) -> str:
     summary = _sanitize_text(structured.summary)
-    fallback = summary if summary and not _looks_like_project_description(summary) else _default_profile_summary(request.candidate.target_role, structured.skills)
+    fallback = summary if summary and not _looks_like_project_description(summary) else f"求职方向：{request.candidate.target_role}"
     rendered = engine.render(
         system_message=(
             "你是中文求职简历个人简介写作 Agent。只输出一段个人简介，不要输出标题。"
@@ -821,11 +625,11 @@ def _render_summary(engine: NarrativeEngine, request: ResumeRequest, structured:
             f"原始摘要：{summary or '无'}\n"
             f"JD关键词：{', '.join(jd.keywords[:12]) or '无'}\n"
             + (f"本轮修改要求：{request.edit_instructions}\n" if request.edit_instructions else "")
-            + "请写 1 段 60-100 字中文个人简介。可参考：动手能力强、对算法或工程问题有热情、具备良好的文献学习和持续优化能力。"
+            + "只使用原始摘要与实际经历支持的内容，信息不足时仅写求职方向。"
         ),
         fallback=lambda: fallback,
     )
-    optimized = _sanitize_text(rendered)
+    optimized = normalize_role_terms(_sanitize_text(rendered))
     if not optimized or _looks_like_project_description(optimized) or len(optimized) > 160:
         return fallback
     return optimized
@@ -892,7 +696,7 @@ def _render_opt_internships(
             lines.append(f"**{date_range}**")
         for bi, bullet in enumerate(bullets):
             gi, _, _ = next(bp_iter)
-            optimized = rewritten.get(gi, _rewrite_bullet(bullet, structured, jd))
+            optimized = rewritten.get(gi, _clean_item(bullet))
             lines.append(f"- {optimized}")
             _append_modification(bullet, optimized, modifications)
         lines.append("")
@@ -926,7 +730,7 @@ def _batch_project_descriptions(
         return {}
 
     fallback_dict: dict[int, str] = {
-        idx: _project_description(name, desc)
+        idx: _sanitize_text(desc)
         for idx, name, desc in items
     }
 
@@ -986,41 +790,6 @@ def _batch_project_descriptions(
     return result
 
 
-def _project_description(project_name: str, description: str) -> str:
-    cleaned_description = _sanitize_text(description)
-    if cleaned_description:
-        return cleaned_description
-    if project_name:
-        return f"{project_name}项目，主要围绕相关业务功能的设计、开发与优化展开。"
-    return "围绕相关业务场景开展开发、优化与交付工作。"
-
-
-def _project_description_with_llm(
-    engine: NarrativeEngine,
-    project_name: str,
-    description: str,
-    structured: StructuredResume,
-    jd: JobDescriptionAnalysis,
-) -> str:
-    fallback = _project_description(project_name, description)
-    rendered = engine.render(
-        system_message=(
-            "你是中文技术简历项目描述优化 Agent。只输出一条项目描述，不要输出标题。"
-            "用 1 句话概括项目背景、核心模块和技术价值，不要新增原文没有的业务规模或指标。"
-        ),
-        human_message=(
-            f"目标岗位：{structured.headline}\n"
-            f"项目名称：{project_name}\n"
-            f"原项目描述：{description or '无'}\n"
-            f"JD关键词：{', '.join(jd.keywords[:10])}\n"
-            "请输出 40-90 字中文项目描述。"
-        ),
-        fallback=lambda: fallback,
-    )
-    optimized = _sanitize_text(rendered)
-    return optimized if 8 <= len(optimized) <= 140 else fallback
-
-
 def _batch_skill_descriptions(
     engine: NarrativeEngine,
     items: list[tuple[int, str]],
@@ -1042,7 +811,7 @@ def _batch_skill_descriptions(
         return {}
 
     fallback_dict: dict[int, str] = {
-        idx: _skill_description(name)
+        idx: ""
         for idx, name in items
     }
 
@@ -1054,7 +823,7 @@ def _batch_skill_descriptions(
         system_message=(
             "你是技术简历技能描述 Agent。输入是一组技能名称，"
             "请为每条输出一句技能描述。"
-            "基于简历已出现内容描述掌握程度，不要夸大为精通。\n"
+            "仅根据对应经历描述实际用法，技能名本身不能证明实践经验，无证据返回空字符串。\n"
             "请严格输出 JSON 对象，不要输出解释：\n"
             '{"items":[{"index":0,"text":"15-45字中文描述"},...]}'
         ),
@@ -1062,6 +831,7 @@ def _batch_skill_descriptions(
             f"目标岗位：{structured.headline}\n"
             f"候选技能列表：{', '.join(structured.skills[:14])}\n"
             f"JD关键词：{', '.join(jd.keywords[:10])}\n"
+            f"经历：{json.dumps([*structured.projects, *structured.internships, *structured.experience], ensure_ascii=False)}\n"
             "待描述技能：\n"
             + "\n".join(lines)
         ),
@@ -1101,35 +871,6 @@ def _batch_skill_descriptions(
     return result
 
 
-def _skill_description(skill_name: str) -> str:
-    return f"具备 {skill_name} 相关实践经验。"
-
-
-def _skill_description_with_llm(
-    engine: NarrativeEngine,
-    skill_name: str,
-    structured: StructuredResume,
-    jd: JobDescriptionAnalysis,
-) -> str:
-    fallback = _skill_description(skill_name)
-    rendered = engine.render(
-        system_message=(
-            "你是技术简历技能描述 Agent。只输出一句技能描述，不要输出标题。"
-            "基于简历已出现内容描述掌握程度，不要夸大为精通。"
-        ),
-        human_message=(
-            f"目标岗位：{structured.headline}\n"
-            f"技能：{skill_name}\n"
-            f"候选技能列表：{', '.join(structured.skills[:14])}\n"
-            f"JD关键词：{', '.join(jd.keywords[:10])}\n"
-            "请输出 1 句 15-45 字中文描述。"
-        ),
-        fallback=lambda: fallback,
-    )
-    optimized = _sanitize_text(rendered)
-    return optimized if 6 <= len(optimized) <= 80 else fallback
-
-
 def _render_opt_projects(
     engine: NarrativeEngine,
     outline: ResumeOutline,
@@ -1150,7 +891,8 @@ def _render_opt_projects(
 
     for pi, entry in enumerate(outline.projects):
         project_name = _sanitize_text(entry.name) or "项目经历"
-        proj_items.append((pi, project_name, _sanitize_text(entry.description or "")))
+        if entry.description.strip():
+            proj_items.append((pi, project_name, _sanitize_text(entry.description)))
         bullets = [_sanitize_text(item) for item in entry.bullets if _sanitize_text(item)]
         for bi, bullet in enumerate(bullets):
             bullet_items.append((bullet_global_idx, bullet))
@@ -1171,67 +913,35 @@ def _render_opt_projects(
         if tech_stack:
             lines.append(f"`{'、'.join(tech_stack)}`")
         lines.append("")
-        lines.append("- **项目描述**：")
-        desc = project_descs.get(pi, _project_description(project_name, entry.description or ""))
-        lines.append(f"  {desc}")
-        lines.append("")
-        lines.append("- **工作内容**：")
+        if desc := project_descs.get(pi):
+            lines.extend(["- **项目描述**：", f"  {desc}", ""])
         if bullets:
+            lines.append("- **工作内容**：")
             for bi, bullet in enumerate(bullets):
                 if bp_idx < len(bullet_position):
                     gi, _, _ = bullet_position[bp_idx]
-                    optimized = rewritten.get(gi, _rewrite_bullet(bullet, structured, jd))
+                    optimized = rewritten.get(gi, _clean_item(bullet))
                     bp_idx += 1
                 else:
-                    optimized = _rewrite_bullet(bullet, structured, jd)
+                    optimized = _clean_item(bullet)
                 lines.append(f"  - {optimized}")
                 _append_modification(bullet, optimized, modifications)
-        else:
-            lines.append("  - 可补充项目中最能体现岗位匹配度的职责、技术和结果。")
         lines.append("")
     return (lines[:-1] if lines and lines[-1] == "" else lines), review_items, modifications
 
 
 def _render_skills_section(engine: NarrativeEngine, outline: ResumeOutline, structured: StructuredResume, jd: JobDescriptionAnalysis) -> list[str]:
-    if outline.skills:
-        # Collect skills that need LLM-generated descriptions
-        skill_batch_items: list[tuple[int, str]] = []
-        skill_name_map: dict[int, str] = {}  # idx -> name for skills with existing descriptions
-        for si, skill in enumerate(outline.skills):
-            name = _sanitize_text(skill.name)
-            if not name:
-                continue
-            existing_desc = _sanitize_text(skill.description)
-            if existing_desc:
-                skill_name_map[si] = name
-            else:
-                skill_batch_items.append((si, name))
-
-        # Batch-generate descriptions for skills that need them
-        batch_results = _batch_skill_descriptions(engine, skill_batch_items, structured, jd) if skill_batch_items else {}
-
-        rendered = []
-        for si, skill in enumerate(outline.skills):
-            name = _sanitize_text(skill.name)
-            if not name:
-                continue
-            if si in skill_name_map:
-                desc = skill_name_map[si]
-            else:
-                desc = batch_results.get(si, _skill_description(name))
-            rendered.append(f"- **{name}**：{desc}")
-        if rendered:
-            return rendered
-    # Fallback: use structured skills list
-    skill_list = _unique(structured.skills)[:8]
-    if skill_list:
-        batch_items = [(i, name) for i, name in enumerate(skill_list)]
-        batch_results = _batch_skill_descriptions(engine, batch_items, structured, jd) if batch_items else {}
-        return [
-            f"- **{name}**：{batch_results.get(i, _skill_description(name))}"
-            for i, name in enumerate(skill_list)
-        ]
-    return []
+    # Mentioning a technology alone is not evidence of proficiency.
+    names = {s.name: s.description for s in outline.skills if s.name}
+    if not names:
+        names = dict.fromkeys(_unique(structured.skills)[:8], "")
+    pending = [(i, name) for i, (name, desc) in enumerate(names.items()) if not desc]
+    descriptions = _batch_skill_descriptions(engine, pending, structured, jd) if pending else {}
+    lines = []
+    for i, (name, desc) in enumerate(names.items()):
+        detail = _sanitize_text(desc or descriptions.get(i, ""))
+        lines.append(_skill_line(name, detail))
+    return lines
 
 
 def _allowed_bold_line(line: str) -> bool:
@@ -1242,21 +952,35 @@ def _allowed_bold_line(line: str) -> bool:
     )
 
 
-def _build_base_resume(
-    outline: ResumeOutline,
-    structured: StructuredResume,
-    request: ResumeRequest,
-) -> ResumeVariant:
-    """Render base resume — only clean formatting, no JD customization."""
-    title = _sanitize_text(outline.title) or _sanitize_text(structured.headline) or f"{request.candidate.name} - {request.candidate.target_role}"
+def _resume_header(
+    outline: ResumeOutline, structured: StructuredResume, request: ResumeRequest,
+) -> tuple[str, list[str]]:
+    raw_title = outline.title or structured.headline or f"{request.candidate.name} - {request.candidate.target_role}"
+    title = normalize_resume_title(_sanitize_text(raw_title))
     sections = [f"# {title}"]
-
+    # Contact lines belong in the header, not in the professional summary.
+    for raw in (request.resume_text or "").splitlines()[:10]:
+        if raw.startswith("## "):
+            break
+        if re.match(r"^(?:手机|电话|邮箱|微信|QQ|Email)\s*[：:]", raw.strip(), re.I):
+            sections.append(raw.strip())
     if outline.gender:
         sections.extend(["", f"性别：{_sanitize_text(outline.gender)}"])
     if outline.birth_date:
         sections.extend(["", f"出生年月：{_sanitize_text(outline.birth_date)}"])
     if outline.homepage:
         sections.extend(["", f"个人主页：{_sanitize_text(outline.homepage)}"])
+
+    return title, sections
+
+
+def _build_base_resume(
+    outline: ResumeOutline,
+    structured: StructuredResume,
+    request: ResumeRequest,
+) -> ResumeVariant:
+    """Render base resume — only clean formatting, no JD customization."""
+    title, sections = _resume_header(outline, structured, request)
 
     summary = _sanitize_text(structured.summary)
     if summary:
@@ -1332,10 +1056,14 @@ def _render_base_projects(outline: ResumeOutline) -> list[str]:
     return lines
 
 
+def _skill_line(name: str, detail: str = "") -> str:
+    return f"- **{name}**：{detail}" if detail else f"- {name}"
+
+
 def _render_base_skills(outline: ResumeOutline, structured: StructuredResume) -> list[str]:
     if outline.skills:
-        return [f"- **{_sanitize_text(s.name)}**：{_sanitize_text(s.description) or _skill_description(_sanitize_text(s.name))}" for s in outline.skills if _sanitize_text(s.name)]
-    return [f"- **{s}**：{_skill_description(s)}" for s in _unique(structured.skills)[:8]]
+        return [_skill_line(_sanitize_text(s.name), _sanitize_text(s.description)) for s in outline.skills if s.name]
+    return [_skill_line(name) for name in _unique(structured.skills)[:8]]
 
 
 def _build_targeted_resume(
@@ -1347,15 +1075,7 @@ def _build_targeted_resume(
     request: ResumeRequest,
 ) -> ResumeVariant:
     """Render targeted resume — JD-based ordering, matched items first."""
-    title = _sanitize_text(outline.title) or _sanitize_text(structured.headline) or f"{request.candidate.name} - {request.candidate.target_role}"
-    sections = [f"# {title}"]
-
-    if outline.gender:
-        sections.extend(["", f"性别：{_sanitize_text(outline.gender)}"])
-    if outline.birth_date:
-        sections.extend(["", f"出生年月：{_sanitize_text(outline.birth_date)}"])
-    if outline.homepage:
-        sections.extend(["", f"个人主页：{_sanitize_text(outline.homepage)}"])
+    title, sections = _resume_header(outline, structured, request)
 
     summary = _sanitize_text(structured.summary)
     if summary:
@@ -1438,14 +1158,14 @@ def _render_targeted_skills(
             name = _sanitize_text(s.name)
             if not name:
                 continue
-            desc = _sanitize_text(s.description) or _skill_description(name)
+            desc = _sanitize_text(s.description)
             all_skills.append((name, desc, name.lower() in matched_skills))
     else:
         for s in _unique(structured.skills)[:8]:
-            all_skills.append((s, _skill_description(s), s.lower() in matched_skills))
+            all_skills.append((s, "", s.lower() in matched_skills))
     # Matched first
     all_skills.sort(key=lambda x: (not x[2], x[0]))
-    return [f"- **{name}**：{desc}" for name, desc, _ in all_skills]
+    return [_skill_line(name, desc) for name, desc, _ in all_skills]
 
 
 def _final_review(markdown: str) -> tuple[str, list[str]]:
@@ -1454,6 +1174,7 @@ def _final_review(markdown: str) -> tuple[str, list[str]]:
     if reviewed != markdown:
         checks.append("已修正兼容字符与异常符号，避免出现[项⽬]这类字形问题。")
 
+    reviewed = normalize_resume_heading(reviewed)
     deduped_punctuation = re.sub(r"([：:；;，,。])\1+", r"\1", reviewed)
     if deduped_punctuation != reviewed:
         checks.append("已修正重复标点。")
@@ -1502,7 +1223,9 @@ def _polish_markdown_with_llm(
         fallback=lambda: markdown,
     )
     polished = rendered.strip()
-    if not polished.startswith("# ") or "## 个人简介" not in polished or "## 技能" not in polished:
+    if polished.splitlines()[:1] != markdown.splitlines()[:1] or any(
+        section in markdown and section not in polished for section in ("## 个人简介", "## 技能")
+    ):
         return markdown
     return polished
 
@@ -1537,15 +1260,7 @@ def _build_optimized_resume_with_sections(
 ) -> tuple[ResumeVariant, list[ResumeModification], list[ResumeReviewItem], list[str]]:
     modifications: list[ResumeModification] = []
     review_items: list[ResumeReviewItem] = []
-    title = _sanitize_text(outline.title) or _sanitize_text(structured.headline) or f"{request.candidate.name} - {request.candidate.target_role}"
-    sections = [f"# {title}"]
-
-    if outline.gender:
-        sections.extend(["", f"性别：{_sanitize_text(outline.gender)}"])
-    if outline.birth_date:
-        sections.extend(["", f"出生年月：{_sanitize_text(outline.birth_date)}"])
-    if outline.homepage:
-        sections.extend(["", f"个人主页：{_sanitize_text(outline.homepage)}"])
+    title, sections = _resume_header(outline, structured, request)
 
     # ── Parallel block: render summary, internships, projects, skills ──
     # Education is heuristic-only (no LLM), run inline.
@@ -1578,7 +1293,8 @@ def _build_optimized_resume_with_sections(
     if proj_lines:
         sections.extend(["", "## 项目", *proj_lines])
 
-    sections.extend(["", "## 技能", *skill_lines])
+    if skill_lines:
+        sections.extend(["", "## 技能", *skill_lines])
 
     # ── Polish (sequential — needs the full draft markdown) ──
     draft_markdown = "\n".join(sections).strip()
@@ -1633,6 +1349,21 @@ def _replace_bullet_body(line: str, replacement: str) -> str:
     match = re.match(r"^(\s*[-*]\s*)", line)
     prefix = match.group(1) if match else ""
     return f"{prefix}{replacement}" if prefix else replacement
+
+
+def _edit_line(markdown: str, index: int, original: str, updated: str) -> str:
+    """Apply a suggestion only where its source can be located unambiguously."""
+    if not original.strip() or not updated.strip() or len(updated.splitlines()) != 1:
+        return markdown
+    lines = markdown.splitlines()
+    if not (0 <= index < len(lines) and original in lines[index]):
+        if markdown.count(original) != 1:
+            return markdown
+        index = next((i for i, line in enumerate(lines) if original in line), -1)
+    if index < 0 or lines[index].count(original) != 1:
+        return markdown
+    lines[index] = lines[index].replace(original, updated, 1)
+    return "\n".join(lines)
 
 
 def _replace_review_text(
@@ -1905,24 +1636,8 @@ def _ats_keywords_with_llm(
     return keywords or fallback
 
 
-COMMON_TYPO_MAP: dict[str, str] = {
-    "Mysql": "MySQL", "mysql": "MySQL", "SQLite": "SQLite", "sqlite": "SQLite",
-    "Springboot": "Spring Boot", "SpringBoot": "Spring Boot", "springboot": "Spring Boot",
-    "Redis": "Redis", "Vue": "Vue", "VUE": "Vue", "Javascript": "JavaScript",
-    "Typescript": "TypeScript", "Golang": "Go", "Python3": "Python 3",
-    "Opencv": "OpenCV", "Pytorch": "PyTorch", "Tensorflow": "TensorFlow",
-    "K8s": "Kubernetes", "k8s": "Kubernetes",
-    "Docker": "Docker", "Webpack": "Webpack", "MySql": "MySQL",
-    "Spring": "Spring", "spring": "Spring",
-}
-CHINESE_TYPO_MAP: dict[str, str] = {
-    "架购": "架构", "布署": "部署", "部暑": "部署", "部属": "部署",
-    "其它": "其他", "的自己": "的", "非常常": "非常",
-}
-
-
 def _detect_typos(text: str) -> list[ResumeTypoCheck]:
-    """Detect compatibility chars, repeated punctuation, common misspellings."""
+    """Only mechanical formatting belongs here. Language edits require semantic review."""
     checks: list[ResumeTypoCheck] = []
     seen_spans: set[tuple[int, int]] = set()
 
@@ -1950,50 +1665,6 @@ def _detect_typos(text: str) -> list[ResumeTypoCheck]:
                 autoFixed=True,
                 message=f'重复标点「{match.group()}」已自动修正。',
             ))
-
-    # 3. Repeated words (Chinese)
-    for match in re.finditer(r"([一-鿿])\1{2,}", text):
-        span = match.span()
-        if span not in seen_spans:
-            seen_spans.add(span)
-            word = match.group()
-            checks.append(ResumeTypoCheck(
-                original=word,
-                suggested=word[0],
-                typoType="repeated",
-                autoFixed=True,
-                message=f"重复词「{word}」已自动修正。",
-            ))
-
-    # 4. Common technical name spelling
-    for wrong, correct in COMMON_TYPO_MAP.items():
-        if wrong == correct:
-            continue
-        for match in re.finditer(re.escape(wrong), text):
-            span = match.span()
-            if span not in seen_spans:
-                seen_spans.add(span)
-                checks.append(ResumeTypoCheck(
-                    original=wrong,
-                    suggested=correct,
-                    typoType="technical_name",
-                    autoFixed=True,
-                    message=f"技术名拼写「{wrong}」已自动修正为「{correct}」。",
-                ))
-
-    # 5. Chinese typo map
-    for wrong, correct in CHINESE_TYPO_MAP.items():
-        for match in re.finditer(re.escape(wrong), text):
-            span = match.span()
-            if span not in seen_spans:
-                seen_spans.add(span)
-                checks.append(ResumeTypoCheck(
-                    original=wrong,
-                    suggested=correct,
-                    typoType="spelling",
-                    autoFixed=True,
-                    message=f"错别字「{wrong}」已自动修正为「{correct}」。",
-                ))
 
     return checks
 
@@ -2454,40 +2125,6 @@ def _detect_tone_issues(
     return results[:8] if results else _tone_checks_from_dicts(fallback_list)
 
 
-def _enrich_vague_heuristic(
-    vague_item: dict[str, Any],
-    structured: StructuredResume,
-    jd: JobDescriptionAnalysis,
-) -> dict[str, Any]:
-    """Limited heuristic enrichment — swaps weak verbs, can't fabricate details.
-
-    Used as fallback when LLM is unavailable. Only handles weak_verb type;
-    other vague types get a placeholder suggesting manual enrichment.
-    """
-    sentence = str(vague_item.get("sentence", ""))
-    vagueness_type = str(vague_item.get("vaguenessType", "weak_verb"))
-
-    if vagueness_type == "weak_verb":
-        for old_prefix, new_prefix in (
-            ("参与了", "投入了"), ("参与", "投入"), ("协助了", "配合了"), ("协助", "配合"),
-            ("负责了", "承担了"), ("负责", "承担"), ("协同", "配合"), ("进行", "开展"),
-        ):
-            if sentence.startswith(old_prefix) and len(sentence) > len(old_prefix):
-                return {
-                    "enriched": f"{new_prefix}{sentence[len(old_prefix):]}",
-                    "fabricatedDetails": [],
-                    "reason": "以同等职责强度的动词优化表述（启发式规则，未夸大贡献、未虚构内容）。",
-                }
-
-    # For other types, return a hint
-    hint = vague_item.get("suggestionHint", "建议补充具体细节")
-    return {
-        "enriched": sentence,
-        "fabricatedDetails": [],
-        "reason": f"检测到 {vagueness_type} 类型模糊表述。{hint}（LLM 不可用，请在审阅时手动补充具体细节。）",
-    }
-
-
 def _enrich_vague_content(
     engine: NarrativeEngine,
     vague_checks: list[ResumeVagueCheck],
@@ -2499,20 +2136,12 @@ def _enrich_vague_content(
 
     Discard suggestions that declare invented details.
 
-    Falls back to per-item heuristic enrichment when LLM is unavailable.
+    Leaves the original intact if the model is unavailable.
     """
     if not vague_checks:
         return []
 
     enrichments: list[ResumeEnrichment] = []
-
-    # Pre-compute per-item fallbacks
-    fallback_results: dict[int, dict] = {}
-    for i, vc in enumerate(vague_checks):
-        fallback_results[i] = _enrich_vague_heuristic(
-            {"sentence": vc.sentence, "vaguenessType": vc.vagueness_type, "suggestionHint": vc.suggestion_hint},
-            structured, jd,
-        )
 
     # Build batch human message
     batch_lines = []
@@ -2537,36 +2166,11 @@ def _enrich_vague_content(
             "待丰富化的模糊条目：\n"
             + "\n".join(batch_lines)
         ),
-        fallback=lambda: json.dumps(
-            {"items": [
-                {"index": i, "enriched": fb.get("enriched", vc.sentence),
-                 "fabricatedDetails": fb.get("fabricatedDetails", []),
-                 "reason": fb.get("reason", "")}
-                for i, (vc, fb) in enumerate(zip(vague_checks, [fallback_results[i] for i in range(len(vague_checks))]))
-            ]},
-            ensure_ascii=False,
-        ),
+        fallback=lambda: '{"items":[]}',
     )
-
     payload = _extract_json_object(rendered)
     if not payload or "items" not in payload:
-        # Full fallback
-        for i, vc in enumerate(vague_checks):
-            fb = fallback_results[i]
-            enriched_text = str(fb.get("enriched", vc.sentence)).strip()
-            if fabricated or enriched_text == vc.sentence or len(enriched_text) < 4:
-                continue
-            enrichments.append(ResumeEnrichment(
-                original=vc.sentence,
-                enriched=enriched_text,
-                fabricatedDetails=_json_list(fb.get("fabricatedDetails", [])),
-                reason=str(fb.get("reason", "")),
-                section=vc.section,
-                lineIndex=vc.line_index,
-                enrichmentId=f"enrich_{hashlib.sha256(enriched_text.encode('utf-8')).hexdigest()[:12]}",
-            ))
         return enrichments
-
     raw_list = payload["items"]
     if not isinstance(raw_list, list):
         return enrichments
@@ -2606,82 +2210,6 @@ def _enrich_vague_content(
 
 # ── Tone issue correction ────────────────────────────────────────────
 
-TONE_HEURISTIC_CORRECTIONS: dict[str, tuple[str, str]] = {
-    "受不了烂代码": (
-        "有较强的代码质量意识和重构习惯，持续推动团队代码规范落地。",
-        "将负面评判改为正面专业表述。",
-    ),
-    "代码太强，不便公开": (
-        "部分项目代码涉及业务逻辑，可在面试中详细介绍技术方案。",
-        "将自夸借口改为客观解释。",
-    ),
-    "只是数据问题": (
-        "后续对数据质量进行了深入分析和针对性优化，提升了模型稳定性。",
-        "将防守式推卸改为建设性反思。",
-    ),
-    "不是技术的问题": (
-        "在后续迭代中持续优化了整体方案，积累了宝贵的工程经验。",
-        "将推卸式表述改为积极改进导向。",
-    ),
-    "大材小用": (
-        "希望在更具挑战性的技术环境中充分发挥和提升自身能力。",
-        "将 entitlement 改为积极的职业动机。",
-    ),
-    "觉得学校教的太基础太慢": (
-        "因个人发展规划选择投身创业实践。",
-        "将负面评价改为中性的事实陈述。",
-    ),
-    "水平远超": (
-        "具备扎实的计算机基础和独立的技术攻坚能力。",
-        "将比较性表述改为能力描述。",
-    ),
-    "看过我 GitHub 的人都知道": (
-        "",
-        "删除自夸式表述，可用实际项目成果替代。",
-    ),
-}
-
-
-def _correct_tone_heuristic(tone_item: dict[str, Any]) -> dict[str, Any]:
-    """Limited heuristic tone correction — swaps known patterns with
-    professional alternatives. Falls back to a generic correction instruction
-    when the specific pattern isn't in the dictionary.
-
-    Returns a dict with 'corrected' and 'reason' keys, matching the JSON
-    schema expected by the LLM path so both routes produce the same shape.
-    """
-    sentence = str(tone_item.get("sentence", ""))
-    tone_type = str(tone_item.get("toneType", ""))
-    suggestion_hint = str(tone_item.get("suggestionHint", ""))
-
-    # Try exact-match dictionary corrections first
-    for pattern, (replacement, reason) in TONE_HEURISTIC_CORRECTIONS.items():
-        if pattern in sentence:
-            if not replacement:
-                # Empty replacement means delete/skip this line
-                return {
-                    "corrected": f"【建议删除】{reason}",
-                    "reason": reason,
-                }
-            corrected = sentence.replace(pattern, replacement)
-            return {"corrected": corrected, "reason": reason}
-
-    # Fallback: generic instruction based on tone type
-    generic_reasons = {
-        "arrogant_comparison": "检测到自大比较表述，建议用客观工程成果替代与他人比较。",
-        "informal_filler": "检测到不正式口语化表述，建议删除或替换为专业用语。",
-        "unprofessional_judgment": "检测到不专业评价，建议改为客观事实陈述。",
-        "defensive_rationalization": "检测到防守推卸语气，建议改为建设性反思。",
-        "entitled_attitude": "检测到 entitlement 语气，建议改为积极职业动机。",
-        "self_aggrandizement": "检测到自夸表述，建议删除或用具体经历替代。",
-    }
-    reason = generic_reasons.get(tone_type, f"检测到不当语气（{tone_type}）。{suggestion_hint}")
-    return {
-        "corrected": f"【LLM 不可用，请在审阅时手动修正】{sentence}",
-        "reason": f"{reason}（LLM 不可用，已标记待审阅。）",
-    }
-
-
 def _correct_tone_issues(
     engine: NarrativeEngine,
     tone_checks: list[ResumeToneCheck],
@@ -2689,7 +2217,7 @@ def _correct_tone_issues(
     jd: JobDescriptionAnalysis,
     markdown: str,
 ) -> list[ResumeToneCorrection]:
-    """Correct tone issues with LLM, falling back to heuristics.
+    """Keep the source untouched if tone correction is unavailable.
 
     Batches all tone checks into a single LLM call.
 
@@ -2700,13 +2228,6 @@ def _correct_tone_issues(
         return []
 
     corrections: list[ResumeToneCorrection] = []
-
-    # Pre-compute per-item fallbacks
-    fallback_results: dict[int, dict] = {}
-    for i, tc in enumerate(tone_checks):
-        fallback_results[i] = _correct_tone_heuristic(
-            {"sentence": tc.sentence, "toneType": tc.tone_type, "suggestionHint": tc.suggestion_hint},
-        )
 
     # Build batch human message
     batch_lines = []
@@ -2731,36 +2252,11 @@ def _correct_tone_issues(
             "待修正的语气问题：\n"
             + "\n".join(batch_lines)
         ),
-        fallback=lambda: json.dumps(
-            {"items": [
-                {"index": i, "corrected": fb.get("corrected", tc.sentence),
-                 "reason": fb.get("reason", "")}
-                for i, (tc, fb) in enumerate(zip(tone_checks, [fallback_results[i] for i in range(len(tone_checks))]))
-            ]},
-            ensure_ascii=False,
-        ),
+        fallback=lambda: '{"items":[]}',
     )
-
     payload = _extract_json_object(rendered)
     if not payload or "items" not in payload:
-        # Full fallback
-        for i, tc in enumerate(tone_checks):
-            fb = fallback_results[i]
-            corrected_text = str(fb.get("corrected", tc.sentence)).strip()
-            if corrected_text == tc.sentence or len(corrected_text) < 4:
-                continue
-            correction_id = f"tone_{hashlib.sha256(corrected_text.encode('utf-8')).hexdigest()[:12]}"
-            corrections.append(ResumeToneCorrection(
-                original=tc.sentence,
-                corrected=corrected_text,
-                toneType=tc.tone_type,
-                reason=str(fb.get("reason", "")),
-                section=tc.section,
-                lineIndex=tc.line_index,
-                correctionId=correction_id,
-            ))
         return corrections
-
     raw_list = payload["items"]
     if not isinstance(raw_list, list):
         return corrections
@@ -3067,7 +2563,7 @@ def _fact_check_optimized(
         if not claims:
             continue
         original_text = _lookup_original_text(bullet, opt_to_orig)
-        source = original_text if len(original_text) >= 6 else original_corpus
+        source = original_text if len(original_text) >= 6 and original_text in original_corpus else original_corpus
         local_corpus = "\n".join(filter(None, [source, user_evidence_corpus]))
         unverified = [c for c in claims if not _verify_claim(c, local_corpus)]
         evidence_snippets = [c["value"] for c in claims if c not in unverified]
@@ -3089,6 +2585,26 @@ def _fact_check_optimized(
     unverified_indices = {fc.bullet_index for fc in fact_checks if not fc.passed}
     filtered_lines = [line for idx, line in enumerate(lines) if idx not in unverified_indices]
     return fact_checks, filtered_lines
+
+
+def _audit_facts(engine: NarrativeEngine, markdown: str, source: str, confirmations: list[dict],
+                 checks: list[ResumeFactCheck], warnings: list[str]) -> None:
+    semantic = audit_draft(engine, markdown, source, confirmations, warnings)
+    if semantic is None:
+        warnings.append("未能完成语义事实复核，仅执行规则校验。请核对职责、成果及技术熟练度。")
+        return
+    by_line = {check.bullet_index: check for check in checks}
+    for issue in semantic:
+        existing = by_line.get(issue.bullet_index)
+        if existing:
+            existing.message += "；" + issue.message
+            existing.risk_level = "high"
+            existing.unverified_snippets = _unique([*existing.unverified_snippets, *issue.unverified_snippets])
+            # A lexical match is insufficient to restore a semantically disputed claim.
+            existing.original_text = ""
+        else:
+            by_line[issue.bullet_index] = issue
+            checks.append(issue)
 
 
 def _iter_auto_delivery_events(
@@ -3115,11 +2631,36 @@ def _iter_auto_delivery_events(
         else:
             drop_indices.add(fc.bullet_index)
 
+    # Removing a project heading alone would attach its bullets to the preceding project.
+    for i in list(drop_indices):
+        match = re.match(r"^(#{1,6})\s", lines[i])
+        if not match:
+            continue
+        level = len(match[1])
+        if level == 1:
+            lines[i] = f"# {optimized_resume.title}"
+            drop_indices.discard(i)
+            continue
+        for j in range(i + 1, len(lines)):
+            if re.match(rf"^#{{1,{level}}}\s", lines[j]):
+                break
+            drop_indices.add(j)
     candidate_markdown = "\n".join(line for idx, line in enumerate(lines) if idx not in drop_indices)
     remaining_checks, clean_lines = _fact_check_optimized(
         candidate_markdown, original_corpus, user_evidence_corpus=user_evidence_corpus,
     )
-    cleaned_markdown = _apply_typo_fixes("\n".join(clean_lines), typo_checks) if typo_checks else "\n".join(clean_lines)
+    # A blocked claim may have been the section's only content.
+    delivered = []
+    has_body = False
+    for line in reversed(clean_lines):
+        if re.match(r"^##\s", line):
+            if not has_body:
+                continue
+            has_body = False
+        elif line.strip():
+            has_body = True
+        delivered.append(line)
+    cleaned_markdown = _apply_typo_fixes("\n".join(reversed(delivered)), typo_checks)
     cleaned_markdown, _ = _final_review(cleaned_markdown)
     final_resume = ResumeVariant(title=optimized_resume.title, markdown=cleaned_markdown)
 
@@ -3136,7 +2677,7 @@ def _iter_auto_delivery_events(
         engine, initial_warnings, structured, jd, gap, kept_modifications, final_resume,
     )
     quality_checks = [
-        f"已拦截或恢复原句 {reverted_count + len(remaining_checks) + len(drop_indices)} 处证据不足表达。" if (reverted_count or remaining_checks or drop_indices) else "所有保留的事实声明均找到对应依据。",
+        f"已拦截或恢复原句 {reverted_count + len(remaining_checks) + len(drop_indices)} 处证据不足表达。" if (reverted_count or remaining_checks or drop_indices) else "本轮检查未发现需要拦截的表述，投递前请核对实际经历。",
         *quality_checks,
     ][:6]
     all_trace = [*trace, ats_step, finalize_step]
@@ -3514,7 +3055,7 @@ def _quality_checks(
 ) -> list[str]:
     checks = [
         "已使用标准 Markdown 标题和项目符号，避免复杂表格，便于 ATS 解析。",
-        "未新增未经原文支持的数字结果；缺失量化指标保留为进一步建议。",
+        "请对照原始材料核实数字、项目归属与职责范围。",
     ]
     checks.extend(review_checks)
     if gap.weak_expressions:
@@ -3635,6 +3176,11 @@ def iter_resume_events(request: ResumeRequest) -> Iterator[tuple[str, TraceStep 
 
 def _iter_draft_events(request: ResumeRequest) -> Iterator[tuple[str, TraceStep | ResumeResponse]]:
     """Draft phase: generate base + targeted resumes and review items, but no final optimized resume."""
+    candidate = request.candidate.model_copy(update={
+        "target_role": normalize_target_role(request.candidate.target_role),
+        "name": normalize_resume_title(request.candidate.name),
+    })
+    request = request.model_copy(update={"candidate": candidate})
     engine = NarrativeEngine()
     initial_warnings = engine.warnings()
     parse_warnings = list(initial_warnings)
@@ -3681,15 +3227,51 @@ def _iter_draft_events(request: ResumeRequest) -> Iterator[tuple[str, TraceStep 
         )
         parse_source = "tool"
     structured = _merge_user_supplements(StructuredResume.model_validate(raw_structured), request.user_supplements)
+    structured = structured.model_copy(update={
+        "headline": normalize_resume_title(structured.headline),
+        "summary": normalize_role_terms(structured.summary),
+    })
     if request.plan_mode != "off":
         structured = structured.model_copy(update={
             "projects": [line for line in structured.projects if line != "补充与你目标岗位最相关的项目成果。"],
         })
+    # Preserve evidence separately from generated summaries and proposed edits.
+    source = (request.resume_text or "").strip() or structured.model_dump_json()
+    confirmations = [c.model_dump(by_alias=True) for c in request.clarifications if c.answer.strip()]
+    confirmations.extend({"answer": line} for line in _supplement_project_lines(request.user_supplements))
+    parse_step = _completed_step("resume.parse", "完成简历解析，抽取教育、技能、项目、实习经历等结构化数据。", parse_warnings)
+    parse_step.tool_calls = [PARSE_RESUME_TOOL.name]
+    parse_step.metadata = {
+        "parseSource": parse_source,
+        "reviewSessionId": review_session_id,
+        "resumeSnapshot": {
+            "phase": "parsed",
+            "title": structured.headline or request.candidate.target_role or "简历",
+            "structuredSummary": {
+                "headline": structured.headline,
+                **{name: len(value) for name, value in structured.model_dump().items() if isinstance(value, list)},
+            },
+        },
+    }
+    yield "trace", parse_step
+    yield "trace", _running_step("resume.semantic_review", "正在检查措辞、职责归属和原文中的事实冲突。")
+    review = review_source(engine, structured, source, request.clarifications,
+                           interactive=request.plan_mode in {"preview", "chat"})
+    structured = review.resume
+    initial_warnings.extend(review.warnings)
+    semantic_step = _completed_step(
+        "resume.semantic_review",
+        f"更新 {len(review.changes)} 条表述，整理 {len(review.questions)} 个事实问题。",
+        review.warnings,
+    )
+    yield "trace", semantic_step
     outline = build_resume_outline(
         request.resume_text,
         request.candidate,
-        None if parse_source == "tool" else structured,
+        None if parse_source == "tool" and not review.changes else structured,
     )
+    if any(change.section == "headline" for change in review.changes):
+        outline.title = normalize_resume_title(structured.headline)
     clarification_modifications: list[ResumeModification] = []
     if request.clarifications:
         structured, outline, evidence_lines, clarification_modifications = _apply_clarifications(
@@ -3701,31 +3283,6 @@ def _iter_draft_events(request: ResumeRequest) -> Iterator[tuple[str, TraceStep 
                 "structured_resume": structured,
                 "structured_resume_edited": True,
             })
-    parse_step = TraceStep(
-        step="resume.parse",
-        status="fallback" if parse_warnings else "completed",
-        summary="完成简历解析，抽取教育、技能、项目、实习经历等结构化数据。",
-        toolCalls=[PARSE_RESUME_TOOL.name],
-        warnings=parse_warnings,
-        metadata={
-            "parseSource": parse_source,
-            "reviewSessionId": review_session_id,
-            "resumeSnapshot": {
-                "phase": "parsed",
-                "title": structured.headline or request.candidate.target_role or "简历",
-                "structuredSummary": {
-                    "headline": structured.headline,
-                    "skills": len(structured.skills or []),
-                    "education": len(structured.education or []),
-                    "projects": len(structured.projects or []),
-                    "experience": len(structured.experience or []),
-                    "internships": len(structured.internships or []),
-                },
-            },
-        },
-    )
-    yield "trace", parse_step
-
     # 2. resume.jd_parse
     yield "trace", _running_step("resume.jd_parse", "正在解析目标岗位 JD（含 JobSnapshot 全文），识别硬性技能、加分项与关键词。")
     auto_job_snapshot, external_jd_warnings = _auto_external_job_snapshot(structured, request)
@@ -3787,6 +3344,11 @@ def _iter_draft_events(request: ResumeRequest) -> Iterator[tuple[str, TraceStep 
     plan: list[str] = []
     if request.plan_mode in {"preview", "chat"}:
         plan, questions = _optimization_plan(structured, outline, jd, gap, missing_project_req)
+        if review.questions:
+            plan.insert(0, "先核实原文中的疑点，跳过的问题不视为已确认")
+            anchors = {q.anchor_text for q in review.questions}
+            questions = [*review.questions, *(q for q in questions if q.request_type != "plan"
+                                             and q.anchor_text not in anchors)]
         needs_user_input = [q for q in questions if request.plan_mode == "preview" or q.request_type != "plan"]
     elif missing_project_req and request.plan_mode != "continue":
         needs_user_input.append(missing_project_req)
@@ -3797,7 +3359,7 @@ def _iter_draft_events(request: ResumeRequest) -> Iterator[tuple[str, TraceStep 
     yield "trace", input_gate_step
 
     initial_trace = [
-        parse_step, *([external_step] if external_step else []), jd_step,
+        parse_step, semantic_step, *([external_step] if external_step else []), jd_step,
         gap_step, base_render_step, input_gate_step,
     ]
     if needs_user_input:
@@ -3810,7 +3372,8 @@ def _iter_draft_events(request: ResumeRequest) -> Iterator[tuple[str, TraceStep 
                 "targetRole": request.candidate.target_role, "targetJobId": request.target_job_id,
                 "jobSnapshot": request.job_snapshot, "editInstructions": request.edit_instructions,
             } if request.plan_mode == "chat" else None,
-            trace=initial_trace, warnings=[*external_jd_warnings, *engine.warnings()],
+            trace=initial_trace, warnings=[*review.warnings, *external_jd_warnings, *engine.warnings()],
+            modifications=review.changes,
         )
         return
 
@@ -3829,9 +3392,10 @@ def _iter_draft_events(request: ResumeRequest) -> Iterator[tuple[str, TraceStep 
 
     # 6. resume.rewrite — build optimized resume with sections capture for finalize
     yield "trace", _running_step("resume.rewrite", "正在使用动作动词、技术栈和结果表达重写简历内容。")
-    optimized_resume, modifications, review_items, raw_sections = _build_optimized_resume_with_sections(
+    optimized_resume, modifications, review_items, _ = _build_optimized_resume_with_sections(
         engine, request, structured, outline, jd,
     )
+    modifications.extend(review.changes)
     modifications.extend(clarification_modifications)
     rewrite_step = _completed_step("resume.rewrite", f"完成内容优化，生成 {len(modifications)} 条修改说明。")
     rewrite_step.metadata = {
@@ -3861,8 +3425,9 @@ def _iter_draft_events(request: ResumeRequest) -> Iterator[tuple[str, TraceStep 
         enrichments = _enrich_vague_content(engine, vague_checks, structured, jd, optimized_resume.markdown)
         for enrichment in enrichments:
             if request.auto_review:
-                optimized_resume.markdown = optimized_resume.markdown.replace(enrichment.original, enrichment.enriched)
-                raw_sections = [line.replace(enrichment.original, enrichment.enriched) for line in raw_sections]
+                optimized_resume.markdown = _edit_line(
+                    optimized_resume.markdown, enrichment.line_index, enrichment.original, enrichment.enriched,
+                )
             else:
                 review_items.append(ResumeReviewItem(
                     id=enrichment.enrichment_id,
@@ -3884,7 +3449,7 @@ def _iter_draft_events(request: ResumeRequest) -> Iterator[tuple[str, TraceStep 
     yield "trace", enrich_step
 
     # 6.7. resume.tone_check — detect and auto-correct arrogant/boastful/unprofessional tone
-    # Corrections are applied directly (tone fixes don't change facts, no review needed).
+    # Every applied suggestion goes through the same final evidence check.
     yield "trace", _running_step("resume.tone_check", "正在检测并修正简历中的自大/自夸/不专业语气。")
     tone_checks = _detect_tone_issues(engine, optimized_resume.markdown, structured)
     tone_corrections: list[ResumeToneCorrection] = []
@@ -3892,21 +3457,20 @@ def _iter_draft_events(request: ResumeRequest) -> Iterator[tuple[str, TraceStep 
         tone_corrections = _correct_tone_issues(
             engine, tone_checks, structured, jd, optimized_resume.markdown,
         )
+        applied = []
         for correction in tone_corrections:
-            # Apply the correction directly to the markdown
-            if correction.original and correction.corrected:
-                optimized_resume.markdown = optimized_resume.markdown.replace(
-                    correction.original, correction.corrected,
-                )
-                # Also update raw_sections for consistency in finalize phase
-                for i, sec in enumerate(raw_sections):
-                    if correction.original in sec:
-                        raw_sections[i] = sec.replace(correction.original, correction.corrected)
+            updated = _edit_line(optimized_resume.markdown, correction.line_index,
+                                 correction.original, correction.corrected)
+            if updated == optimized_resume.markdown:
+                continue
+            optimized_resume.markdown = updated
+            applied.append(correction)
             modifications.append(ResumeModification(
                 original=correction.original,
                 optimized=correction.corrected,
                 reason=correction.reason,
             ))
+        tone_corrections = applied
     tone_step = _completed_step(
         "resume.tone_check",
         f"语气检测完成：修正 {len(tone_corrections)} 处不当表述。",
@@ -3919,16 +3483,7 @@ def _iter_draft_events(request: ResumeRequest) -> Iterator[tuple[str, TraceStep 
 
     # 7. resume.fact_check
     yield "trace", _running_step("resume.fact_check", "正在校验优化内容的事实真实性。")
-    original_corpus = " ".join([
-        request.resume_text or "",
-        structured.summary,
-        " ".join(structured.skills),
-        " ".join(structured.education),
-        " ".join(structured.projects),
-        " ".join(structured.experience),
-        " ".join(structured.internships),
-        " ".join(_supplement_project_lines(request.user_supplements)),
-    ])
+    original_corpus = "\n".join([source, *(c["answer"] for c in confirmations)])
     # Build mapping from optimized text back to original text for better
     # fact-check display — shows users what their original text actually said.
     opt_to_orig: dict[str, str] = {}
@@ -3940,11 +3495,12 @@ def _iter_draft_events(request: ResumeRequest) -> Iterator[tuple[str, TraceStep 
     for enrichment in enrichments:
         if enrichment.enriched not in opt_to_orig:
             opt_to_orig[enrichment.enriched] = enrichment.original
-    user_evidence_corpus = "\n".join(c.answer for c in request.clarifications if c.answer.strip())
+    user_evidence_corpus = "\n".join(c["answer"] for c in confirmations)
     fact_checks, _filtered_lines = _fact_check_optimized(
         optimized_resume.markdown, original_corpus, opt_to_orig=opt_to_orig,
         user_evidence_corpus=user_evidence_corpus,
     )
+    _audit_facts(engine, optimized_resume.markdown, source, confirmations, fact_checks, initial_warnings)
     if fact_checks and not request.auto_review:
         for fc in fact_checks:
             if not fc.passed:
@@ -3972,11 +3528,11 @@ def _iter_draft_events(request: ResumeRequest) -> Iterator[tuple[str, TraceStep 
     yield "trace", fact_step
 
     # 8. resume.typo_check
-    yield "trace", _running_step("resume.typo_check", "正在进行错别字与异常字形检测。")
+    yield "trace", _running_step("resume.typo_check", "正在检查字形与重复标点。")
     typo_checks = _detect_typos(optimized_resume.markdown)
     typo_step = _completed_step(
         "resume.typo_check",
-        f"错别字检测完成：发现 {len(typo_checks)} 处问题，已自动修复 {sum(1 for c in typo_checks if c.auto_fixed)} 处。",
+        f"格式检查完成：发现 {len(typo_checks)} 处问题，已自动修复 {sum(1 for c in typo_checks if c.auto_fixed)} 处。",
     )
     yield "trace", typo_step
 
@@ -4002,6 +3558,8 @@ def _iter_draft_events(request: ResumeRequest) -> Iterator[tuple[str, TraceStep 
 
     # ── Store draft state for finalize phase ──
     _store_draft_state(review_session_id, {
+        "source_evidence": source,
+        "confirmations": confirmations,
         "structured": structured.model_dump(by_alias=True),
         "jd": jd.model_dump(by_alias=True),
         "gap": gap.model_dump(by_alias=True),
@@ -4050,7 +3608,7 @@ def _iter_draft_events(request: ResumeRequest) -> Iterator[tuple[str, TraceStep 
         )
         trace.extend([ats_step, finalize_step])
 
-    all_warnings = [*external_jd_warnings, *engine.warnings()]
+    all_warnings = _unique([*initial_warnings, *external_jd_warnings, *engine.warnings()])
     yield "result", ResumeResponse(
         status=status,
         structuredResume=structured,
@@ -4113,7 +3671,7 @@ def _iter_final_report(
         ),
         fallback=lambda: "\n".join(fallback_suggestions),
     )
-    all_warnings = engine.warnings()
+    all_warnings = _unique([*initial_warnings, *engine.warnings()])
     generate_warnings = [warning for warning in all_warnings if warning not in initial_warnings]
     suggestions = _parse_suggestions(generated_suggestions, fallback_suggestions)
     _, review_checks = _final_review(optimized_resume.markdown)
@@ -4235,18 +3793,11 @@ def _iter_finalize_events(request: ResumeRequest) -> Iterator[tuple[str, TraceSt
     for d in request.review_decisions:
         if d.decision == "supplement" and (d.supplement_text or "").strip():
             finalize_supplement_texts.append(d.supplement_text.strip())
-    original_corpus = " ".join([
-        original_resume_text,
-        structured.summary,
-        " ".join(structured.skills),
-        " ".join(structured.education),
-        " ".join(structured.projects),
-        " ".join(structured.experience),
-        " ".join(structured.internships),
-        " ".join(_supplement_project_lines(request.user_supplements)),
-        " ".join(draft_supplement_texts),
-        " ".join(finalize_supplement_texts),
-    ])
+    source = draft_state.get("source_evidence") or original_resume_text or structured.model_dump_json()
+    confirmations = [*draft_state.get("confirmations", []),
+                     *({"answer": text} for text in [*draft_supplement_texts, *finalize_supplement_texts,
+                                                      *_supplement_project_lines(request.user_supplements)])]
+    original_corpus = "\n".join([source, *(c["answer"] for c in confirmations)])
     # Build opt→orig mapping from modifications for fact-check display
     opt_to_orig: dict[str, str] = {}
     for m in modifications:
@@ -4255,6 +3806,7 @@ def _iter_finalize_events(request: ResumeRequest) -> Iterator[tuple[str, TraceSt
     fact_checks, _filtered_lines = _fact_check_optimized(
         optimized_resume.markdown, original_corpus, opt_to_orig=opt_to_orig,
     )
+    _audit_facts(engine, optimized_resume.markdown, source, confirmations, fact_checks, initial_warnings)
     # ── Dedup new fact_check items against already-processed decisions ──
     resolved_fact_ids: set[str] = {
         str(item)
@@ -4315,14 +3867,14 @@ def _iter_finalize_events(request: ResumeRequest) -> Iterator[tuple[str, TraceSt
     yield "trace", fact_step
 
     # ── 8. resume.typo_check ──
-    yield "trace", _running_step("resume.typo_check", "正在进行错别字与异常字形检测。")
+    yield "trace", _running_step("resume.typo_check", "正在检查字形与重复标点。")
     typo_checks = _detect_typos(optimized_resume.markdown)
     if typo_checks:
         corrected = _apply_typo_fixes(optimized_resume.markdown, typo_checks)
         optimized_resume = ResumeVariant(title=optimized_resume.title, markdown=corrected)
     typo_step = _completed_step(
         "resume.typo_check",
-        f"错别字检测完成：发现 {len(typo_checks)} 处问题，已自动修复 {sum(1 for c in typo_checks if c.auto_fixed)} 处。",
+        f"格式检查完成：发现 {len(typo_checks)} 处问题，已自动修复 {sum(1 for c in typo_checks if c.auto_fixed)} 处。",
     )
     typo_step.metadata = {
         "resumeSnapshot": {
@@ -4337,7 +3889,7 @@ def _iter_finalize_events(request: ResumeRequest) -> Iterator[tuple[str, TraceSt
     ats_keywords, quality_checks, suggestions, ats_step, finalize_step = yield from _iter_final_report(
         engine, initial_warnings, structured, jd, gap, modifications, optimized_resume,
     )
-    all_warnings = engine.warnings()
+    all_warnings = _unique([*initial_warnings, *engine.warnings()])
 
     unresolved_review = [
         ri for ri in remaining_review

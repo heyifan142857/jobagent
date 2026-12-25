@@ -1,3 +1,6 @@
+import { ResumeQualityNotes } from '@/features/resume/components/ResumeQualityNotes';
+import { PdfExportButton } from '@/features/resume/components/PdfExportButton';
+import type { PdfOptions } from '@/lib/api';
 import { ResumeQuestions } from './ResumeQuestions';
 import { exportResume, generateResumeStream } from '@/lib/api';
 import type { MessageMeta } from '@/lib/chatContext';
@@ -178,12 +181,12 @@ function ResumeBubbleSection({
   const [finalizing, setFinalizing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function handleExport(format: 'DOCX' | 'PDF') {
+  async function handleExport(format: 'DOCX' | 'PDF', options?: PdfOptions) {
     if (!variant) return;
     setExporting(format);
     setError(null);
     try {
-      const { blob, fileName } = await exportResume({ title: variant.title, markdown: variant.markdown, format });
+      const { blob, fileName } = await exportResume({ title: variant.title, markdown: variant.markdown, format, ...options });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -192,8 +195,8 @@ function ResumeBubbleSection({
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
-    } catch {
-      setError('导出失败，请稍后重试。');
+    } catch (error) {
+      setError(error instanceof Error ? error.message : '导出失败，请稍后重试。');
     } finally {
       setExporting(null);
     }
@@ -305,6 +308,7 @@ function ResumeBubbleSection({
         </button>
       )}
 
+      <ResumeQualityNotes result={resumeData} />
       {showChanges && modifications.length > 0 && (
         <div className="ja-detail-in mt-3 space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
           {modifications.slice(0, 8).map((item, index) => (
@@ -333,10 +337,8 @@ function ResumeBubbleSection({
           <Download className="size-3.5" />
           {exporting === 'DOCX' ? '导出中…' : 'DOCX'}
         </Button>
-        <Button size="sm" variant="outline" disabled={exporting !== null} onClick={() => void handleExport('PDF')}>
-          <Download className="size-3.5" />
-          {exporting === 'PDF' ? '导出中…' : 'PDF'}
-        </Button>
+        <PdfExportButton disabled={exporting !== null} busy={exporting === 'PDF'}
+            onExport={(options) => void handleExport('PDF', options)} />
         <Button size="sm" variant="ghost" onClick={() => onNavigate('generate_resume', msg)}>
           <FileText className="size-3.5" />
           完整简历

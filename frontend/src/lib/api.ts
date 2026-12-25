@@ -603,7 +603,13 @@ export async function rewriteReviewItem(payload: { reviewSessionId: string; item
   );
 }
 
-export async function exportResume(payload: { title: string; markdown: string; format: 'DOCX' | 'PDF' }) {
+export type PdfOptions = {
+  pdfFont?: 'sans' | 'wenkai';
+  pdfSize?: number;
+  pdfMargin?: number;
+};
+
+export async function exportResume(payload: PdfOptions & { title: string; markdown: string; format: 'DOCX' | 'PDF' }) {
   const response = await apiFetch(`${API_BASE}/api/resumes/export`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

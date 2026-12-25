@@ -573,5 +573,8 @@ class UpdateInterviewApiPayload(AppModel):
 class ExportResumeApiPayload(AppModel):
     """POST /api/resumes/{id}/export"""
     format: str = "docx"
+    pdf_font: Literal["sans", "wenkai"] = Field("sans", alias="pdfFont")
+    pdf_size: Literal[10, 11, 12] | None = Field(None, alias="pdfSize")
+    pdf_margin: Literal[12, 18, 24] = Field(18, alias="pdfMargin")
     title: str = ""
     markdown: str = ""

@@ -55,6 +55,25 @@ describe('InterviewPage', () => {
     clearSessionFiles();
   });
 
+  it('从简历共创进入面试时使用当前稿，清除旧简历及补充说明', async () => {
+    sessionStorage.setItem('jobagent:interview:manualResumeText', JSON.stringify('旧简历'));
+    sessionStorage.setItem('jobagent:interview:notes', JSON.stringify('旧补充'));
+    fetchMock.mockImplementation((input) =>
+      requestUrl(input).includes('/api/interviews/start/stream')
+        ? ndjsonResponse([])
+        : jsonResponse(requestUrl(input).includes('/api/jobs') ? jobsPayload : []),
+    );
+    renderWithRouter(<ChatProvider><InterviewPage /></ChatProvider>, {
+      routerProps: { initialEntries: [{
+        pathname: '/interview',
+        state: { fromResume: true, targetRole: '产品经理', resumeText: '刚编辑的简历' },
+      }] },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: '开始模拟面试' }));
+    const call = fetchMock.mock.calls.find(([input]) => requestUrl(input).includes('/api/interviews/start/stream'));
+    expect(requestBody<{ resumeText: string }>(call?.[1]).resumeText).toBe('刚编辑的简历');
+  });
+
   it('starts interview and submits answer', async () => {
     let uploadCalls = 0;
 

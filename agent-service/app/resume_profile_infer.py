@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .target_role_normalize import REJECT_MARKERS
+from .target_role_normalize import REJECT_MARKERS, normalize_role_terms
 
 
 def clean_summary_text(text: str) -> str:
@@ -35,7 +35,7 @@ def _short_role_label(text: str, fe_in_text: bool, be_in_text: bool) -> str:
 
 
 def normalize_target_role(value: Any, *, fallback: str = "") -> str:
-    text = clean_summary_text(value)
+    text = normalize_role_terms(clean_summary_text(value))
     if not text:
         return fallback
     if len(text) > 80:

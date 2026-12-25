@@ -2,7 +2,7 @@
 
 ## 概述
 
-简历优化是 JobAgent 的核心能力之一。独立简历页采用 **理解（解析 + JD + 差距分析）→ 计划与针对性追问 → 用户确认事实证据 → 改写与表达处理 → 事实守卫与自动终检 → 宽屏交付** 的流水线；对话内 Agent 基于活动简历稿续改，缺少项目事实时先在消息中追问。
+简历优化是 JobAgent 的核心能力之一。独立简历页采用 **理解（解析 + JD + 差距分析）→ 计划与针对性追问 → 用户确认事实证据 → 改写与表达处理 → 事实守卫与自动终检 → 宽屏交付** 的流水线；对话内 Agent 基于活动简历稿续改，存在事实疑点或缺少项目细节时先在消息中追问。
 
 区别于岗位匹配的"人→岗"评分，简历优化聚焦内容表达与真实证据。后端同时保留 `planMode="off"`、`autoReview=false` 及 `phase="finalize"` 的手动两阶段接口能力，用于兼容历史草稿和外部调用，但独立简历页与对话 Agent 默认不再走逐条手动审阅。
 
@@ -30,18 +30,19 @@
 输入: ResumeRequest { candidate, resumeText, targetJobId, structuredResume, phase="draft" }
   │
   ├── 1. resume.parse ────────── 简历结构化解析
+  ├── 1.1 resume.semantic_review ── 语义校对与事实澄清
   ├── 2. resume.jd_parse ─────── 目标岗位 JD 分析
   │     └── 前置自动检索 resume.external_jd（上下文中无岗位信息时触发）
   ├── 3. resume.gap_analysis ──── 简历与 JD 的多维匹配差距分析
-  ├── 4. resume.base_render ───── 基础版简历（纯格式清洗）
-  ├── 4.1 resume.user_input_gate ── 缺项目时返回基础版预览和 needs_input
+  ├── 4. resume.base_render ───── 基础版简历（结构与格式整理）
+  ├── 4.1 resume.user_input_gate ── 合并事实与项目问题，按模式决定是否暂停
   ├── 5. resume.targeted_render ── 定制版简历（基于 JD 排序调整）
   ├── 6. resume.rewrite ───────── 优化版简历（LLM 重写 + 修改说明）
   ├── 7. resume.vague_detect ──── 模糊/空泛表述检测
   ├── 8. resume.enrich ────────── 模糊表述的具体化丰富建议
   ├── 9. resume.tone_check ────── 自大/自夸/不专业语气检测与自动修正
   ├── 10. resume.fact_check ────── 优化内容的事实真实性校验
-  ├── 11. resume.typo_check ───── 错别字与异常字形检测
+  ├── 11. resume.typo_check ───── 字形与标点检测
   └── 无待审阅项，或 autoReview=true 时直接执行终版处理（事实回退/删除 + resume.ats + resume.finalize）
        │
        └── 输出: ResumeResponse(status="needs_review" | "needs_input" | "completed")
@@ -56,7 +57,7 @@
   ├── 1. resume.parse ────────── 从草稿会话恢复已解析简历
   ├── 2. resume.rewrite ──────── 应用用户审阅决策，重新组装优化版简历
   ├── 3. resume.fact_check ────── 重新校验终版事实真实性（去重已处理项）
-  ├── 4. resume.typo_check ────── 重新检测并修复错别字
+  ├── 4. resume.typo_check ────── 复查字形与标点
   ├── 5. resume.ats ──────────── 生成 ATS 关键词建议
   └── 6. resume.finalize ──────── 生成优化建议 + 最终质量检查
        │
@@ -70,7 +71,7 @@
 
 ### Stage 1: 简历解析（resume.parse）
 
-- **位置**: `agent-service/app/workflows/resume.py:3328-3385`
+- **位置**: `agent-service/app/workflows/resume.py`
 - **依赖**: `agent-service/app/domain_tools/resume.py` → `parse_resume_text()`、`build_resume_outline()`
 - **输入**: `resume_text`（原始文本）、`structured_resume`（前端传入的结构化数据）、`candidate`（候选人档案）
 - **输出**: `StructuredResume`（含 headline、summary、skills、education、projects、experience、internships）
@@ -86,11 +87,17 @@
 **关键行为**:
 - `_merge_user_supplements()` 将用户手动补充的项目经历（`user_supplements`）合并到解析结果中
 - `build_resume_outline()` 从原始文本构建非 LLM 的通用 outline（含 title、gender、birth_date、homepage、education、internships、projects、skills）
-- 即使前端传入了 `structured_resume`，只要有 `resume_text`，仍会重新执行 LLM 解析，避免沿用上传阶段可能不完整或被污染的结构化结果
+- 共创确认后以结构化稿为准，原始正文仍用于核对事实和保留技能限定语。
+
+### 语义校对与澄清（resume.semantic_review）
+
+`app/workflows/resume_quality.py` 负责模型输出校验、条目定位和语义检查。工作流调用 `review_source` 对照原文检查结构化条目。语言修改需要匹配原条目，保留关键标识与数字，并通过独立的等义复核。复核失败时保留原文。
+
+事实冲突或不确定信息通过 `ResumeUserInputRequest` 返回，字段为 `fact`。智能对话和共创工作区共用 `ResumeAnswerField` 与 `useResumeAnswers`。只有可定位的原文能作为直接候选，填写提示不能作为事实提交。答案的条目位置、原文、问题 ID 必须一致。跳过不会生成确认记录。继续生成时不重复追问。
 
 ### Stage 2: JD 解析（resume.jd_parse）
 
-- **位置**: `agent-service/app/workflows/resume.py:3388-3416`
+- **位置**: `agent-service/app/workflows/resume.py`
 - **内部函数**: `_job_description_analysis_with_llm()`（LLM 优先）→ 兜底 `_job_description_analysis()`（规则抽取）
 - **输入**: `target_job_id`、`job_snapshot`、`target_role`
 - **输出**: `JobDescriptionAnalysis`（含 requiredSkills、bonusSkills、keywords、responsibilities）
@@ -121,7 +128,7 @@
 
 ### Stage 3: 差距分析（resume.gap_analysis）
 
-- **位置**: `agent-service/app/workflows/resume.py:3419-3426`
+- **位置**: `agent-service/app/workflows/resume.py`
 - **内部函数**: `_gap_analysis_with_llm()`（LLM 优先）→ 兜底 `_gap_analysis()`（规则匹配）
 - **输入**: `StructuredResume` + `JobDescriptionAnalysis` + `resume_text`
 - **输出**: `ResumeGapAnalysis`（含 matched、missing、weakExpressions、score）
@@ -149,7 +156,7 @@
 
 ### Stage 4: 基础版简历（resume.base_render）
 
-- **位置**: `agent-service/app/workflows/resume.py:3429-3439`
+- **位置**: `agent-service/app/workflows/resume.py`
 - **内部函数**: `_build_base_resume()`
 - **行为**: 纯格式清洗，不做任何 JD 定制。将 Outline 和 StructuredResume 渲染为干净的 Markdown 结构
 - **输出**: `ResumeVariant`（含 title、markdown）
@@ -158,8 +165,8 @@
 
 独立简历页首次请求使用 `planMode="preview"`。基础版生成后立即进入信息门，返回 `status="needs_input"`，不保存生成版简历资产，也不创建审阅会话：
 
-- `optimizationPlan`（同时兼容写入 `suggestions`）给出 3-4 条简短的优化计划。
-- `needsUserInput` 一次返回最多 4 道针对性问题，而不只是单个表单。每道题包含单字段 `fields`、`question`、`hint`、`placeholder`、`anchorText`、`projectName`、`projectIndex` 与 `projectKey`。
+- `optimizationPlan` 给出本轮优化计划，同时写入 `suggestions`。
+- `needsUserInput` 优先列出最多 4 个事实疑点，再合并最多 4 个项目问题。已在事实题中出现的原文锚点会从项目问题中排除。题目通过 `fields`、`anchorText` 和 `projectKey` 标识待确认的内容。
 - 完全没有项目/实习经历时返回 `missing_project` 系列问题（项目名 → 职责 → 技术 → 结果），共享 `projectKey` 以聚合成一个新项目。
 - 已有项目时按 JD 技能命中、弱动词与结果缺失程度排序追问；例如原文含 Redis 且缺少结果时会直接追问 Redis 业务场景与效果。若无需追问则返回一个 `fields=[]` 的 `plan` 确认项。
 - 预览会在正文中给出问题对应的 `anchorText`，全屏工作区据此高亮右侧原句；工具调用与原始 trace 不在简历页展示。
@@ -174,11 +181,11 @@ structuredResume=预览返回的 structuredResume
 clarifications=[{ questionId, field, answer, projectKey, projectName, projectIndex, originalText }]
 ```
 
-后端通过 `_apply_clarifications()` 按 `projectName` / `projectIndex` / `projectKey` 把确认内容回填到 Outline 项目条目（技术栈进入 `tech_stack`，职责与结果进入 `bullets`），再执行差距分析与改写。`autoReview=true` 时不创建碎片化的审阅队列：
+`field="fact"` 的答案由 `review_source` 按字段、序号和原文校验后替换对应条目。其他项目答案由 `_apply_clarifications` 按项目名、索引或项目键回填。确认记录单独传入终稿校验。启用 `autoReview` 时，后端按以下步骤交付。
 
 - 非虚构的语句润色与表达优化直接保留；
 - 事实校验无对应证据的句子优先回退到 `opt_to_orig` 对应的原句，无法安全回退时删除；
-- 统一执行错别字修复、ATS 关键词、建议与质量检查，最终只返回 `status="completed"`，保证所有用户都拿到完整投递报告。
+- 统一执行格式检查、ATS 关键词、建议与质量检查，最终只返回 `status="completed"`，保证所有用户都拿到完整投递报告。
 
 事实校验按以下粒度执行：
 
@@ -201,14 +208,14 @@ clarifications=[{ questionId, field, answer, projectKey, projectName, projectInd
 
 ### Stage 5: 定制版简历（resume.targeted_render）
 
-- **位置**: `agent-service/app/workflows/resume.py:3442-3452`
+- **位置**: `agent-service/app/workflows/resume.py`
 - **内部函数**: `_build_targeted_resume()`
 - **行为**: JD-aware 排序调整，不做 LLM 内容改写。技能按 JD 关键词匹配度重新排序，项目按相关度排序
 - **输出**: `ResumeVariant`
 
 ### Stage 6: 优化版简历（resume.rewrite）
 
-- **位置**: `agent-service/app/workflows/resume.py:3455-3468`
+- **位置**: `agent-service/app/workflows/resume.py`
 - **内部函数**: `_build_optimized_resume_with_sections()`
 - **行为**: 这是**计算最密集**的阶段，使用 `ThreadPoolExecutor`（4 个工作线程）并行调用 LLM 重写各板块
 
@@ -223,7 +230,7 @@ clarifications=[{ questionId, field, answer, projectKey, projectName, projectInd
 
 **LLM 改写原则**:
 - 使用「动作动词 + 技术/职责 + 结果」句式
-- 弱化"参与、协助、负责、完成"等空泛开头
+- 写明具体动作，同时保留参与、协助、负责等职责边界
 - **必须保留原文已有数字指标**
 - **不得新增**未给出的数字、公司、奖项或经历
 - 注意语气谦虚客观，避免自夸或贬低
@@ -232,19 +239,11 @@ clarifications=[{ questionId, field, answer, projectKey, projectName, projectInd
 1. `_polish_markdown_with_llm()` — LLM 终稿润色，要求保持原有标题结构和事实边界
 2. `_final_review()` — 确定性后处理：修正兼容字符、重复标点、越界加粗、占位符
 
-**启发式改写兜底**（`_rewrite_bullet`）:
-
-内置针对后端开发常见场景的规则（约 20 条），包括：
-- Redis 缓存 → "使用 Redis 缓存商品详情页数据，提升高并发访问处理能力"
-- RabbitMQ/消息队列 → "引入 RabbitMQ 消息队列..."
-- Nginx + Tomcat → "使用 Nginx 反向代理并搭建 Tomcat 集群，缓解前台页面高并发访问压力"
-- 需求分析 → "拆解 X 需求并设计技术方案..."
-- 电商购物系统 → "负责电商购物系统架构设计与后端开发..."
-- 通用改写 → `_rewrite_action()` + 内容 + `_rewrite_result()` 拼接
+模型不可用时保留原句或已有描述。技能名本身不能证明实践经验，项目名也不能证明具体职责。原文没有简介时可仅展示求职方向。
 
 ### Stage 6.5: 模糊表述检测（resume.vague_detect）
 
-- **位置**: `agent-service/app/workflows/resume.py:3471-3478`
+- **位置**: `agent-service/app/workflows/resume.py`
 - **内部函数**: `_detect_vague_content()`（LLM 优先）→ 兜底 `_detect_vague_heuristic()`
 - **输入**: 优化后简历 Markdown
 - **输出**: `list[ResumeVagueCheck]`
@@ -262,22 +261,21 @@ clarifications=[{ questionId, field, answer, projectKey, projectName, projectInd
 
 ### Stage 6.6: 丰富化（resume.enrich）
 
-- **位置**: `agent-service/app/workflows/resume.py:3481-3504`
+- **位置**: `agent-service/app/workflows/resume.py`
 - **内部函数**: `_enrich_vague_content()`
 - **输入**: 上一步的 `VagueCheck` 列表
 - **输出**: `list[ResumeEnrichment]`
 
 **关键行为**:
-- 仅按原句改写，丢弃 `fabricatedDetails` 非空的建议
-- 以 `reviewType: "enrichment"` 的 `ResumeReviewItem` 加入审阅队列
-- **必须用户审阅确认**后才能保留，不接受自动应用
-- 风险等级固定为 `medium`
+- 按原句改写，丢弃 `fabricatedDetails` 非空的建议
+- 自动模式只在可定位的原句上应用建议，随后统一校验事实。
+- 手动模式把建议作为 `reviewType="enrichment"` 的审阅项交给用户。
 
 ### Stage 6.7: 语气检查与修正（resume.tone_check）
 
-- **位置**: `agent-service/app/workflows/resume.py:3508-3538`
+- **位置**: `agent-service/app/workflows/resume.py`
 - **内部函数**: `_detect_tone_issues()`（LLM 优先）→ 兜底 `_detect_tone_heuristic()` → `_correct_tone_issues()`
-- **行为**: 与 enrich/fact_check 不同，语气修正是**直接自动应用**的（不改变事实，无需用户审阅）
+- 语气修正按原文定位，应用后进入事实复核。模型不可用时保留原句。
 
 **启发式检测的 6 类语气问题**:
 
@@ -290,59 +288,27 @@ clarifications=[{ questionId, field, answer, projectKey, projectName, projectInd
 | `entitled` | "大材小用"、"不被重视"、"怀才不遇"、"屈才" |
 | `self_aggrandizement` | "看过我 GitHub"、"都知道"、"公认的"、"不服来辩" |
 
-**修正方式**:
-- 对 `optimized_resume.markdown` 直接做字符串替换
-- 同时更新 `raw_sections` 以保持终版阶段的一致性
-- 每处修正添加一条 `ResumeModification`（original → optimized + reason）
-- 修正顺序按匹配模式的 specificity 排序（最具体先匹配）
+按行号和原句定位语气建议。行号不匹配时仅允许唯一匹配，不跨项目全局替换。修改结果进入统一事实校验。
 
-### Stage 7: 事实校验（resume.fact_check）
+### 事实校验（resume.fact_check）
 
-- **位置**: `agent-service/app/workflows/resume.py:3541-3590`
-- **内部函数**: `_fact_check_optimized()`
-- **输入**: 优化后 Markdown + 原始语料（resume_text + 结构化字段 + user_supplements）+ opt→orig 映射
-- **输出**: `list[ResumeFactCheck]`
+草稿与终稿共用两层检查。证据来自原始正文及用户确认、补充的内容。只有未提供原始正文时才使用结构化输入作为核对基准。岗位要求和改写建议不属于证据。
 
-**校验流程**:
+1. `_fact_check_optimized` 对照数值、单位、技术名及定性声明。
+2. `audit_draft` 独立比较带行号的稿件、原文与确认记录，检查职责升级、否定丢失、估算变确定值、成果错配等。模型必须给出行号和问题原句，定位失败保留该行并标记警告。
+3. 两层检查按行合并。自动交付时回退有依据的原句，或移除无依据内容。人工审阅模式保留事实审阅队列。模型不可用时明确提示仅执行规则检查。
 
-1. 构建原始语料库（拼接 resume_text、structured 所有字段、user_supplements）
-2. 从优化后 Markdown 中逐行提取 claims：
-   - 数字指标（百分比、QPS、时间、数量等）
-   - 技术栈声明（如 "使用 Redis 实现..."）
-   - 改进型声明（"提升了...""降低了..."）
-   - 定性声明（"深有研究""精通"）
-3. 对每个 claim，在原始语料中搜索证据：
-   - **有证据**: passed=true
-   - **无证据**: 判断风险等级
-4. 风险等级判定：
-   - `HIGH`: 与原始语料存在**矛盾**（如原文说 Python，优化后改为 Java）
-   - `MEDIUM`: 无法在原始语料中验证的润色/扩展
-   - `LOW`: 可验证但证据不充分
-5. 未通过的校验以 `reviewType: "fact_check"` 的 `ResumeReviewItem` 加入审阅队列
+检查只能判断内容与输入材料是否一致，无法独立证明实际经历。
 
-**opt→orig 映射**:
-构建 `optimized_text → original_text` 映射表，使前端能在审阅卡片中同时展示"优化后的表述"和"原始表述"，帮助用户判断事实变化。
+### 格式检查（resume.typo_check）
 
-### Stage 8: 错别字检测（resume.typo_check）
-
-- **位置**: `agent-service/app/workflows/resume.py:3593-3599`
-- **内部函数**: `_detect_typos()`
-- **输入**: 优化后 Markdown
-- **输出**: `list[ResumeTypoCheck]`
-
-**检测范围**:
-- 常见技术名称拼写错误（`Mysql`→`MySQL`、`Springboot`→`Spring Boot`、`Javascript`→`JavaScript`）
-- 中文错别字
-- 全角/半角兼容字符问题
-- 重复标点
-- 重复单词
-- 自动修复标为 `auto_fixed=true`，前端展示修复记录
+`_detect_typos` 仅处理字形和重复标点，语境相关的错字交给语义校对。
 
 ---
 
 ## 草稿会话存储
 
-- **位置**: `agent-service/app/workflows/resume.py:1586-1616`
+- **位置**: `agent-service/app/workflows/resume.py`
 - **机制**: 模块级内存字典 `_draft_sessions: dict[str, dict]`
 - **键**: `reviewSessionId`（UUID hex[:12]）
 - **TTL**: 3600 秒（1 小时）
@@ -392,7 +358,7 @@ clarifications=[{ questionId, field, answer, projectKey, projectName, projectInd
 
 ### 决策应用流程（`_apply_review_decisions`）
 
-- **位置**: `agent-service/app/workflows/resume.py:1666-1820`
+- **位置**: `agent-service/app/workflows/resume.py`
 - **输入**: draft_state + review_decisions + user_supplements
 - **输出**: (optimized_resume, modifications, updated_review_items, raw_sections)
 
@@ -428,11 +394,11 @@ clarifications=[{ questionId, field, answer, projectKey, projectName, projectInd
 
 | 字段 | 后端含义 | 当前前端使用方式 |
 |---|---|---|
-| `baseResume` | 纯格式清洗的基础稿 | 预览追问阶段作为右侧原始简历底稿；聊天缺项目时作参考 |
-| `targetedResume` | JD 排序调整稿 | 内部组装与旧接口兼容；新流程直出终稿时填充终稿内容 |
+| `baseResume` | 语义校对后的基础稿 | 预览追问阶段作为右侧原始简历底稿；聊天缺项目时作参考 |
+| `targetedResume` | JD 排序调整稿 | 按岗位调整排序的中间版本，终稿读取 optimizedResume |
 | `optimizedResume` | 终稿 | 仅在通过终版流程后填充；结果页、聊天卡片与导出的唯一默认稿 |
 
-- 独立页预览返回 `status="needs_input"`、`baseResume` 和 `needsUserInput`（最多 4 题），此时不保存生成资产。
+- 独立页预览返回 `status="needs_input"`、`baseResume` 和 `needsUserInput`，此时不保存生成资产。
 - `autoReview=true` 在完成追问或无需追问后返回 `status="completed"` 与 `optimizedResume`，`reviewItems` 为空，`atsKeywords`、`qualityChecks`、`suggestions` 均已生成。
 - 旧接口在 `autoReview=false` 且存在审阅项时仍会返回 `needs_review` 和 `reviewPreviewResume`；历史数据由聊天卡片的一键「自动整理为终稿」收尾。
 
@@ -446,24 +412,24 @@ clarifications=[{ questionId, field, answer, projectKey, projectName, projectInd
 
 ## 独立简历优化页面流程
 
-```
 ```text
 用户在 /resume 页面填写表单 / 上传简历
   │
   ├── 点击「生成优化简历」→ Portal 全屏过渡动画（可退出）
   ├── POST /api/resumes/generate/stream { planMode: "preview" }
-  │     └── 返回 needs_input + baseResume + optimizationPlan + needsUserInput（最多 4 题）
+  │     └── 返回 needs_input + baseResume + optimizationPlan + needsUserInput
   ├── 全屏共创（ResumeStudioOverlay）
   │     ├── 左栏：进度条、计划折叠卡、当前问题、原文提示、回答/跳过；下一题立即切换
   │     └── 右栏：anchorText 原句高亮；答案触发原句划线 + 新内容逐字 diff 动画
   ├── 最后一题完成 → 仅再发一次请求
   │     └── { planMode: "continue", autoReview: true, clarifications, structuredResume }
-  ├── 后端：clarifications 按项目回填 Outline → 改写 → 无证据句回退原句/删除 → 错别字/ATS/终检
+  ├── 后端按原条目或所属项目回填答案 → 改写 → 规则和语义复核 → 格式与 ATS 检查
   ├── 右栏播放终稿多行 diff → 自动退出全屏（也可手动点击立即查看）
   └── 宽屏投递工作区（结果优先布局）
         ├── 左侧：紧凑「目标与输入」摘要卡（可展开表单、查看历史简历）
         ├── 右侧：A4 纸面视图（优化后简历 | 修改对照 | 投递建议）+ 放大阅读 + DOCX/PDF
-        └── 「继续对话修改」：POST /api/chat/sessions/{id}/continue-resume → 跳回 /chat 续改
+        ├── 「继续对话修改」绑定当前稿并返回 /chat
+        └── 「继续面试」传递当前稿与目标岗位，进入 /interview 设置页
 ```
 
 ### 前端页面与组件
@@ -472,7 +438,10 @@ clarifications=[{ questionId, field, answer, projectKey, projectName, projectInd
 |---|---|---|
 | ResumePage | `frontend/src/pages/ResumePage.tsx` | 输入与目标设置、全屏会话编排、结果优先宽屏工作区（A4 预览、修改对照、投递建议、放大阅读、对话续改） |
 | ResumeStudioOverlay | `frontend/src/features/resume/components/ResumeStudioOverlay.tsx` | 全屏过渡、左栏逐题问答与进度、右栏高亮与划线/写入 diff、终稿多行 diff |
-| 聊天简历卡 | `frontend/src/features/chat/components/MessageBubble.tsx` | 对话内终稿预览、修改对照、导出、「继续对话修改」；历史草稿一键整理终稿；缺项目时引导对话补充 |
+| 聊天简历卡 | `frontend/src/features/chat/components/MessageBubble.tsx` | 预览、修改对照、检查提示、导出和继续修改 |
+| 共用问答 | `features/resume/useResumeAnswers.ts`、`components/ResumeAnswerField.tsx` | 答案状态、原句选项、填写提示、跳过及请求组装 |
+| 检查提示 | `features/resume/components/ResumeQualityNotes.tsx` | 展示改写中的事实疑点和降级警告 |
+| PDF 设置 | `features/resume/components/PdfExportButton.tsx` | 共创与聊天共用的导出面板 |
 
 ---
 
@@ -501,12 +470,14 @@ def _some_analysis_with_llm(engine, ...) -> Result:
 
 | 阶段 | LLM 函数 | 兜底函数 |
 |---|---|---|
+| resume.semantic_review | `review_source` | 保留原文并记录校对警告 |
+| resume.fact_check | `audit_draft` | 仅执行规则检查并提示范围 |
 | resume.jd_parse | `_job_description_analysis_with_llm` | `_job_description_analysis` |
 | resume.gap_analysis | `_gap_analysis_with_llm` | `_gap_analysis` |
-| resume.rewrite (bullets) | `_batch_rewrite_bullets` | `_rewrite_bullet`（逐个启发式） |
-| resume.rewrite (projects) | `_batch_project_descriptions` | `_project_description` |
-| resume.rewrite (skills) | `_batch_skill_descriptions` | `_skill_description` |
-| resume.rewrite (summary) | `_render_summary` | 启发式头部句式 |
+| resume.rewrite (bullets) | `_batch_rewrite_bullets` | 保留原句 |
+| resume.rewrite (projects) | `_batch_project_descriptions` | 保留已有描述 |
+| resume.rewrite (skills) | `_batch_skill_descriptions` | 保留原始技能 |
+| resume.rewrite (summary) | `_render_summary` | 原始简介或求职方向 |
 | resume.vague_detect | `_detect_vague_content` | `_detect_vague_heuristic` |
 | resume.tone_check | `_detect_tone_issues` | `_detect_tone_heuristic` |
 | resume.ats | `_ats_keywords_with_llm` | `_ats_keywords` |
@@ -550,7 +521,7 @@ def _some_analysis_with_llm(engine, ...) -> Result:
 
 ### 最终质量检查（`_quality_checks_with_llm`）
 
-- **位置**: `agent-service/app/workflows/resume.py:3198-3226`
+- **位置**: `agent-service/app/workflows/resume.py`
 - **输入**: gap_analysis + modifications + review_checks + finalized Markdown
 - **输出**: 3-6 条结构化检查结论
 
@@ -578,7 +549,7 @@ def _some_analysis_with_llm(engine, ...) -> Result:
 | `modifications` | list[ResumeModification] | 所有修改说明（原句→优化句→原因） |
 | `reviewItems` | list[ResumeReviewItem] | 手动兼容链路的审阅项；autoReview 返回空数组 |
 | `factChecks` | list[ResumeFactCheck] | 事实校验明细 |
-| `typoChecks` | list[ResumeTypoCheck] | 错别字检测结果 |
+| `typoChecks` | list[ResumeTypoCheck] | 字形与标点检查结果 |
 | `vagueChecks` | list[ResumeVagueCheck] | 模糊表述检测结果 |
 | `enrichments` | list[ResumeEnrichment] | 丰富化建议 |
 | `toneChecks` | list[ResumeToneCheck] | 语气检测结果 |
@@ -672,7 +643,10 @@ def _some_analysis_with_llm(engine, ...) -> Result:
 
 | 文件 | 作用 |
 |---|---|
-| `agent-service/app/workflows/resume.py` | 简历优化流水线核心（4023 行）——两阶段生成器、所有子步骤实现 |
+| `agent-service/app/workflows/resume.py` | 流程编排、项目追问、规则核验与交付 |
+| `agent-service/app/workflows/resume_quality.py` | 语义校对、等义复核、事实问题定位与终稿审计 |
+| `agent-service/app/target_role_normalize.py` | 岗位术语规范化、标题去重与 Markdown 标题清洗 |
+| `agent-service/app/api/resume_export.py` | DOCX 和 PDF 渲染、字体选择及缺字处理 |
 | `agent-service/app/domain_tools/resume.py` | 简历解析工具（parse_resume_text、build_resume_outline） |
 | `agent-service/app/resume_phrases.py` | 角色表达模板、项目动作/结果规则 |
 | `agent-service/app/models.py` | Pydantic 模型（ResumeRequest/Response、StructuredResume、ResumeVariant、ResumeReviewItem 等） |
@@ -717,14 +691,33 @@ def _some_analysis_with_llm(engine, ...) -> Result:
 
 ## 导出流程
 
-- **端点**: `POST /api/resumes/export`
-- **格式**: `DOCX` / `PDF`
-- **请求**:
-  ```json
-  { "title": "优化后简历", "markdown": "# ...", "format": "DOCX" }
-  ```
-- **后端处理**: `agent-service/app/backend_api.py` — 使用 python-docx 生成 DOCX，PDF 优先用 ReportLab 渲染文本，失败时回退到图片版
-- **前端触发**: 结果卡片中的"导出 DOCX/PDF"按钮
+上传 PDF 时使用 pypdf 读取文本。导出时，两个页面都调用 `POST /api/resumes/export`。后端先规范化标题和文件名，去除 Markdown 标记及重复的岗位后缀。DOCX 由 python-docx 生成，PDF 由 ReportLab 生成，使用 A4 纸张并嵌入字体子集。
+
+```json
+{
+  "title": "李紧急 - Java 后端工程师",
+  "markdown": "# 李紧急 - Java 后端工程师\n## 个人简介\n求职方向为 Java 后端开发。",
+  "format": "PDF",
+  "pdfFont": "wenkai",
+  "pdfSize": 11,
+  "pdfMargin": 18
+}
+```
+
+| 参数 | 可选值 | 省略时 |
+|---|---|---|
+| `format` | `DOCX`、`PDF` | DOCX |
+| `pdfFont` | `sans` 黑体、`wenkai` 霞鹜文楷 | `sans` |
+| `pdfSize` | 10、11、12 pt | 10.5 pt，使用默认值时省略该字段 |
+| `pdfMargin` | 12、18、24 mm | 18 mm |
+
+发布时需包含 `agent-service/app/api/fonts/` 中的字体及许可文件。若内置字体缺少字形，接口返回 422，提示具体字符和码位。可替换该字符或导出 DOCX。旧的图片版 PDF 需要从简历正文重新导出。
+
+## 回归验证
+
+在 `agent-service` 下运行 `python -m pytest tests/test_resume_quality.py tests/test_resume_export.py`。测试覆盖等义复核、过期答案、跨项目错配、模型不可用、中文提取与字体嵌入。模型响应由测试模拟，实际语义效果需另用已配置的模型评估。
+
+在 `frontend` 下运行 `npm run typecheck` 和 `npm test -- src/pages/ChatPage.test.tsx src/pages/ResumePage.test.tsx src/pages/InterviewPage.test.tsx`，核对两个入口的回答提交、返回修改、跳过及面试页当前稿传递。
 
 ---
 
@@ -753,10 +746,10 @@ def _some_analysis_with_llm(engine, ...) -> Result:
 ```
 点击「生成优化简历」
   → 全屏过渡动画（可退出）
-  → planMode="preview"：解析 → JD → 差距分析 → 基础版预览 → 优化计划 + 最多 4 道追问
+  → planMode="preview"：解析 → 语义校对 → JD → 差距分析 → 基础版预览 → 优化计划 + 事实及项目追问
   → 逐题回答/跳过：下一题立即显示，右栏高亮 anchorText 并播放划线/写入 diff
   → 最后一题完成：planMode="continue" + autoReview=true + clarifications
-  → 事实回填与改写 → 无证据声明回退/删除 → 错别字/ATS/终检 → status="completed"
+  → 事实回填与改写 → 无证据声明回退/删除 → 格式/ATS/终检 → status="completed"
   → 终稿多行 diff 后自动退出全屏
   → 宽屏结果优先页：左侧可折叠输入摘要，右侧 A4 纸面「优化后简历 | 修改对照 | 投递建议」
   → 点击「继续对话修改」：绑定当前稿到会话并跳回 /chat，预填“基于当前简历修改：”
@@ -766,7 +759,7 @@ def _some_analysis_with_llm(engine, ...) -> Result:
 ```
 用户在 /chat 说“帮我优化简历”或“把第二个项目精简一点”
   → 意图规划 → generate_resume 工具（读取会话 active_resume_text 最新底稿）
-  → 缺少项目依据时返回 needs_input，用户可选答、自填或跳过
+  → 发现事实疑点或缺少项目依据时返回 needs_input，用户可选答、自填或跳过
   → 继续生成并自动终检，返回 status="completed"
      → 无证据句自动回退/删除，统一完成 ATS 与终检
   → context.add_tool_result 把活动简历稿推进到最新优化版
@@ -802,9 +795,9 @@ preview 阶段发现 JD 有技能要求但无项目、工作、实习经历
 4. **面向岗位** — 优先围绕目标岗位的技能、职责和关键词优化
 5. **兼顾 ATS** — 输出标准 Markdown 标题和 bullet，减少复杂排版对机器解析的影响
 6. **可观察** — 每个关键阶段都有 trace，前端可实时展示进度
-7. **用户参与决策** — 所有 AI 润色、丰富化、事实声明变更都需要用户审阅确认
+7. **用户确认事实**。不确定的原文先交给用户核实，跳过不产生证据。
 8. **两阶段设计** — 草稿阶段可独立审阅确认，终版阶段才应用决策生成终稿，避免一次性大量 LLM 调用的不可逆风险
-9. **语气自动修正** — 自大/自夸/不专业语气直接自动纠正（不改变事实），无需用户干预
+9. **语气修正**。保留职责强度与限定语，改写后复核。
 10. **可兜底** — 没有 LLM 或 Agent 短暂不可用时，仍返回可编辑的结构化内容、规则化简历和建议
 
 ---
@@ -812,9 +805,9 @@ preview 阶段发现 JD 有技能要求但无项目、工作、实习经历
 ## 后续扩展点
 
 - 为不同岗位族维护更细的改写模板（前端、算法、产品、测试、运维）
-- 简历版本管理与 diff 对比
+- 跨历史版本的差异比较
 - 支持用户粘贴自定义 JD 文本（不依赖本地岗位库）
-- 增加简历真实性风险标记（如"疑似新增未经证明的结果"）
+- 评估语义复核在不同岗位和简历长度下的误报与漏报
 - LLM 各阶段 token 使用量和兜底率指标
 - 导出模板样式增强（多模板选择、分页控制）
 - 批量为多个目标岗位生成简历

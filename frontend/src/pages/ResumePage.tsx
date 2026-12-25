@@ -1,3 +1,6 @@
+import { ResumeQualityNotes } from '@/features/resume/components/ResumeQualityNotes';
+import { PdfExportButton } from '@/features/resume/components/PdfExportButton';
+import type { PdfOptions } from '@/lib/api';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -606,12 +609,12 @@ export function ResumePage() {
     }
   }
 
-  async function handleExport(title: string, markdown: string, format: 'DOCX' | 'PDF') {
+  async function handleExport(title: string, markdown: string, format: 'DOCX' | 'PDF', options?: PdfOptions) {
     const exportKey = `optimized-${format}`;
     setError(null);
     setLoadingExport(exportKey);
     try {
-      const { blob, fileName } = await exportResume({ title, markdown, format });
+      const { blob, fileName } = await exportResume({ title, markdown, format, ...options });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -663,6 +666,11 @@ export function ResumePage() {
     ? generated.optimizedResume ?? generated.reviewPreviewResume ?? generated.targetedResume ?? generated.baseResume
     : null;
   const exportMarkdown = editedMarkdown || currentResume?.markdown || '';
+  function openInterview() {
+    void navigate('/interview', {
+      state: { fromResume: true, resumeText: exportMarkdown, targetRole, targetJobId: targetCompany ? '' : targetJobId },
+    });
+  }
 
   const resultTabClass = (tab: ResultTab) =>
     `rounded-lg px-3.5 py-1.5 text-xs font-medium transition-all duration-200 sm:text-sm ${
@@ -881,13 +889,14 @@ export function ResumePage() {
                       终稿已就绪
                     </span>
                   </div>
-                  <CardDescription className="mt-1 break-words">{currentResume.title} · 已通过事实、格式与 ATS 检查</CardDescription>
+                  <CardDescription className="mt-1 break-words">{currentResume.title} · 投递前请核对个人经历与数据</CardDescription>
                 </div>
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <Button type="button" size="sm" variant="outline" onClick={() => setFocusPreview(true)}>
                     <Maximize2 className="size-3.5" />
                     放大阅读
                   </Button>
+                  <Button type="button" size="sm" variant="outline" onClick={openInterview}>继续面试</Button>
                   <Button
                     type="button"
                     size="sm"
@@ -921,6 +930,7 @@ export function ResumePage() {
               </div>
 
               <CardContent className="min-w-0 p-0">
+                {generated && <ResumeQualityNotes result={generated} />}
                 {resultTab === 'resume' && (
                   <div className="resume-result-desk min-w-0 bg-slate-100/80 px-3 py-5 sm:px-6 sm:py-7 md:px-10 dark:bg-slate-950/60">
                     <article className="resume-paper-sheet mx-auto w-full max-w-[920px] rounded-sm bg-white dark:bg-slate-900">
@@ -944,15 +954,8 @@ export function ResumePage() {
                             <Download className="size-3.5" />
                             {loadingExport === 'optimized-DOCX' ? '导出中…' : 'DOCX'}
                           </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            disabled={loadingExport !== null}
-                            onClick={() => void handleExport(currentResume.title, exportMarkdown, 'PDF')}
-                          >
-                            <Download className="size-3.5" />
-                            {loadingExport === 'optimized-PDF' ? '导出中…' : 'PDF'}
-                          </Button>
+                          <PdfExportButton disabled={loadingExport !== null} busy={loadingExport === 'optimized-PDF'}
+                            onExport={(options) => void handleExport(currentResume.title, exportMarkdown, 'PDF', options)} />
                         </div>
                       </div>
                       {isEditing ? (
@@ -1020,7 +1023,7 @@ export function ResumePage() {
                         <p className="text-xs text-slate-500">表达与事实处理</p>
                         <p className="mt-1 text-3xl font-semibold tracking-tight text-slate-900 dark:text-white">{modifications.length} 处优化</p>
                         <p className="mt-1 text-xs text-slate-500">
-                          {blockedFactCount ? `另拦截了 ${blockedFactCount} 处证据不足表达` : '保留内容均有原文或补充依据'}
+                          {blockedFactCount ? `另拦截了 ${blockedFactCount} 处证据不足表达` : '本轮未拦截改写，请核对实际经历'}
                         </p>
                       </div>
                     </div>
@@ -1073,14 +1076,9 @@ export function ResumePage() {
                   </div>
                 )}
 
-                {generated?.warnings?.length ? (
-                  <div className="min-w-0 break-words bg-amber-50 px-6 py-3 text-xs leading-5 text-amber-800">
-                    {generated.warnings.join('；')}
-                  </div>
-                ) : null}
 
                 <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 px-5 py-4 dark:border-slate-800">
-                  <Button type="button" variant="outline" size="sm" onClick={() => void navigate('/interview')}>
+                  <Button type="button" variant="outline" size="sm" onClick={openInterview}>
                     用这份简历练模拟面试
                   </Button>
                   {fromChatState?.fromChat && generated ? (
