@@ -162,7 +162,7 @@ class ResumeEnrichment(AppModel):
     reason: str = ""
     section: str = ""
     line_index: int = Field(default=0, alias="lineIndex")
-    enrichment_id: str = ""
+    enrichment_id: str = Field(default="", alias="enrichmentId")
 
 
 class ResumeToneCheck(AppModel):

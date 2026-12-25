@@ -2202,7 +2202,7 @@ def _enrich_vague_content(
             reason=reason,
             section=vc.section,
             lineIndex=vc.line_index,
-            enrichmentId=enrichment_id,
+            enrichment_id=enrichment_id,
         ))
 
     return enrichments

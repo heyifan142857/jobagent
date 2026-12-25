@@ -2,13 +2,23 @@
 
 import pytest
 
-from app.models import StructuredResume
+from app.models import JobDescriptionAnalysis, ResumeVagueCheck, StructuredResume
 from app.workflows.resume import (
     _detect_vague_heuristic,
-    _enrich_vague_heuristic,
+    _enrich_vague_content,
     _claim_contradicts_corpus,
     _fact_check_risk_level,
 )
+
+
+class _FakeEngine:
+    """Minimal NarrativeEngine stand-in: returns fixed text or executes fallback()."""
+
+    def __init__(self, output: str | None = None):
+        self._output = output
+
+    def render(self, system_message, human_message, fallback):
+        return self._output if self._output is not None else fallback()
 
 
 @pytest.fixture
@@ -110,29 +120,57 @@ def test_max_eight_results(structured: StructuredResume):
     assert len(results) <= 8
 
 
-# ── Heuristic enrichment fallback ──
+# ── Enrichment safety contract ──
 
 
-def test_enrich_weak_verb_heuristic(structured: StructuredResume):
-    """Heuristic enrichment should replace weak verbs."""
-    result = _enrich_vague_heuristic(
-        {"sentence": "参与了项目开发工作", "vaguenessType": "weak_verb", "suggestionHint": ""},
-        structured,
-        None,  # jd not needed for heuristic
+def _jd() -> JobDescriptionAnalysis:
+    return JobDescriptionAnalysis(keywords=["Java", "Redis"])
+
+
+def _vague(sentence: str, kind: str = "weak_verb", line_index: int = 0) -> ResumeVagueCheck:
+    return ResumeVagueCheck(
+        sentence=sentence,
+        section="project",
+        vaguenessType=kind,
+        confidence=0.8,
+        suggestionHint="补充具体动作和量化结果",
+        lineIndex=line_index,
     )
-    assert "参与" not in result.get("enriched", "")
-    assert len(result.get("fabricatedDetails", [])) == 0  # No fabrication in heuristic
 
 
-def test_enrich_non_weak_verb_heuristic(structured: StructuredResume):
-    """Heuristic enrichment for non-weak_verb types returns placeholder."""
-    result = _enrich_vague_heuristic(
-        {"sentence": "获得了奖学金", "vaguenessType": "missing_specifics", "suggestionHint": ""},
-        structured,
-        None,
+def test_enrich_empty_checks_returns_empty(structured: StructuredResume):
+    assert _enrich_vague_content(_FakeEngine(), [], structured, _jd(), "") == []
+
+
+def test_enrich_leaves_original_intact_when_model_unavailable(structured: StructuredResume):
+    checks = [_vague("参与了项目开发工作"), _vague("获得了奖学金", kind="missing_specifics", line_index=2)]
+    result = _enrich_vague_content(_FakeEngine(), checks, structured, _jd(), "- 参与了项目开发工作")
+    assert result == []
+
+
+def test_enrich_filters_fabricated_unchanged_and_invalid_entries(structured: StructuredResume):
+    checks = [
+        _vague("参与了订单系统开发", line_index=1),
+        _vague("协助测试接口", line_index=2),
+        _vague("完成了后台页面", line_index=3),
+    ]
+    payload = (
+        '{"items":['
+        '{"index":0,"enriched":"设计并实现订单扣减接口，支撑峰值 QPS 8000","fabricatedDetails":[],"reason":"补充职责与指标"},'
+        '{"index":1,"enriched":"独立设计自动化测试框架，覆盖率提升 40%","fabricatedDetails":["覆盖率提升 40%"],"reason":"含虚构数据"},'
+        '{"index":2,"enriched":"完成了后台页面","fabricatedDetails":[],"reason":"未修改"},'
+        '{"index":99,"enriched":"越界改写内容","fabricatedDetails":[],"reason":"无效索引"}'
+        ']}'
     )
-    # Should keep the original sentence (can't fabricate without LLM)
-    assert "获得了奖学金" in result.get("enriched", "")
+    result = _enrich_vague_content(_FakeEngine(payload), checks, structured, _jd(), "")
+
+    assert len(result) == 1
+    item = result[0]
+    assert item.original == "参与了订单系统开发"
+    assert item.enriched == "设计并实现订单扣减接口，支撑峰值 QPS 8000"
+    assert item.fabricated_details == []
+    assert item.line_index == 1
+    assert item.enrichment_id.startswith("enrich_")
 
 
 # ── Recalibrated risk assessment ──
