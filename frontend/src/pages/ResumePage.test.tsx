@@ -59,10 +59,7 @@ function ndjsonResponse(events: unknown[], status = 200) {
 }
 
 function streamResult(result: Record<string, unknown>, traceStep?: Record<string, unknown>) {
-  return ndjsonResponse([
-    ...(traceStep ? [{ event: 'trace', traceStep }] : []),
-    { event: 'result', result },
-  ]);
+  return ndjsonResponse([...(traceStep ? [{ event: 'trace', traceStep }] : []), { event: 'result', result }]);
 }
 
 function completedPayload(markdown = '# 优化终稿\n\n- 独立负责订单接口开发并完成上线。') {
@@ -114,7 +111,8 @@ function previewPayload(questions: Array<Record<string, unknown>>) {
     optimizedResumeAssetId: null,
     baseResume: {
       title: '原始简历',
-      markdown: '# 候选人简历\n\n## 项目\n\n### 订单系统\n\n- 参与 Java 接口开发。\n\n## 技能\n\n- **Python** - 熟悉 FastAPI',
+      markdown:
+        '# 候选人简历\n\n## 项目\n\n### 订单系统\n\n- 参与 Java 接口开发。\n\n## 技能\n\n- **Python** - 熟悉 FastAPI',
     },
     needsUserInput: questions,
     suggestions: ['突出订单项目的接口交付成果'],
@@ -270,7 +268,13 @@ describe('ResumePage', () => {
       if (payload.planMode === 'preview') {
         return streamResult(
           previewPayload([
-            { id: 'q0', type: 'project_detail', message: '负责什么工作？', fields: ['responsibilities'], answerOptions: ['开发接口'] },
+            {
+              id: 'q0',
+              type: 'project_detail',
+              message: '负责什么工作？',
+              fields: ['responsibilities'],
+              answerOptions: ['开发接口'],
+            },
             { id: 'q1', type: 'project_detail', message: '有可靠的性能数据吗？', fields: ['results'] },
           ]),
         );
@@ -290,9 +294,7 @@ describe('ResumePage', () => {
     await userEvent.click(screen.getByRole('button', { name: '没有数据，跳过' }));
     await screen.findByRole('button', { name: '跳过这题并完成' }, { timeout: 5000 });
     await userEvent.click(screen.getByRole('button', { name: '跳过这题并完成' }));
-    await userEvent.click(
-      await screen.findByRole('button', { name: '查看最终简历' }, { timeout: 5000 }),
-    );
+    await userEvent.click(await screen.findByRole('button', { name: '查看最终简历' }, { timeout: 5000 }));
 
     await waitFor(() => expect(submissions).toHaveLength(2));
     expect(submissions[1].clarifications).toEqual([]);
@@ -309,11 +311,20 @@ describe('ResumePage', () => {
       if (!url.includes('/api/resumes/generate/stream')) return jsonResponse([]);
       const payload = requestBody<{ planMode: string; clarifications: unknown[] }>(init);
       if (payload.planMode === 'preview') {
-        return streamResult(previewPayload([
-          { id: 'semantic-1', type: 'missing_evidence', message: '你在接口工作中承担什么职责？',
-            fields: ['fact'], projectKey: 'projects:1', anchorText: original, answerOptions: [original] },
-          { id: 'q2', type: 'project_detail', message: '有什么成果？', fields: ['results'] },
-        ]));
+        return streamResult(
+          previewPayload([
+            {
+              id: 'semantic-1',
+              type: 'missing_evidence',
+              message: '你在接口工作中承担什么职责？',
+              fields: ['fact'],
+              projectKey: 'projects:1',
+              anchorText: original,
+              answerOptions: [original],
+            },
+            { id: 'q2', type: 'project_detail', message: '有什么成果？', fields: ['results'] },
+          ]),
+        );
       }
       submissions.push(payload.clarifications);
       return streamResult(completedPayload());
@@ -329,9 +340,136 @@ describe('ResumePage', () => {
     await userEvent.click(screen.getByRole('button', { name: '确认，下一题' }));
     await waitFor(() => expect(document.querySelector('.studio-paper')?.textContent).toContain(answer));
     await userEvent.click(screen.getByRole('button', { name: '跳过这题并完成' }));
-    await waitFor(() => expect(submissions).toEqual([[expect.objectContaining({
-      questionId: 'semantic-1', field: 'fact', projectKey: 'projects:1', originalText: original, answer,
-    })]]));
+    await waitFor(() =>
+      expect(submissions).toEqual([
+        [
+          expect.objectContaining({
+            questionId: 'semantic-1',
+            field: 'fact',
+            projectKey: 'projects:1',
+            originalText: original,
+            answer,
+          }),
+        ],
+      ]),
+    );
+  }, 15000);
+
+  it('deletes original text with strike-through and types the replacement in place', async () => {
+    const original = '参与 Java 接口开发。';
+    const answer = '协助测试接口。';
+    fetchMock.mockImplementation((input) => {
+      const url = requestUrl(input);
+      if (url.includes('/api/jobs/search')) return jsonResponse(jobsPayload);
+      if (!url.includes('/api/resumes/generate/stream')) return jsonResponse([]);
+      return streamResult(
+        previewPayload([
+          {
+            id: 'fact-1',
+            type: 'missing_evidence',
+            message: '实际职责是什么？',
+            fields: ['fact'],
+            projectKey: 'projects:1',
+            anchorText: original,
+            answerOptions: [original],
+          },
+          { id: 'q2', type: 'project_detail', message: '有什么成果？', fields: ['results'] },
+        ]),
+      );
+    });
+
+    renderWithRouter(<ResumePage />);
+    await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
+    await userEvent.type(screen.getByLabelText('简历内容或补充说明'), original);
+    await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
+    await userEvent.click(await screen.findByRole('radio', { name: original }, { timeout: 5000 }));
+    const editor = screen.getByLabelText('你的回答');
+    await userEvent.clear(editor);
+    await userEvent.type(editor, answer);
+    await userEvent.click(screen.getByRole('button', { name: '确认，下一题' }));
+
+    await waitFor(() => {
+      expect(document.querySelector('.studio-paper .live-mark-strike, .studio-paper .live-removed')).not.toBeNull();
+      expect(document.querySelector('.studio-paper .studio-caret')).not.toBeNull();
+    });
+    expect(document.querySelector('.studio-paper del, .studio-paper ins')).toBeNull();
+
+    await waitFor(() => expect(document.querySelector('.studio-paper')?.textContent).toContain(answer));
+    expect(document.querySelector('.studio-paper del, .studio-paper ins')).toBeNull();
+  }, 15000);
+
+  it('combines user input with the matching original bullet in place instead of replacing it', async () => {
+    fetchMock.mockImplementation((input) => {
+      const url = requestUrl(input);
+      if (url.includes('/api/jobs/search')) return jsonResponse(jobsPayload);
+      if (!url.includes('/api/resumes/generate/stream')) return jsonResponse([]);
+      return streamResult(
+        previewPayload([
+          {
+            id: 'resp-1',
+            type: 'project_detail',
+            message: '你具体做了什么？',
+            fields: ['responsibilities'],
+            projectName: '订单系统',
+            anchorText: '参与 Java 接口开发。',
+          },
+          { id: 'q2', type: 'project_detail', message: '有什么成果？', fields: ['results'] },
+        ]),
+      );
+    });
+
+    renderWithRouter(<ResumePage />);
+    await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
+    await userEvent.type(screen.getByLabelText('简历内容或补充说明'), 'Python 项目开发');
+    await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
+    await userEvent.click(await screen.findByRole('radio', { name: '自己填写' }, { timeout: 5000 }));
+    await userEvent.type(screen.getByLabelText('你的回答'), '独立负责接口设计与上线');
+    await userEvent.click(screen.getByRole('button', { name: '确认，下一题' }));
+
+    await waitFor(
+      () => {
+        const text = document.querySelector('.studio-paper')?.textContent || '';
+        expect(text).toContain('参与 Java 接口开发');
+        expect(text).toContain('独立负责接口设计与上线');
+      },
+      { timeout: 3000 },
+    );
+    const text = document.querySelector('.studio-paper')?.textContent || '';
+    expect(text.split('独立负责接口设计与上线').length - 1).toBe(1);
+  }, 15000);
+
+  it('supports delegating clarification to AI creative drafting without fabricating local preview text', async () => {
+    const submissions: Array<{ clarifications?: Array<{ creative?: boolean; field: string }> }> = [];
+    fetchMock.mockImplementation((input, init) => {
+      const url = requestUrl(input);
+      if (url.includes('/api/jobs/search')) return jsonResponse(jobsPayload);
+      if (!url.includes('/api/resumes/generate/stream')) return jsonResponse([]);
+      const payload = requestBody<(typeof submissions)[number]>(init);
+      if (payload.planMode === 'preview') {
+        return streamResult(
+          previewPayload([
+            { id: 'q-creative', type: 'project_detail', message: '有什么成果指标？', fields: ['results'] },
+          ]),
+        );
+      }
+      submissions.push(payload);
+      return streamResult(completedPayload('# 创作完成的简历'));
+    });
+
+    renderWithRouter(<ResumePage />);
+    await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
+    await userEvent.type(screen.getByLabelText('简历内容或补充说明'), 'Python 项目开发');
+    await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
+
+    const creativeRadio = await screen.findByRole('radio', { name: /让 AI 结合原文帮我补写/ }, { timeout: 5000 });
+    await userEvent.click(creativeRadio);
+    const confirmBtn = screen.getByRole('button', { name: '完成补充，开始优化' });
+    expect(confirmBtn).toBeEnabled();
+    await userEvent.click(confirmBtn);
+
+    expect(await screen.findByRole('button', { name: '查看最终简历' }, { timeout: 5000 })).toBeInTheDocument();
+    await waitFor(() => expect(submissions).toHaveLength(1));
+    expect(submissions[0].clarifications?.[0]).toMatchObject({ field: 'results', creative: true });
   }, 15000);
 
   it('can exit fullscreen immediately and restores page scrolling', async () => {
@@ -362,7 +500,12 @@ describe('ResumePage', () => {
 
   it('uploads resume once and generates from the parsed text with notes', async () => {
     let uploadCalls = 0;
-    const generatePayloads: Array<{ resumeAssetId?: number; resumeText?: string; planMode?: string; autoReview?: boolean }> = [];
+    const generatePayloads: Array<{
+      resumeAssetId?: number;
+      resumeText?: string;
+      planMode?: string;
+      autoReview?: boolean;
+    }> = [];
 
     fetchMock.mockImplementation((input, init) => {
       const url = requestUrl(input);
@@ -384,7 +527,12 @@ describe('ResumePage', () => {
         if (payload.planMode === 'preview') {
           return streamResult(
             previewPayload([
-              { id: 'upload-q1', type: 'project_detail', message: '你独立负责哪个模块？', fields: ['responsibilities'] },
+              {
+                id: 'upload-q1',
+                type: 'project_detail',
+                message: '你独立负责哪个模块？',
+                fields: ['responsibilities'],
+              },
             ]),
           );
         }
@@ -397,14 +545,19 @@ describe('ResumePage', () => {
     await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
     const notes = screen.getByLabelText('简历内容或补充说明');
     await userEvent.type(notes, '新增项目成果');
-    await userEvent.upload(screen.getByLabelText('上传简历'), new File(['resume'], 'resume.md', { type: 'text/markdown' }));
+    await userEvent.upload(
+      screen.getByLabelText('上传简历'),
+      new File(['resume'], 'resume.md', { type: 'text/markdown' }),
+    );
     expect(uploadCalls).toBe(0);
 
     await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
     await screen.findByLabelText('你的回答', {}, { timeout: 5000 });
     expect(uploadCalls).toBe(1);
     expect(generatePayloads[0].resumeAssetId).toBe(3);
-    expect(generatePayloads[0].resumeText).toBe('我用 Python 和 FastAPI 做过面试助手原型。\n\n【用户补充】\n新增项目成果');
+    expect(generatePayloads[0].resumeText).toBe(
+      '我用 Python 和 FastAPI 做过面试助手原型。\n\n【用户补充】\n新增项目成果',
+    );
     expect(notes).toHaveValue('新增项目成果');
 
     await userEvent.click(screen.getByRole('button', { name: '跳过这题并完成' }));
@@ -438,9 +591,7 @@ describe('ResumePage', () => {
       const url = requestUrl(input);
       if (url.includes('/api/jobs/search')) return jsonResponse(jobsPayload);
       if (!url.includes('/api/resumes/generate/stream')) return jsonResponse([]);
-      return streamResult(
-        previewPayload([{ id: 'q-md', type: 'plan', message: '可以开始吗？', fields: [] }]),
-      );
+      return streamResult(previewPayload([{ id: 'q-md', type: 'plan', message: '可以开始吗？', fields: [] }]));
     });
 
     renderWithRouter(<ResumePage />);
@@ -458,7 +609,10 @@ describe('ResumePage', () => {
   it('keeps notes when removing a selected file', async () => {
     renderWithRouter(<ResumePage />);
     const notes = screen.getByLabelText('简历内容或补充说明');
-    await userEvent.upload(screen.getByLabelText('上传简历'), new File(['resume'], 'draft.md', { type: 'text/markdown' }));
+    await userEvent.upload(
+      screen.getByLabelText('上传简历'),
+      new File(['resume'], 'draft.md', { type: 'text/markdown' }),
+    );
     expect(notes).toHaveValue('');
     await userEvent.type(notes, '独立完成接口设计');
     await userEvent.click(screen.getByRole('button', { name: '移除简历' }));
@@ -489,7 +643,10 @@ describe('ResumePage', () => {
 
     const firstRender = renderWithRouter(<ResumePage />);
     await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
-    await userEvent.upload(screen.getByLabelText('上传简历'), new File(['resume'], 'resume.md', { type: 'text/markdown' }));
+    await userEvent.upload(
+      screen.getByLabelText('上传简历'),
+      new File(['resume'], 'resume.md', { type: 'text/markdown' }),
+    );
     expect(screen.getByText('resume.md')).toBeInTheDocument();
 
     firstRender.unmount();
@@ -608,7 +765,10 @@ describe('ResumePage', () => {
 
     renderWithRouter(<ResumePage />);
     await chooseSearchableOption('目标岗位', 'AI 应用开发工程师');
-    await userEvent.upload(screen.getByLabelText('上传简历'), new File(['resume'], 'sync.md', { type: 'text/markdown' }));
+    await userEvent.upload(
+      screen.getByLabelText('上传简历'),
+      new File(['resume'], 'sync.md', { type: 'text/markdown' }),
+    );
     await userEvent.click(screen.getByRole('button', { name: '生成优化简历' }));
 
     await waitFor(() => expect(uploadedSessionIds).toEqual(['88']));
@@ -717,7 +877,11 @@ describe('ResumePage', () => {
     function ChatTarget() {
       const location = useLocation();
       const { sessionId } = useChatContext();
-      return <div>{(location.state as { resumeHandoff?: boolean })?.resumeHandoff ? `handoff-${sessionId}` : 'no-handoff'}</div>;
+      return (
+        <div>
+          {(location.state as { resumeHandoff?: boolean })?.resumeHandoff ? `handoff-${sessionId}` : 'no-handoff'}
+        </div>
+      );
     }
 
     renderWithRouter(

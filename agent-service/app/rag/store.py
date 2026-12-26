@@ -3,14 +3,19 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from ..config import Settings, get_settings
+from .index_manager import LOCK, STAGING, index_for, invalidate
+from .tokenization import VERSION
 from .types import KnowledgeHit, TextChunk
 
 logger = logging.getLogger(__name__)
 
 
 class ChromaKnowledgeStore:
+    generation = 0
+
     def __init__(self, settings: Settings | None = None, *, path: str | None = None) -> None:
         self.settings = settings or get_settings()
         self.path = Path(path or self.settings.rag_chroma_dir).resolve()
@@ -28,14 +33,51 @@ class ChromaKnowledgeStore:
                 chroma_telemetry_impl="app.rag.chroma_telemetry.NoopTelemetry",
             ),
         )
-        self._collections: dict[str, Any] = {}
+
+    def _existing(self, name):
+        try:
+            return self._client.get_collection(name)
+        except Exception as exc:
+            if type(exc).__name__ in {"InvalidCollectionException", "NotFoundError"}:
+                return None
+            raise
 
     def reset_collection(self, name: str) -> None:
-        self._collections.pop(name, None)
-        try:
-            self._client.delete_collection(name)
-        except Exception:
-            logger.debug("rag.chroma.delete_collection_ignored name=%s", name, exc_info=True)
+        with LOCK:
+            coll = self._existing(name)
+            if coll is not None:
+                self._client.delete_collection(name)
+                type(self).generation += 1
+                invalidate(coll)
+
+    def publish(self, stage, name):
+        staged = self._client.get_collection(stage)
+        if not staged.count():
+            raise ValueError("Cannot publish an empty index")
+        index_for(staged)
+        backup = STAGING + uuid4().hex
+        with LOCK:
+            old = self._existing(name)
+            if old is not None:
+                old.modify(name=backup)
+            try:
+                staged.modify(name=name)
+                type(self).generation += 1
+                invalidate(staged)
+            except BaseException:
+                if old is not None:
+                    old.modify(name=name)
+                raise
+            if old is not None:
+                try:
+                    self.reset_collection(backup)
+                except Exception:
+                    logger.warning("rag.backup_cleanup_failed")
+
+    def sparse_query(self, name, query, limit):
+        with LOCK:
+            coll = self._existing(name)
+            return index_for(coll).search(query, limit) if coll is not None else []
 
     def set_collection_metadata(self, name: str, metadata: dict[str, Any]) -> None:
         clean_metadata = _clean_metadata(metadata)
@@ -62,15 +104,21 @@ class ChromaKnowledgeStore:
         )
         existing: set[str] = set()
         for start in range(0, len(ids), 1000):
-            result = coll.get(ids=ids[start:start + 1000], include=[])
+            result = coll.get(ids=ids[start : start + 1000], include=[])
             existing.update(str(item) for item in result.get("ids") or [])
         return existing
 
     def list_collections(self) -> list[dict[str, Any]]:
+        with LOCK:
+            return self._list_collections()
+
+    def _list_collections(self) -> list[dict[str, Any]]:
         collections: list[dict[str, Any]] = []
         for item in self._client.list_collections():
             collection = self._collection_from_list_item(item)
             name = str(getattr(collection, "name", item))
+            if name.startswith(STAGING):
+                continue
             metadata = getattr(collection, "metadata", None) or {}
             try:
                 document_count = int(collection.count())
@@ -110,14 +158,17 @@ class ChromaKnowledgeStore:
         )
         count = 0
         for start in range(0, len(chunks), batch_size):
-            part = chunks[start:start + batch_size]
-            part_embeddings = embeddings[start:start + batch_size]
-            coll.upsert(
-                ids=[chunk.id for chunk in part],
-                documents=[chunk.text for chunk in part],
-                embeddings=part_embeddings,
-                metadatas=[_clean_metadata(chunk.metadata) for chunk in part],
-            )
+            part = chunks[start : start + batch_size]
+            part_embeddings = embeddings[start : start + batch_size]
+            with LOCK:
+                type(self).generation += 1
+                invalidate(coll)
+                coll.upsert(
+                    ids=[chunk.id for chunk in part],
+                    documents=[chunk.text for chunk in part],
+                    embeddings=part_embeddings,
+                    metadatas=[_clean_metadata(chunk.metadata) for chunk in part],
+                )
             count += len(part)
         return count
 
@@ -130,10 +181,12 @@ class ChromaKnowledgeStore:
         where: dict[str, Any] | None = None,
         min_score: float = 0.0,
     ) -> list[KnowledgeHit]:
-        coll = self._get_or_create_collection(name=collection, metadata={"hnsw:space": "cosine"})
+        coll = self._existing(collection)
+        if coll is None:
+            return []
         result = coll.query(
             query_embeddings=[query_embedding],
-            n_results=max(1, int(top_k)),
+            n_results=max(1, min(coll.count(), int(top_k))),
             where=where,
             include=["documents", "metadatas", "distances"],
         )
@@ -165,12 +218,10 @@ class ChromaKnowledgeStore:
         return hits
 
     def _get_or_create_collection(self, *, name: str, metadata: dict[str, Any] | None = None) -> Any:
-        cached = self._collections.get(name)
-        if cached is not None:
-            return cached
-        collection = self._client.get_or_create_collection(name=name, metadata=metadata)
-        self._collections[name] = collection
-        return collection
+        with LOCK:
+            return self._client.get_or_create_collection(
+                name=name, metadata={**(metadata or {}), "tokenizer_version": VERSION}
+            )
 
 
 def _clean_metadata(metadata: dict[str, Any]) -> dict[str, str | int | float | bool]:

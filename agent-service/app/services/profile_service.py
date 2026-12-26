@@ -27,6 +27,17 @@ class ProfileService:
     def user_id_for_name(self, name: str | None) -> str:
         return profile_user_id_for_name(name)
 
+    def authenticated_user_id(self) -> str | None:
+        from ..db import request_user_id_var
+
+        uid = request_user_id_var.get()
+        if uid and str(uid) != DEFAULT_PROFILE_USER_ID:
+            return str(uid)
+        return None
+
+    def upload_profile_user_id(self, name: str | None) -> str:
+        return self.authenticated_user_id() or self.user_id_for_name(name)
+
     def resolve_user_id(
         self,
         *,
@@ -36,6 +47,9 @@ class ProfileService:
         structured: dict | None = None,
         explicit_user_id: str | None = None,
     ) -> str:
+        account_uid = self.authenticated_user_id()
+        if account_uid:
+            return account_uid
         return resolve_profile_user_id(
             explicit_user_id=explicit_user_id,
             context=context,

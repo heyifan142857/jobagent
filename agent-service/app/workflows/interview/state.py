@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 from ...models import InterviewTurn
 from .execution_plan import (
-    InterviewExecutionPlan,
+    InterviewExecutionPlan, InterviewPlanStep,
     apply_answer_to_plan,
     build_execution_plan_with_llm_fallback,
     current_plan_step,

@@ -299,3 +299,36 @@ def test_quota_returns_http_429(real_auth, monkeypatch):
         r = client.get("/quota-probe")
         assert r.status_code == 429
         assert "上限" in r.json()["detail"]
+
+
+def test_resume_upload_binds_profile_to_authenticated_account_not_resume_name(real_auth):
+    with TestClient(app) as base:
+        a_id, a_token, _ = _register(base)
+        b_id, b_token, _ = _register(base)
+
+    resume_text = (
+        "姓名：张三丰\n"
+        "求职意向：Java 后端开发工程师\n"
+        "技能：Java、Spring Boot、MySQL\n"
+        "项目经历\n- 负责订单系统接口开发与性能优化\n"
+    )
+    with _auth_client(a_token) as a_client, _auth_client(b_token) as b_client:
+        uploaded = a_client.post(
+            "/api/resumes/parse-upload",
+            files={"file": ("resume.md", resume_text.encode("utf-8"), "text/markdown")},
+        )
+        assert uploaded.status_code == 200, uploaded.text
+        body = uploaded.json()
+        assert body["persistStatus"] == "completed"
+        assert body["assetId"]
+        assert body["profileUserId"] == a_id
+
+        profile_a = a_client.get("/api/memory/profile")
+        assert profile_a.status_code == 200
+        assert profile_a.json()["profile"]["userId"] == a_id
+        assert "Spring Boot" in profile_a.json()["profile"]["skills"] or "java" in str(profile_a.json()["profile"]["skills"]).lower()
+
+        profile_b = b_client.get("/api/memory/profile")
+        assert profile_b.status_code == 200
+        assert profile_b.json()["profile"]["userId"] == b_id
+        assert profile_b.json()["profile"]["skills"] == []

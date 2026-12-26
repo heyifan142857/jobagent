@@ -16,6 +16,7 @@ from ..config import Settings, get_settings
 from ..web_fetch import fetch_webpage
 from .chunking import chunk_documents
 from .embeddings import SiliconFlowEmbeddingProvider
+from .index_manager import publication
 from .management import owner_scope, physical_collection_name
 from .store import ChromaKnowledgeStore
 from .types import SourceDocument
@@ -149,26 +150,24 @@ def run_rag_import_task(
             raise ValueError("No importable text chunks were found in the provided sources.")
 
         store = rag_store or ChromaKnowledgeStore(settings)
-        if rebuild:
-            store.reset_collection(collection_name)
+        with publication(store, collection_name, rebuild) as target:
+            provider = embedding_provider or SiliconFlowEmbeddingProvider(settings)
+            batch_size = 32
+            for start in range(0, len(chunks), batch_size):
+                batch = chunks[start:start + batch_size]
+                embeddings = provider.embed_texts([chunk.text for chunk in batch])
+                chunk_count += store.upsert_chunks(target, batch, embeddings, batch_size=batch_size)
+                backend.update_rag_import_task(task_id, user_id=user_id, chunk_count=chunk_count)
 
-        provider = embedding_provider or SiliconFlowEmbeddingProvider(settings)
-        batch_size = 32
-        for start in range(0, len(chunks), batch_size):
-            batch = chunks[start:start + batch_size]
-            embeddings = provider.embed_texts([chunk.text for chunk in batch])
-            chunk_count += store.upsert_chunks(collection_name, batch, embeddings, batch_size=batch_size)
-            backend.update_rag_import_task(task_id, user_id=user_id, chunk_count=chunk_count)
-
-        collection_metadata = {
-            "kind": "jobagent_rag",
-            "description": description.strip(),
-            "topics": ", ".join(topics),
-            "source": "user_import",
-            "source_type": source_type,
-        }
-        if hasattr(store, "set_collection_metadata"):
-            store.set_collection_metadata(collection_name, collection_metadata)
+            collection_metadata = {
+                "kind": "jobagent_rag",
+                "description": description.strip(),
+                "topics": ", ".join(topics),
+                "source": "user_import",
+                "source_type": source_type,
+            }
+            if hasattr(store, "set_collection_metadata"):
+                store.set_collection_metadata(target, collection_metadata)
         backend.set_rag_collection_enabled(collection_name=logical_name, enabled=True, user_id=user_id)
         return backend.update_rag_import_task(
             task_id, user_id=user_id,

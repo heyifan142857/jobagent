@@ -133,6 +133,15 @@ class Settings(BaseSettings):
     rag_enabled: bool = Field(default=True, alias="RAG_ENABLED")
     rag_chroma_dir: str = Field(default="./rag/chroma", alias="RAG_CHROMA_DIR")
     rag_default_collection: str = Field(default="creference", alias="RAG_DEFAULT_COLLECTION")
+    rag_strategy: str = Field("hybrid", pattern="^(dense|sparse|hybrid)$", alias="RAG_STRATEGY")
+    rag_candidates: int = Field(24, ge=1, le=200, alias="RAG_CANDIDATES")
+    rag_dense_only_min: float = Field(0.5, ge=0, le=1, alias="RAG_DENSE_ONLY_MIN")
+    rag_rrf_k: int = Field(60, ge=1, alias="RAG_RRF_K")
+    rag_reranker: str = Field("off", pattern="^(off|local|remote)$", alias="RAG_RERANKER")
+    rag_rerank_model: str = Field("BAAI/bge-reranker-v2-m3", alias="RAG_RERANK_MODEL")
+    rag_rerank_timeout: float = Field(5, gt=0, alias="RAG_RERANK_TIMEOUT")
+    rag_remote_rank_weight: float = Field(0.4, ge=0, le=1, alias="RAG_REMOTE_RANK_WEIGHT")
+    rag_rerank_min: float = Field(0.0, ge=0, le=1, alias="RAG_RERANK_MIN")
     rag_top_k: int = Field(default=5, alias="RAG_TOP_K")
     rag_chunk_chars: int = Field(default=900, alias="RAG_CHUNK_CHARS")
     rag_chunk_overlap: int = Field(default=150, alias="RAG_CHUNK_OVERLAP")
@@ -195,7 +204,7 @@ class Settings(BaseSettings):
 
     @property
     def rag_configured(self) -> bool:
-        return bool(self.rag_enabled and self.siliconflow_api_key)
+        return bool(self.rag_enabled and (self.rag_strategy != "dense" or self.siliconflow_api_key))
 
     # ── secrets redaction ────────────────────────────────────────────────
     _SECRET_FIELD_NAMES: set[str] = {

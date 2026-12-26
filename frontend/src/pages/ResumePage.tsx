@@ -4,7 +4,22 @@ import type { PdfOptions } from '@/lib/api';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Check, CheckCircle2, ChevronDown, Download, Eye, FileText, Loader2, Maximize2, MessageSquare, Pencil, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  Download,
+  Eye,
+  FileText,
+  Loader2,
+  Maximize2,
+  MessageSquare,
+  Pencil,
+  SlidersHorizontal,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import Markdown from 'react-markdown';
 
 import { FileDropzone } from '@/components/FileDropzone';
@@ -47,10 +62,7 @@ import { cn } from '@/lib/utils';
 import { ResumeNotes } from '../components/ResumeNotes';
 import { combineResumeText } from '../lib/profile';
 import { ResumeAssetHistorySection } from '@/features/resume/components/ResumeAssetHistorySection';
-import {
-  ResumeStudioOverlay,
-  type StudioStage,
-} from '@/features/resume/components/ResumeStudioOverlay';
+import { ResumeStudioOverlay, type StudioStage } from '@/features/resume/components/ResumeStudioOverlay';
 import {
   emptyStructuredResume,
   normalizeQualityChecks,
@@ -110,7 +122,11 @@ export function ResumePage() {
   const { profile: chatProfile, resumeText: chatResumeText } = useChatProfile();
   const workflowResumeSyncTick = useWorkflowResumeSyncTick();
   const { getChatSessionId, syncUploadedResume, clearChatResume } = useChatResumeSync();
-  const { setSessionId: setChatSessionId, setResumeText: setChatContextResumeText, setInput: setChatInput } = useChatContext();
+  const {
+    setSessionId: setChatSessionId,
+    setResumeText: setChatContextResumeText,
+    setInput: setChatInput,
+  } = useChatContext();
 
   const [jobs, setJobs] = useState<JobSummary[]>([]);
   const [externalJobs, setExternalJobs] = useState<JobSummary[]>([]);
@@ -389,7 +405,12 @@ export function ResumePage() {
     }
   }
 
-  function completeWithResponse(response: ResumeResponse, autoCloseDelay = 3400) {
+  const handleStudioFinalSettled = useCallback(() => {
+    if (studioAutoCloseRef.current !== null) window.clearTimeout(studioAutoCloseRef.current);
+    studioAutoCloseRef.current = window.setTimeout(() => closeStudio(), 2400);
+  }, [closeStudio]);
+
+  function completeWithResponse(response: ResumeResponse, autoCloseDelay = 25000) {
     const markdown =
       response.optimizedResume?.markdown ??
       response.reviewPreviewResume?.markdown ??
@@ -399,7 +420,11 @@ export function ResumePage() {
     const normalized: ResumeResponse =
       response.status === 'completed'
         ? response
-        : { ...response, status: 'completed', optimizedResume: response.optimizedResume ?? { title: '优化版简历', markdown } };
+        : {
+            ...response,
+            status: 'completed',
+            optimizedResume: response.optimizedResume ?? { title: '优化版简历', markdown },
+          };
     setGenerated(normalized);
     setEditedMarkdown(markdown);
     setStructuredResume(normalized.structuredResume);
@@ -418,7 +443,10 @@ export function ResumePage() {
     if (response.status !== 'needs_review' || !response.reviewSessionId) return response;
     const decisions = (response.reviewItems ?? []).map((item) => ({
       itemId: item.id,
-      decision: item.status === 'needs_evidence' || item.reviewType === 'fact_check' ? ('reject' as const) : ('accept' as const),
+      decision:
+        item.status === 'needs_evidence' || item.reviewType === 'fact_check'
+          ? ('reject' as const)
+          : ('accept' as const),
     }));
     return generateResumeStream(
       {
@@ -470,7 +498,9 @@ export function ResumePage() {
           signal,
           onTraceStep: (step) => {
             const label = friendlyProgress(step.step);
-            setStudio((current) => (current && current.stage === 'generating' ? { ...current, progressLabel: label } : current));
+            setStudio((current) =>
+              current && current.stage === 'generating' ? { ...current, progressLabel: label } : current,
+            );
           },
         },
       );
@@ -569,7 +599,7 @@ export function ResumePage() {
       if (remainingTransition > 0) await wait(remainingTransition);
       if (controller.signal.aborted) return;
 
-      const plan = response.optimizationPlan?.length ? response.optimizationPlan : response.suggestions ?? [];
+      const plan = response.optimizationPlan?.length ? response.optimizationPlan : (response.suggestions ?? []);
       if (response.status === 'needs_input') {
         const questions = response.needsUserInput?.length ? response.needsUserInput : [FIELD_FALLBACK_PLAN];
         studioPreviewRef.current = response;
@@ -663,12 +693,17 @@ export function ResumePage() {
   const factChecks = generated?.factChecks ?? [];
   const blockedFactCount = factChecks.filter((item) => !item.passed).length;
   const currentResume = generated
-    ? generated.optimizedResume ?? generated.reviewPreviewResume ?? generated.targetedResume ?? generated.baseResume
+    ? (generated.optimizedResume ?? generated.reviewPreviewResume ?? generated.targetedResume ?? generated.baseResume)
     : null;
   const exportMarkdown = editedMarkdown || currentResume?.markdown || '';
   function openInterview() {
     void navigate('/interview', {
-      state: { fromResume: true, resumeText: exportMarkdown, targetRole, targetJobId: targetCompany ? '' : targetJobId },
+      state: {
+        fromResume: true,
+        resumeText: exportMarkdown,
+        targetRole,
+        targetJobId: targetCompany ? '' : targetJobId,
+      },
     });
   }
 
@@ -687,122 +722,131 @@ export function ResumePage() {
       : 'xl:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)]';
 
   const assetHistorySection = (
-              <ResumeAssetHistorySection
-                applyResumeAsset={applyResumeAsset}
-                assetActionId={assetActionId}
-                assetsLoading={assetsLoading}
-                handleArchiveAsset={handleArchiveAsset}
-                handleClearAllAssets={handleClearAllResumeLibrary}
-                handleSetDefaultAsset={handleSetDefaultAsset}
-                refreshResumeAssets={refreshResumeAssets}
-                resumeAssets={resumeAssets}
-                selectedResumeAssetId={selectedResumeAssetId}
-                clearAllAssetsLoading={clearAllAssetsLoading}
-              />
+    <ResumeAssetHistorySection
+      applyResumeAsset={applyResumeAsset}
+      assetActionId={assetActionId}
+      assetsLoading={assetsLoading}
+      handleArchiveAsset={handleArchiveAsset}
+      handleClearAllAssets={handleClearAllResumeLibrary}
+      handleSetDefaultAsset={handleSetDefaultAsset}
+      refreshResumeAssets={refreshResumeAssets}
+      resumeAssets={resumeAssets}
+      selectedResumeAssetId={selectedResumeAssetId}
+      clearAllAssetsLoading={clearAllAssetsLoading}
+    />
   );
 
   const inputFormCard = (
-          <Card>
-            <CardHeader>
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <CardTitle>简历优化</CardTitle>
-                  <CardDescription className="mt-1">先一起确认关键经历，再一次生成能直接投递的优化稿。</CardDescription>
-                </div>
-                {currentResume ? (
-                  <Button type="button" size="sm" variant="ghost" onClick={() => setInputExpanded(false)}>
-                    收起输入栏
-                  </Button>
-                ) : null}
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              <div className="grid gap-5 md:grid-cols-2">
-                <div className="space-y-3">
-                  <Label htmlFor="resume-role">目标岗位</Label>
-                  <SearchableSelect
-                    id="resume-role"
-                    value={targetRole}
-                    options={roleOptions}
-                    placeholder="输入岗位关键词搜索"
-                    emptyMessage="没有匹配的岗位"
-                    allowCustomValue
-                    onInputChange={setTargetRoleQuery}
-                    onChange={(nextRole) => {
-                      setTargetRole(normalizeTargetRole(nextRole));
-                      setTargetRoleQuery('');
-                      setTargetJobId('');
-                    }}
-                  />
-                </div>
-                <div className="space-y-3">
-                  <Label htmlFor="resume-company">目标公司</Label>
-                  <SearchableSelect
-                    id="resume-company"
-                    value={targetCompany}
-                    options={companyOptions}
-                    placeholder={targetRole ? '输入目标公司搜索' : '输入公司后可反查岗位'}
-                    emptyMessage={targetRole ? '没有匹配的公司，可直接输入' : '没有匹配的公司'}
-                    allowCustomValue
-                    onInputChange={setTargetCompanyQuery}
-                    onChange={(nextCompany) => {
-                      setTargetCompany(nextCompany);
-                      setTargetCompanyQuery('');
-                      setTargetJobId('');
-                    }}
-                  />
-                </div>
-              </div>
+    <Card>
+      <CardHeader>
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <CardTitle>简历优化</CardTitle>
+            <CardDescription className="mt-1">先一起确认关键经历，再一次生成能直接投递的优化稿。</CardDescription>
+          </div>
+          {currentResume ? (
+            <Button type="button" size="sm" variant="ghost" onClick={() => setInputExpanded(false)}>
+              收起输入栏
+            </Button>
+          ) : null}
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-6">
+        <div className="grid gap-5 md:grid-cols-2">
+          <div className="space-y-3">
+            <Label htmlFor="resume-role">目标岗位</Label>
+            <SearchableSelect
+              id="resume-role"
+              value={targetRole}
+              options={roleOptions}
+              placeholder="输入岗位关键词搜索"
+              emptyMessage="没有匹配的岗位"
+              allowCustomValue
+              onInputChange={setTargetRoleQuery}
+              onChange={(nextRole) => {
+                setTargetRole(normalizeTargetRole(nextRole));
+                setTargetRoleQuery('');
+                setTargetJobId('');
+              }}
+            />
+          </div>
+          <div className="space-y-3">
+            <Label htmlFor="resume-company">目标公司</Label>
+            <SearchableSelect
+              id="resume-company"
+              value={targetCompany}
+              options={companyOptions}
+              placeholder={targetRole ? '输入目标公司搜索' : '输入公司后可反查岗位'}
+              emptyMessage={targetRole ? '没有匹配的公司，可直接输入' : '没有匹配的公司'}
+              allowCustomValue
+              onInputChange={setTargetCompanyQuery}
+              onChange={(nextCompany) => {
+                setTargetCompany(nextCompany);
+                setTargetCompanyQuery('');
+                setTargetJobId('');
+              }}
+            />
+          </div>
+        </div>
 
-              <FileDropzone
-                id="resume-upload"
-                label="上传简历"
-                fileName={uploadedFileName || (resumeText ? '已关联简历' : '')}
-                loading={loadingUpload}
-                helperText={undefined}
-                onFile={handleUpload}
-                onError={setError}
-              />
+        <FileDropzone
+          id="resume-upload"
+          label="上传简历"
+          fileName={uploadedFileName || (resumeText ? '已关联简历' : '')}
+          loading={loadingUpload}
+          helperText={undefined}
+          onFile={handleUpload}
+          onError={setError}
+        />
 
-              <ResumeNotes
-                value={notes}
-                onChange={setNotes}
-                onRemove={
-                  selectedUploadFile || resumeText
-                    ? () => {
-                        setError(null);
-                        setUploadedFileName('');
-                        setSelectedUploadFile(null);
-                        writeSessionFile(resumeUploadFileKey, null);
-                        setUploadResult(null);
-                        setResumeText('');
-                        setSelectedResumeAssetId(null);
-                        setStructuredResume(emptyStructuredResume);
-                      }
-                    : undefined
+        <ResumeNotes
+          value={notes}
+          onChange={setNotes}
+          onRemove={
+            selectedUploadFile || resumeText
+              ? () => {
+                  setError(null);
+                  setUploadedFileName('');
+                  setSelectedUploadFile(null);
+                  writeSessionFile(resumeUploadFileKey, null);
+                  setUploadResult(null);
+                  setResumeText('');
+                  setSelectedResumeAssetId(null);
+                  setStructuredResume(emptyStructuredResume);
                 }
-              />
+              : undefined
+          }
+        />
 
-              {error ? <div className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div> : null}
+        {error ? <div className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div> : null}
 
-              {assetHistorySection}
+        {assetHistorySection}
 
-              {uploadResult?.warnings.length ? (
-                <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
-                  {uploadResult.warnings.join('；')}
-                </div>
-              ) : null}
+        {uploadResult?.warnings.length ? (
+          <div className="rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            {uploadResult.warnings.join('；')}
+          </div>
+        ) : null}
 
-              <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-5 dark:border-slate-800">
-                <Button size="lg" variant="accent" onClick={() => void handleGenerate()} disabled={loadingUpload || loadingGenerate}>
-                  {loadingGenerate ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
-                  {loadingGenerate ? '正在共创优化中…' : '生成优化简历'}
-                </Button>
-                <span className="text-xs text-slate-500">左侧关键追问 · 右侧实时预览 · 可随时退出</span>
-              </div>
-              {clearNotice ? <p role="status" className="ja-detail-in text-xs text-emerald-600 dark:text-emerald-400">{clearNotice}</p> : null}
-            </CardContent>
-          </Card>
+        <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-5 dark:border-slate-800">
+          <Button
+            size="lg"
+            variant="accent"
+            onClick={() => void handleGenerate()}
+            disabled={loadingUpload || loadingGenerate}
+          >
+            {loadingGenerate ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
+            {loadingGenerate ? '正在共创优化中…' : '生成优化简历'}
+          </Button>
+          <span className="text-xs text-slate-500">左侧关键追问 · 右侧实时预览 · 可随时退出</span>
+        </div>
+        {clearNotice ? (
+          <p role="status" className="ja-detail-in text-xs text-emerald-600 dark:text-emerald-400">
+            {clearNotice}
+          </p>
+        ) : null}
+      </CardContent>
+    </Card>
   );
 
   return (
@@ -825,12 +869,16 @@ export function ResumePage() {
                 <div className="space-y-3 rounded-2xl bg-slate-50/80 p-3.5 text-xs leading-5 dark:bg-slate-900/60">
                   <div>
                     <p className="text-slate-400">目标岗位</p>
-                    <p className="mt-0.5 break-words text-sm font-medium text-slate-900 dark:text-white">{targetRole || '未设置'}</p>
+                    <p className="mt-0.5 break-words text-sm font-medium text-slate-900 dark:text-white">
+                      {targetRole || '未设置'}
+                    </p>
                   </div>
                   {targetCompany ? (
                     <div>
                       <p className="text-slate-400">目标公司</p>
-                      <p className="mt-0.5 break-words font-medium text-slate-700 dark:text-slate-200">{targetCompany}</p>
+                      <p className="mt-0.5 break-words font-medium text-slate-700 dark:text-slate-200">
+                        {targetCompany}
+                      </p>
                     </div>
                   ) : null}
                   <div>
@@ -867,7 +915,9 @@ export function ResumePage() {
                     onClick={() => setCompactHistoryOpen((value) => !value)}
                   >
                     <span>历史简历（{resumeAssets.length}）</span>
-                    <ChevronDown className={`size-3.5 transition-transform ${compactHistoryOpen ? 'rotate-180' : ''}`} />
+                    <ChevronDown
+                      className={`size-3.5 transition-transform ${compactHistoryOpen ? 'rotate-180' : ''}`}
+                    />
                   </button>
                   {compactHistoryOpen ? <div className="mt-3">{assetHistorySection}</div> : null}
                 </div>
@@ -889,14 +939,18 @@ export function ResumePage() {
                       终稿已就绪
                     </span>
                   </div>
-                  <CardDescription className="mt-1 break-words">{currentResume.title} · 投递前请核对个人经历与数据</CardDescription>
+                  <CardDescription className="mt-1 break-words">
+                    {currentResume.title} · 投递前请核对个人经历与数据
+                  </CardDescription>
                 </div>
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <Button type="button" size="sm" variant="outline" onClick={() => setFocusPreview(true)}>
                     <Maximize2 className="size-3.5" />
                     放大阅读
                   </Button>
-                  <Button type="button" size="sm" variant="outline" onClick={openInterview}>继续面试</Button>
+                  <Button type="button" size="sm" variant="outline" onClick={openInterview}>
+                    继续面试
+                  </Button>
                   <Button
                     type="button"
                     size="sm"
@@ -904,7 +958,11 @@ export function ResumePage() {
                     disabled={continuingInChat}
                     onClick={() => void handleContinueInChat()}
                   >
-                    {continuingInChat ? <Loader2 className="size-3.5 animate-spin" /> : <MessageSquare className="size-3.5" />}
+                    {continuingInChat ? (
+                      <Loader2 className="size-3.5 animate-spin" />
+                    ) : (
+                      <MessageSquare className="size-3.5" />
+                    )}
                     {continuingInChat ? '正在带回对话…' : '继续对话修改'}
                   </Button>
                 </div>
@@ -940,7 +998,12 @@ export function ResumePage() {
                           <span>{isEditing ? '正在编辑 Markdown 源稿' : 'A4 阅读视图 · 修改会自动保存草稿'}</span>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <Button type="button" size="sm" variant={isEditing ? 'secondary' : 'outline'} onClick={() => setIsEditing((value) => !value)}>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant={isEditing ? 'secondary' : 'outline'}
+                            onClick={() => setIsEditing((value) => !value)}
+                          >
                             {isEditing ? <Eye className="size-3.5" /> : <Pencil className="size-3.5" />}
                             {isEditing ? '预览' : '编辑'}
                           </Button>
@@ -954,8 +1017,13 @@ export function ResumePage() {
                             <Download className="size-3.5" />
                             {loadingExport === 'optimized-DOCX' ? '导出中…' : 'DOCX'}
                           </Button>
-                          <PdfExportButton disabled={loadingExport !== null} busy={loadingExport === 'optimized-PDF'}
-                            onExport={(options) => void handleExport(currentResume.title, exportMarkdown, 'PDF', options)} />
+                          <PdfExportButton
+                            disabled={loadingExport !== null}
+                            busy={loadingExport === 'optimized-PDF'}
+                            onExport={(options) =>
+                              void handleExport(currentResume.title, exportMarkdown, 'PDF', options)
+                            }
+                          />
                         </div>
                       </div>
                       {isEditing ? (
@@ -979,7 +1047,10 @@ export function ResumePage() {
                   <section className="mx-auto grid min-w-0 w-full max-w-[1080px] gap-4 p-4 sm:p-6 lg:p-8">
                     {modifications.length ? (
                       modifications.slice(0, 30).map((item, index) => (
-                        <div key={`${item.original}-${index}`} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+                        <div
+                          key={`${item.original}-${index}`}
+                          className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900"
+                        >
                           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
                             <span className="font-medium text-slate-600 dark:text-slate-300">修改 {index + 1}</span>
                             {item.reason?.includes('补充') && (
@@ -991,14 +1062,24 @@ export function ResumePage() {
                           <div className="mt-3 grid gap-3 lg:grid-cols-2">
                             <div className="min-w-0 rounded-xl bg-rose-50/60 p-3.5 dark:bg-rose-500/10">
                               <p className="mb-1.5 text-[11px] font-medium text-rose-500 dark:text-rose-300">原文</p>
-                              <p className="break-words text-sm leading-6 text-rose-900/80 dark:text-rose-100/90">{item.original || '（新增内容）'}</p>
+                              <p className="break-words text-sm leading-6 text-rose-900/80 dark:text-rose-100/90">
+                                {item.original || '（新增内容）'}
+                              </p>
                             </div>
                             <div className="min-w-0 rounded-xl bg-emerald-50/65 p-3.5 dark:bg-emerald-500/10">
-                              <p className="mb-1.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-300">优化后</p>
-                              <p className="break-words text-sm font-medium leading-6 text-emerald-950 dark:text-emerald-100">{item.optimized}</p>
+                              <p className="mb-1.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-300">
+                                优化后
+                              </p>
+                              <p className="break-words text-sm font-medium leading-6 text-emerald-950 dark:text-emerald-100">
+                                {item.optimized}
+                              </p>
                             </div>
                           </div>
-                          {item.reason ? <p className="mt-3 break-words text-xs leading-5 text-slate-500 dark:text-slate-400">{item.reason}</p> : null}
+                          {item.reason ? (
+                            <p className="mt-3 break-words text-xs leading-5 text-slate-500 dark:text-slate-400">
+                              {item.reason}
+                            </p>
+                          ) : null}
                         </div>
                       ))
                     ) : (
@@ -1021,9 +1102,13 @@ export function ResumePage() {
                       </div>
                       <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-5 dark:border-slate-800 dark:bg-slate-800/40">
                         <p className="text-xs text-slate-500">表达与事实处理</p>
-                        <p className="mt-1 text-3xl font-semibold tracking-tight text-slate-900 dark:text-white">{modifications.length} 处优化</p>
+                        <p className="mt-1 text-3xl font-semibold tracking-tight text-slate-900 dark:text-white">
+                          {modifications.length} 处优化
+                        </p>
                         <p className="mt-1 text-xs text-slate-500">
-                          {blockedFactCount ? `另拦截了 ${blockedFactCount} 处证据不足表达` : '本轮未拦截改写，请核对实际经历'}
+                          {blockedFactCount
+                            ? `另拦截了 ${blockedFactCount} 处证据不足表达`
+                            : '本轮未拦截改写，请核对实际经历'}
                         </p>
                       </div>
                     </div>
@@ -1033,14 +1118,19 @@ export function ResumePage() {
                         <p className="text-sm font-semibold text-slate-900 dark:text-white">接下来值得继续完善</p>
                         <div className="mt-4 space-y-3">
                           {(generated?.suggestions ?? []).map((item, index) => (
-                            <div key={`${index}-${item}`} className="flex items-start gap-3 text-sm leading-6 text-slate-600 dark:text-slate-300">
+                            <div
+                              key={`${index}-${item}`}
+                              className="flex items-start gap-3 text-sm leading-6 text-slate-600 dark:text-slate-300"
+                            >
                               <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-brand-100 text-[11px] font-semibold text-brand-800">
                                 {index + 1}
                               </span>
                               <span className="break-words">{item}</span>
                             </div>
                           ))}
-                          {!generated?.suggestions?.length && <p className="text-sm text-slate-500">当前没有额外建议，可以直接导出投递。</p>}
+                          {!generated?.suggestions?.length && (
+                            <p className="text-sm text-slate-500">当前没有额外建议，可以直接导出投递。</p>
+                          )}
                         </div>
                       </article>
 
@@ -1076,7 +1166,6 @@ export function ResumePage() {
                   </div>
                 )}
 
-
                 <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 px-5 py-4 dark:border-slate-800">
                   <Button type="button" variant="outline" size="sm" onClick={openInterview}>
                     用这份简历练模拟面试
@@ -1106,12 +1195,22 @@ export function ResumePage() {
                     <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-brand-100 text-brand-800 dark:bg-brand-500/15 dark:text-brand-300">
                       <FileText className="size-7" />
                     </div>
-                    <p className="mt-4 text-base font-semibold text-slate-900 dark:text-white">一份有依据的简历，从几轮好问题开始</p>
-                    <p className="mt-2 text-sm leading-6 text-slate-500">选择目标岗位并上传或粘贴简历后，点击「生成优化简历」。完成后这里会变成宽屏投递工作区。</p>
+                    <p className="mt-4 text-base font-semibold text-slate-900 dark:text-white">
+                      一份有依据的简历，从几轮好问题开始
+                    </p>
+                    <p className="mt-2 text-sm leading-6 text-slate-500">
+                      选择目标岗位并上传或粘贴简历后，点击「生成优化简历」。完成后这里会变成宽屏投递工作区。
+                    </p>
                     <div className="mt-5 flex flex-wrap justify-center gap-2 text-xs text-slate-500">
-                      <span className="rounded-full bg-white px-2.5 py-1 ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">诊断计划</span>
-                      <span className="rounded-full bg-white px-2.5 py-1 ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">逐题确认</span>
-                      <span className="rounded-full bg-white px-2.5 py-1 ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">直接投递</span>
+                      <span className="rounded-full bg-white px-2.5 py-1 ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">
+                        诊断计划
+                      </span>
+                      <span className="rounded-full bg-white px-2.5 py-1 ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">
+                        逐题确认
+                      </span>
+                      <span className="rounded-full bg-white px-2.5 py-1 ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">
+                        直接投递
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -1121,48 +1220,50 @@ export function ResumePage() {
         </Card>
       </div>
 
-      {focusPreview && currentResume && createPortal(
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="专注简历预览"
-          className="fixed inset-0 z-[130] flex flex-col bg-slate-200/95 backdrop-blur-sm dark:bg-slate-950/95"
-        >
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 py-3 sm:px-6 dark:border-slate-800 dark:bg-slate-900/95">
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{currentResume.title}</p>
-              <p className="text-xs text-slate-500">专注阅读模式 · Esc 退出</p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="accent"
-                disabled={continuingInChat}
-                onClick={() => {
-                  setFocusPreview(false);
-                  void handleContinueInChat();
-                }}
-              >
-                <MessageSquare className="size-3.5" />
-                继续对话修改
-              </Button>
-              <Button type="button" size="sm" variant="outline" onClick={() => setFocusPreview(false)}>
-                <X className="size-4" />
-                关闭预览
-              </Button>
-            </div>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-3 py-6 sm:px-8 sm:py-9">
-            <article className="resume-paper-sheet mx-auto max-w-[920px] rounded-sm bg-white dark:bg-slate-900">
-              <div className="resume-preview resume-document text-slate-700 dark:text-slate-200">
-                <Markdown>{exportMarkdown}</Markdown>
+      {focusPreview &&
+        currentResume &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="专注简历预览"
+            className="fixed inset-0 z-[130] flex flex-col bg-slate-200/95 backdrop-blur-sm dark:bg-slate-950/95"
+          >
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 py-3 sm:px-6 dark:border-slate-800 dark:bg-slate-900/95">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{currentResume.title}</p>
+                <p className="text-xs text-slate-500">专注阅读模式 · Esc 退出</p>
               </div>
-            </article>
-          </div>
-        </div>,
-        document.body,
-      )}
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="accent"
+                  disabled={continuingInChat}
+                  onClick={() => {
+                    setFocusPreview(false);
+                    void handleContinueInChat();
+                  }}
+                >
+                  <MessageSquare className="size-3.5" />
+                  继续对话修改
+                </Button>
+                <Button type="button" size="sm" variant="outline" onClick={() => setFocusPreview(false)}>
+                  <X className="size-4" />
+                  关闭预览
+                </Button>
+              </div>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto px-3 py-6 sm:px-8 sm:py-9">
+              <article className="resume-paper-sheet mx-auto max-w-[920px] rounded-sm bg-white dark:bg-slate-900">
+                <div className="resume-preview resume-document text-slate-700 dark:text-slate-200">
+                  <Markdown>{exportMarkdown}</Markdown>
+                </div>
+              </article>
+            </div>
+          </div>,
+          document.body,
+        )}
 
       {studio && (
         <ResumeStudioOverlay
@@ -1181,6 +1282,7 @@ export function ResumePage() {
           }}
           onExit={closeStudio}
           onRetry={() => void handleGenerate()}
+          onFinalAnimationSettled={handleStudioFinalSettled}
         />
       )}
     </>

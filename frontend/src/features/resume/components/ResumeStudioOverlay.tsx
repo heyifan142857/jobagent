@@ -1,6 +1,6 @@
 import { ResumeAnswerField } from './ResumeAnswerField';
 import { useResumeAnswers } from '../useResumeAnswers';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
@@ -40,16 +40,44 @@ type ResumeStudioOverlayProps = {
   onComplete: (clarifications: ResumeClarification[]) => void;
   onExit: () => void;
   onRetry: () => void;
+  onFinalAnimationSettled?: () => void;
 };
 
-type ActiveEdit = {
-  key: number;
+type LiveEditPhase = 'mark' | 'delete' | 'type' | 'settle';
+
+type LiveEditState = {
+  seq: number;
   lineIndex: number;
+  templateLine: string;
+  phase: LiveEditPhase;
+  prefix: string;
+  removedText: string;
+  visibleRemoved: string;
+  typedText: string;
+  suffix: string;
+};
+
+type Pace = {
+  markMs: number;
+  deleteTicks: number;
+  deleteMs: number;
+  typeTicks: number;
+  typeMs: number;
+  settleMs: number;
+};
+
+type PlanItem = { type: 'same'; count: number } | { type: 'change'; dels: string[]; adds: string[] };
+
+type LocalVisualTask = {
+  key: number;
   oldLine: string;
   newLine: string;
+  hintIndex: number;
 };
 
-type LineDiffOp = { type: 'same' | 'add' | 'del'; text: string };
+const LOCAL_PACE: Pace = { markMs: 260, deleteTicks: 6, deleteMs: 22, typeTicks: 9, typeMs: 30, settleMs: 80 };
+const FINAL_PACE: Pace = { markMs: 260, deleteTicks: 7, deleteMs: 22, typeTicks: 12, typeMs: 32, settleMs: 90 };
+const FAST_FINAL_PACE: Pace = { markMs: 110, deleteTicks: 5, deleteMs: 16, typeTicks: 8, typeMs: 22, settleMs: 45 };
 
 const FIELD_LABELS: Record<string, string> = {
   fact: '事实核实',
@@ -61,6 +89,12 @@ const FIELD_LABELS: Record<string, string> = {
 
 const PREPARE_MESSAGES = ['正在读懂你的项目与经历', '正在对照目标岗位的要求', '正在定位值得追问的细节'];
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, ms);
+  });
+}
+
 function stripInline(value: string): string {
   return value
     .replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '')
@@ -71,7 +105,9 @@ function stripInline(value: string): string {
 }
 
 function normalizeLine(value: string): string {
-  return stripInline(value).replace(/[^\p{L}\p{N}]+/gu, '').toLowerCase();
+  return stripInline(value)
+    .replace(/[^\p{L}\p{N}]+/gu, '')
+    .toLowerCase();
 }
 
 function InlineText({ text }: { text: string }) {
@@ -155,23 +191,27 @@ function buildLocalPreviewEdit(
   markdown: string,
   question: ResumeUserInputRequest,
   answer: string,
-): { markdown: string; edit: Omit<ActiveEdit, 'key'> } {
+): { markdown: string; edit: { lineIndex: number; oldLine: string; newLine: string } } {
   const lines = markdown.split('\n');
   const anchor = normalizeLine(question.anchorText || '');
+  const exactIndex = anchor.length >= 2 ? lines.findIndex((line) => normalizeLine(line) === anchor) : -1;
   const matchedIndex =
-    anchor.length >= 2
-      ? lines.findIndex((line) => {
-          const normalized = normalizeLine(line);
-          return normalized === anchor || (normalized.length > 3 && (normalized.includes(anchor) || anchor.includes(normalized)));
-        })
-      : -1;
+    exactIndex >= 0
+      ? exactIndex
+      : anchor.length >= 2
+        ? lines.findIndex((line) => {
+            const normalized = normalizeLine(line);
+            return normalized.includes(anchor) || (normalized.length >= 6 && anchor.includes(normalized));
+          })
+        : -1;
   const targetIndex =
     matchedIndex >= 0
       ? matchedIndex
       : Math.max(0, question.projectName ? lines.findIndex((line) => line.includes(question.projectName!)) : 0);
   const field = question.fields[0] || '';
   const cleanAnswer = answer.trim();
-  const originalLine = matchedIndex >= 0 ? lines[matchedIndex] || '' : question.anchorText || question.projectName || '';
+  const originalLine =
+    matchedIndex >= 0 ? lines[matchedIndex] || '' : question.anchorText || question.projectName || '';
   const bulletPrefix = originalLine.match(/^\s*[-*]\s+/)?.[0] ?? '- ';
 
   if (question.type === 'missing_project') {
@@ -204,11 +244,25 @@ function buildLocalPreviewEdit(
 
   const isBullet = matchedIndex >= 0 && /^\s*[-*]\s+/.test(originalLine);
   const oldBody = stripInline(originalLine).replace(/[。；;\s]+$/, '');
-  let newBody = cleanAnswer;
-  if (field === 'results' && isBullet && oldBody && !oldBody.includes(cleanAnswer)) {
-    newBody = `${oldBody}，${cleanAnswer.replace(/^[，,；;\s]+/, '')}`;
+  const cleanPart = cleanAnswer.replace(/^[，,；;\s]+/, '').replace(/[。；\s]+$/, '');
+  let newBody = cleanPart;
+  if (oldBody && !oldBody.includes(cleanPart) && cleanPart) {
+    newBody =
+      cleanPart.includes(oldBody) || /^(?:不是|更正|改为|应该是|其实是)/.test(cleanPart)
+        ? cleanPart
+        : `${oldBody}，${cleanPart}`;
+  } else if (oldBody) {
+    newBody = oldBody;
   }
-  const newLine = `${bulletPrefix}${ensurePeriod(newBody)}`;
+  if (field === 'projectName') {
+    newBody = cleanAnswer;
+  }
+  const headingPrefix = originalLine.match(/^\s*#+\s+/)?.[0] ?? '';
+  const newLine = isBullet ? `${bulletPrefix}${ensurePeriod(newBody)}` : `${headingPrefix}${ensurePeriod(newBody)}`;
+  if (matchedIndex >= 0) {
+    lines[matchedIndex] = newLine;
+    return { markdown: lines.join('\n'), edit: { lineIndex: matchedIndex, oldLine: originalLine, newLine } };
+  }
   if (isBullet || originalLine.trim().startsWith('-')) {
     lines[targetIndex] = newLine;
     return { markdown: lines.join('\n'), edit: { lineIndex: targetIndex, oldLine: originalLine, newLine } };
@@ -242,38 +296,254 @@ function diffMiddle(oldText: string, newText: string) {
   };
 }
 
-function computeLineDiff(before: string, after: string): LineDiffOp[] {
-  const a = before
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const b = after
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean);
+function buildChangePlan(beforeLines: string[], afterLines: string[]): PlanItem[] {
+  const a = beforeLines.filter((line) => line.trim()).map((raw) => ({ key: raw.trim(), raw }));
+  const b = afterLines.filter((line) => line.trim()).map((raw) => ({ key: raw.trim(), raw }));
   const table: number[][] = Array.from({ length: a.length + 1 }, () => Array.from({ length: b.length + 1 }, () => 0));
   for (let i = a.length - 1; i >= 0; i -= 1) {
     for (let j = b.length - 1; j >= 0; j -= 1) {
-      table[i][j] = a[i] === b[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
+      table[i][j] = a[i].key === b[j].key ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
     }
   }
-  const ops: LineDiffOp[] = [];
+
+  const ops: Array<{ type: 'same' | 'del' | 'add'; raw: string }> = [];
   let i = 0;
   let j = 0;
   while (i < a.length || j < b.length) {
-    if (i < a.length && j < b.length && a[i] === b[j]) {
-      ops.push({ type: 'same', text: a[i] });
+    if (i < a.length && j < b.length && a[i].key === b[j].key) {
+      ops.push({ type: 'same', raw: a[i].raw });
       i += 1;
       j += 1;
     } else if (i < a.length && (j >= b.length || table[i + 1][j] >= table[i][j + 1])) {
-      ops.push({ type: 'del', text: a[i] });
+      ops.push({ type: 'del', raw: a[i].raw });
       i += 1;
     } else if (j < b.length) {
-      ops.push({ type: 'add', text: b[j] });
+      ops.push({ type: 'add', raw: b[j].raw });
       j += 1;
     }
   }
-  return ops;
+
+  const plan: PlanItem[] = [];
+  for (const op of ops) {
+    const last = plan[plan.length - 1];
+    if (op.type === 'same') {
+      if (last && last.type === 'same') last.count += 1;
+      else plan.push({ type: 'same', count: 1 });
+    } else {
+      const change = last && last.type === 'change' ? last : { type: 'change' as const, dels: [], adds: [] };
+      if (change !== last) plan.push(change);
+      if (op.type === 'del') change.dels.push(op.raw);
+      else change.adds.push(op.raw);
+    }
+  }
+  return plan;
+}
+
+function countChangeSteps(plan: PlanItem[]): number {
+  return plan.reduce(
+    (sum, item) => (item.type === 'change' ? sum + Math.max(item.dels.length, item.adds.length) : sum),
+    0,
+  );
+}
+
+function skipBlankLines(lines: string[], start: number): number {
+  let i = start;
+  while (i < lines.length && !lines[i].trim()) i += 1;
+  return i;
+}
+
+function advancePastSame(lines: string[], start: number, nonEmptyCount: number): number {
+  let i = start;
+  let seen = 0;
+  while (i < lines.length && seen < nonEmptyCount) {
+    if (lines[i].trim()) seen += 1;
+    i += 1;
+  }
+  return skipBlankLines(lines, i);
+}
+
+async function playModify(
+  params: { lineIndex: number; oldLine: string; newLine: string; templateLine: string; pace: Pace; seq: number },
+  io: { isCancelled: () => boolean; onState: (state: LiveEditState | null) => void },
+): Promise<boolean> {
+  const { lineIndex, oldLine, newLine, templateLine, pace, seq } = params;
+  const diff = diffMiddle(oldLine, newLine);
+  const removedChars = Array.from(diff.removed);
+  const addedChars = Array.from(diff.added);
+  const base = {
+    seq,
+    lineIndex,
+    templateLine: templateLine || oldLine || newLine,
+    prefix: diff.prefix,
+    suffix: diff.suffix,
+  };
+  const emit = (state: LiveEditState) => {
+    if (!io.isCancelled()) io.onState(state);
+  };
+
+  if (removedChars.length > 0) {
+    emit({
+      ...base,
+      phase: 'mark',
+      removedText: diff.removed,
+      visibleRemoved: diff.removed,
+      typedText: '',
+    });
+    await sleep(pace.markMs);
+    if (io.isCancelled()) return false;
+
+    const chunk = Math.max(1, Math.ceil(removedChars.length / pace.deleteTicks));
+    for (let remaining = removedChars.length - chunk; remaining > 0; remaining -= chunk) {
+      emit({
+        ...base,
+        phase: 'delete',
+        removedText: diff.removed,
+        visibleRemoved: removedChars.slice(0, remaining).join(''),
+        typedText: '',
+      });
+      await sleep(pace.deleteMs);
+      if (io.isCancelled()) return false;
+    }
+    emit({
+      ...base,
+      phase: 'delete',
+      removedText: diff.removed,
+      visibleRemoved: '',
+      typedText: '',
+    });
+    await sleep(pace.deleteMs);
+    if (io.isCancelled()) return false;
+  }
+
+  if (addedChars.length > 0) {
+    const chunk = Math.max(1, Math.ceil(addedChars.length / pace.typeTicks));
+    emit({
+      ...base,
+      phase: 'type',
+      removedText: '',
+      visibleRemoved: '',
+      typedText: '',
+    });
+    await sleep(pace.typeMs);
+    if (io.isCancelled()) return false;
+    for (let count = chunk; count < addedChars.length + chunk; count += chunk) {
+      const clamped = Math.min(count, addedChars.length);
+      emit({
+        ...base,
+        phase: 'type',
+        removedText: '',
+        visibleRemoved: '',
+        typedText: addedChars.slice(0, clamped).join(''),
+      });
+      if (clamped >= addedChars.length) break;
+      await sleep(pace.typeMs);
+      if (io.isCancelled()) return false;
+    }
+  }
+
+  emit({
+    ...base,
+    phase: 'settle',
+    removedText: '',
+    visibleRemoved: '',
+    typedText: diff.added,
+  });
+  await sleep(pace.settleMs);
+  return !io.isCancelled();
+}
+
+function LiveLineBody({ state }: { state: LiveEditState }) {
+  const deleting = state.phase === 'mark' || state.phase === 'delete';
+  const showCaret = state.phase !== 'settle';
+
+  return (
+    <>
+      {state.prefix ? <span>{state.prefix}</span> : null}
+      {deleting && state.visibleRemoved ? (
+        <span className={cn('live-removed', state.phase === 'mark' && 'live-mark-strike')}>{state.visibleRemoved}</span>
+      ) : null}
+      {!deleting && state.typedText ? <span className="live-added">{state.typedText}</span> : null}
+      {showCaret ? <span className="studio-caret" aria-hidden="true" /> : null}
+      {state.suffix ? <span>{state.suffix}</span> : null}
+    </>
+  );
+}
+
+function LiveLine({ state }: { state: LiveEditState }) {
+  const ref = useRef<HTMLElement | null>(null);
+  const trimmed = state.templateLine.trim();
+  const highlightClass = 'live-line-wash';
+
+  useEffect(() => {
+    ref.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+  }, [state.seq]);
+
+  if (trimmed.startsWith('### ')) {
+    return (
+      <h3
+        ref={(node) => {
+          ref.current = node;
+        }}
+        className={cn('mt-4 rounded-[3px] px-2 py-1 text-[15px] font-semibold text-slate-900', highlightClass)}
+      >
+        <LiveLineBody state={state} />
+      </h3>
+    );
+  }
+  if (trimmed.startsWith('## ')) {
+    return (
+      <h2
+        ref={(node) => {
+          ref.current = node;
+        }}
+        className={cn(
+          'mt-6 mb-2 border-b border-slate-200 px-2 pb-2 text-base font-semibold tracking-tight text-slate-900 first:mt-0',
+          highlightClass,
+        )}
+      >
+        <LiveLineBody state={state} />
+      </h2>
+    );
+  }
+  if (trimmed.startsWith('# ')) {
+    return (
+      <h1
+        ref={(node) => {
+          ref.current = node;
+        }}
+        className={cn('mb-3 rounded-[3px] px-2 text-2xl font-bold tracking-tight text-slate-950', highlightClass)}
+      >
+        <LiveLineBody state={state} />
+      </h1>
+    );
+  }
+  if (/^[-*]\s+/.test(trimmed) || state.phase !== 'settle') {
+    if (/^[-*]\s+/.test(trimmed)) {
+      return (
+        <div
+          ref={(node) => {
+            ref.current = node;
+          }}
+          className={cn('flex gap-2.5 rounded-[3px] px-2 py-1 text-[14px] leading-7 text-slate-700', highlightClass)}
+        >
+          <span className="mt-[11px] size-1.5 shrink-0 rounded-full bg-brand-500/80" />
+          <div className="min-w-0 flex-1 break-words">
+            <LiveLineBody state={state} />
+          </div>
+        </div>
+      );
+    }
+  }
+  return (
+    <p
+      ref={(node) => {
+        ref.current = node;
+      }}
+      className={cn('my-1 rounded-[3px] px-2 py-0.5 text-[14px] leading-7 text-slate-700', highlightClass)}
+    >
+      <LiveLineBody state={state} />
+    </p>
+  );
 }
 
 function PreviewLine({
@@ -290,7 +560,10 @@ function PreviewLine({
   if (!trimmed) return <div className="h-2.5" aria-hidden="true" />;
   if (trimmed.startsWith('### ')) {
     return (
-      <h3 ref={lineRef} className={cn('mt-4 rounded-lg px-2 py-1 text-[15px] font-semibold text-slate-900', highlightClass)}>
+      <h3
+        ref={lineRef}
+        className={cn('mt-4 rounded-lg px-2 py-1 text-[15px] font-semibold text-slate-900', highlightClass)}
+      >
         <InlineText text={trimmed.slice(4)} />
       </h3>
     );
@@ -318,7 +591,10 @@ function PreviewLine({
   const bullet = trimmed.match(/^[-*]\s+(.*)$/);
   if (bullet) {
     return (
-      <div ref={lineRef} className={cn('flex gap-2.5 rounded-lg px-2 py-1 text-[14px] leading-7 text-slate-700', highlightClass)}>
+      <div
+        ref={lineRef}
+        className={cn('flex gap-2.5 rounded-lg px-2 py-1 text-[14px] leading-7 text-slate-700', highlightClass)}
+      >
         <span className="mt-[11px] size-1.5 shrink-0 rounded-full bg-brand-500/80" />
         <div className="min-w-0 flex-1 break-words">
           <InlineText text={bullet[1]} />
@@ -348,34 +624,10 @@ function PreviewLine({
   );
 }
 
-function LiveEditBlock({ edit, typedCount }: { edit: ActiveEdit; typedCount: number }) {
-  const diff = diffMiddle(edit.oldLine, edit.newLine);
-  const striking = typedCount < 0;
-  const visibleAdded = striking ? '' : diff.added.slice(0, typedCount);
-  const isBullet = /^\s*[-*]/.test(edit.newLine);
-
+function prefersReducedMotionNow(): boolean {
   return (
-    <div className="studio-diff-card my-2 rounded-xl border border-brand-200/80 bg-brand-50/40 dark:border-brand-500/30 px-3 py-2">
-      <div className="mb-1.5 flex items-center gap-2 text-[11px] font-medium tracking-wide text-brand-700">
-        <Sparkles className="size-3" />
-        {striking ? '正在替换空泛表述' : typedCount < diff.added.length ? '正在写入你确认的事实' : '已并入简历草稿'}
-      </div>
-      <div className={cn('text-[14px] leading-7 break-words', isBullet && 'pl-1')}>
-        {striking ? (
-          <span className="studio-diff-strike text-slate-600">{stripInline(edit.oldLine) || ' '}</span>
-        ) : (
-          <>
-            {diff.prefix && <span className="text-slate-700">{diff.prefix}</span>}
-            {diff.removed ? <del className="studio-diff-remove mr-1 px-1">{diff.removed}</del> : null}
-            <ins className="studio-diff-add px-0.5 no-underline">
-              {visibleAdded}
-            </ins>
-            {typedCount < diff.added.length ? <span className="studio-caret" aria-hidden="true" /> : null}
-            {typedCount >= diff.added.length && diff.suffix ? <span className="text-slate-700">{diff.suffix}</span> : null}
-          </>
-        )}
-      </div>
-    </div>
+    document.documentElement.classList.contains('reduce-motion') ||
+    (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   );
 }
 
@@ -392,14 +644,15 @@ export function ResumeStudioOverlay({
   onComplete,
   onExit,
   onRetry,
+  onFinalAnimationSettled,
 }: ResumeStudioOverlayProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const { items: questions, answer, update, ready, value, confirmed } = useResumeAnswers(requests, currentIndex);
   const [summaries, setSummaries] = useState<StudioAnswerSummary[]>([]);
   const [markdown, setMarkdown] = useState(baseMarkdown || '');
-  const [activeEdit, setActiveEdit] = useState<ActiveEdit | null>(null);
-  const [typedCount, setTypedCount] = useState(-1);
-  const [diffSource, setDiffSource] = useState<string | null>(null);
+  const [liveEdit, setLiveEdit] = useState<LiveEditState | null>(null);
+  const [finalSettled, setFinalSettled] = useState(false);
+  const [scanLineIndex, setScanLineIndex] = useState(0);
   const [prepareMessageIndex, setPrepareMessageIndex] = useState(0);
   const baseInitializedRef = useRef(Boolean(baseMarkdown));
   const completedOnceRef = useRef(false);
@@ -409,12 +662,46 @@ export function ResumeStudioOverlay({
   const questionCardRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
+  const markdownRef = useRef(markdown);
+  const logicalMarkdownRef = useRef(baseMarkdown || '');
+  const localQueueRef = useRef<LocalVisualTask[]>([]);
+  const workerRunningRef = useRef(false);
+  const runTokenRef = useRef(0);
+  const unmountedRef = useRef(false);
+  const settledCallbackRef = useRef(onFinalAnimationSettled);
   useEffect(() => {
-    if (stage === 'asking' && !baseInitializedRef.current) {
+    settledCallbackRef.current = onFinalAnimationSettled;
+  }, [onFinalAnimationSettled]);
+
+  const commitDisplay = useCallback((next: string) => {
+    markdownRef.current = next;
+    if (!unmountedRef.current) setMarkdown(next);
+  }, []);
+
+  const cancelAllPlayback = useCallback(() => {
+    runTokenRef.current += 1;
+    localQueueRef.current = [];
+    workerRunningRef.current = false;
+    if (!unmountedRef.current) setLiveEdit(null);
+  }, []);
+
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      unmountedRef.current = true;
+      runTokenRef.current += 1;
+      localQueueRef.current = [];
+      workerRunningRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if ((stage === 'asking' || stage === 'completed') && !baseInitializedRef.current && baseMarkdown) {
       baseInitializedRef.current = true;
-      setMarkdown(baseMarkdown);
+      logicalMarkdownRef.current = baseMarkdown;
+      commitDisplay(baseMarkdown);
     }
-  }, [stage, baseMarkdown]);
+  }, [stage, baseMarkdown, commitDisplay]);
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -434,22 +721,40 @@ export function ResumeStudioOverlay({
 
   useEffect(() => {
     if (stage !== 'preparing') return;
-    const timer = window.setInterval(() => setPrepareMessageIndex((index) => (index + 1) % PREPARE_MESSAGES.length), 850);
+    const timer = window.setInterval(
+      () => setPrepareMessageIndex((index) => (index + 1) % PREPARE_MESSAGES.length),
+      850,
+    );
     return () => window.clearInterval(timer);
   }, [stage]);
 
   const activeQuestion = stage === 'asking' ? questions[currentIndex] : undefined;
   const lines = useMemo(() => markdown.split('\n'), [markdown]);
   const highlightIndex = useMemo(
-    () => (activeQuestion ? findTargetLineIndex(lines, activeQuestion) : -1),
-    [activeQuestion, lines],
+    () => (activeQuestion && !liveEdit ? findTargetLineIndex(lines, activeQuestion) : -1),
+    [activeQuestion, lines, liveEdit],
   );
 
+  const candidateScanLines = useMemo(
+    () => lines.map((line, index) => (/^\s*[-*]\s+/.test(line) ? index : -1)).filter((index) => index >= 0),
+    [lines],
+  );
+  const activeScanIndex =
+    stage === 'generating' && candidateScanLines.length > 0
+      ? candidateScanLines[scanLineIndex % candidateScanLines.length]
+      : -1;
+
   useEffect(() => {
-    if (highlightIndex < 0 || activeEdit) return;
+    if (stage !== 'generating' || prefersReducedMotionNow()) return undefined;
+    const timer = window.setInterval(() => setScanLineIndex((index) => index + 1), 1150);
+    return () => window.clearInterval(timer);
+  }, [stage]);
+
+  useEffect(() => {
+    if (highlightIndex < 0 || liveEdit) return;
     const node = lineElementRef.current;
     node?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
-  }, [highlightIndex, activeEdit]);
+  }, [highlightIndex, liveEdit]);
 
   useEffect(() => {
     if (stage !== 'asking') return;
@@ -459,88 +764,234 @@ export function ResumeStudioOverlay({
     }
   }, [currentIndex, stage]);
 
-  useEffect(() => {
-    if (!activeEdit) return;
-    setTypedCount(-1);
-    const diff = diffMiddle(activeEdit.oldLine, activeEdit.newLine);
-    let intervalId = 0;
-    const startDelay = window.setTimeout(() => {
-      setTypedCount(0);
-      intervalId = window.setInterval(() => {
-        setTypedCount((count) => {
-          const next = count + Math.max(2, Math.ceil(diff.added.length / 24));
-          if (next >= diff.added.length) {
-            window.clearInterval(intervalId);
-            return diff.added.length;
+  const ensureLocalWorker = useCallback(() => {
+    if (workerRunningRef.current) return;
+    workerRunningRef.current = true;
+    void (async () => {
+      const token = runTokenRef.current;
+      const io = {
+        isCancelled: () => token !== runTokenRef.current || unmountedRef.current,
+        onState: (state: LiveEditState | null) => {
+          if (!unmountedRef.current) setLiveEdit(state);
+        },
+      };
+      try {
+        while (localQueueRef.current.length > 0 && token === runTokenRef.current) {
+          const task = localQueueRef.current.shift()!;
+          const workLines = markdownRef.current ? markdownRef.current.split('\n') : [];
+          const seq = (editKeyRef.current += 1);
+          const pace = LOCAL_PACE;
+
+          if (task.oldLine === '') {
+            const at = Math.max(0, Math.min(task.hintIndex, workLines.length));
+            workLines.splice(at, 0, task.newLine);
+            commitDisplay(workLines.join('\n'));
+            const ok = await playModify(
+              { lineIndex: at, oldLine: '', newLine: task.newLine, templateLine: task.newLine, pace, seq },
+              io,
+            );
+            if (!ok) break;
+            if (!io.isCancelled()) setLiveEdit(null);
+            continue;
           }
-          return next;
-        });
-      }, 32);
-    }, 520);
-    const finishTimer = window.setTimeout(() => setActiveEdit(null), 2100);
-    return () => {
-      window.clearTimeout(startDelay);
-      window.clearInterval(intervalId);
-      window.clearTimeout(finishTimer);
-    };
-  }, [activeEdit]);
+
+          let lineIndex = workLines.indexOf(task.oldLine);
+          if (lineIndex < 0) lineIndex = workLines.findIndex((line) => stripInline(line) === stripInline(task.oldLine));
+          if (lineIndex < 0)
+            lineIndex = workLines.length ? Math.max(0, Math.min(task.hintIndex, workLines.length - 1)) : -1;
+          if (lineIndex < 0) continue;
+
+          workLines[lineIndex] = task.newLine;
+          commitDisplay(workLines.join('\n'));
+          const ok = await playModify(
+            { lineIndex, oldLine: task.oldLine, newLine: task.newLine, templateLine: task.newLine, pace, seq },
+            io,
+          );
+          if (!ok) break;
+          if (!io.isCancelled()) setLiveEdit(null);
+        }
+      } finally {
+        if (token === runTokenRef.current) workerRunningRef.current = false;
+      }
+    })();
+  }, [commitDisplay]);
 
   useEffect(() => {
     if (stage !== 'completed' || !finalResult || completedOnceRef.current) return;
     completedOnceRef.current = true;
-    const finalMarkdown = finalResult.optimizedResume?.markdown || finalResult.reviewPreviewResume?.markdown || '';
-    setDiffSource(markdown);
-    const timer = window.setTimeout(() => {
-      if (finalMarkdown) setMarkdown(finalMarkdown);
-      setDiffSource(null);
-      setActiveEdit(null);
-    }, 2300);
-    return () => window.clearTimeout(timer);
-    // Snapshot the locally edited draft once when the final response arrives.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stage, finalResult]);
+    cancelAllPlayback();
 
-  const finalOps = useMemo(
-    () => (diffSource !== null && finalResult ? computeLineDiff(diffSource, finalResult.optimizedResume?.markdown || '') : []),
-    [diffSource, finalResult],
-  );
+    const finalMarkdown =
+      finalResult.optimizedResume?.markdown ||
+      finalResult.reviewPreviewResume?.markdown ||
+      finalResult.targetedResume?.markdown ||
+      '';
+    const startMarkdown = logicalMarkdownRef.current || markdownRef.current || baseMarkdown || '';
+
+    if (!finalMarkdown || prefersReducedMotionNow()) {
+      commitDisplay(finalMarkdown || startMarkdown);
+      logicalMarkdownRef.current = finalMarkdown || startMarkdown;
+      setLiveEdit(null);
+      setFinalSettled(true);
+      settledCallbackRef.current?.();
+      return;
+    }
+
+    const token = runTokenRef.current;
+    const io = {
+      isCancelled: () => token !== runTokenRef.current || unmountedRef.current,
+      onState: (state: LiveEditState | null) => {
+        if (!unmountedRef.current) setLiveEdit(state);
+      },
+    };
+
+    void (async () => {
+      const workLines = startMarkdown.trim() ? startMarkdown.split('\n') : [];
+      const planItems = buildChangePlan(workLines, finalMarkdown.split('\n'));
+      const totalSteps = countChangeSteps(planItems);
+      const pace = totalSteps > 10 || !startMarkdown.trim() ? FAST_FINAL_PACE : FINAL_PACE;
+      let cursor = 0;
+      let seq = 0;
+
+      for (const item of planItems) {
+        if (io.isCancelled()) return;
+        if (item.type === 'same') {
+          cursor = advancePastSame(workLines, cursor, item.count);
+          continue;
+        }
+
+        const pairs = Math.min(item.dels.length, item.adds.length);
+        for (let k = 0; k < pairs; k += 1) {
+          if (cursor >= workLines.length) workLines.push('');
+          const oldRaw = workLines[cursor];
+          workLines[cursor] = item.adds[k];
+          commitDisplay(workLines.join('\n'));
+          seq += 1;
+          const ok = await playModify(
+            { lineIndex: cursor, oldLine: oldRaw, newLine: item.adds[k], templateLine: item.adds[k], pace, seq },
+            io,
+          );
+          if (!ok) return;
+          setLiveEdit(null);
+          cursor = skipBlankLines(workLines, cursor + 1);
+        }
+
+        for (let k = pairs; k < item.dels.length; k += 1) {
+          if (cursor >= workLines.length) break;
+          const oldRaw = workLines[cursor];
+          seq += 1;
+          const ok = await playModify(
+            { lineIndex: cursor, oldLine: oldRaw, newLine: '', templateLine: oldRaw, pace, seq },
+            io,
+          );
+          if (!ok) return;
+          workLines.splice(cursor, 1);
+          commitDisplay(workLines.join('\n'));
+          setLiveEdit(null);
+          cursor = skipBlankLines(workLines, cursor);
+        }
+
+        for (let k = pairs; k < item.adds.length; k += 1) {
+          workLines.splice(cursor, 0, item.adds[k]);
+          commitDisplay(workLines.join('\n'));
+          seq += 1;
+          const ok = await playModify(
+            { lineIndex: cursor, oldLine: '', newLine: item.adds[k], templateLine: item.adds[k], pace, seq },
+            io,
+          );
+          if (!ok) return;
+          setLiveEdit(null);
+          cursor += 1;
+        }
+        cursor = skipBlankLines(workLines, cursor);
+      }
+
+      if (io.isCancelled()) return;
+      commitDisplay(finalMarkdown);
+      logicalMarkdownRef.current = finalMarkdown;
+      setLiveEdit(null);
+      setFinalSettled(true);
+      settledCallbackRef.current?.();
+    })();
+  }, [stage, finalResult, baseMarkdown, commitDisplay, cancelAllPlayback]);
 
   const totalQuestions = Math.max(questions.length, 1);
   const answeredCount = summaries.length;
   const questionProgress =
-    stage === 'completed' ? 100 : stage === 'generating' ? 92 : stage === 'asking' ? Math.round((answeredCount / totalQuestions) * 100) : 6;
+    stage === 'completed'
+      ? 100
+      : stage === 'generating'
+        ? 92
+        : stage === 'asking'
+          ? Math.round((answeredCount / totalQuestions) * 100)
+          : 6;
   const field = activeQuestion?.fields[0] || '';
+
+  function skipActiveLine() {
+    cancelAllPlayback();
+    const finalMarkdown =
+      finalResult?.optimizedResume?.markdown ||
+      finalResult?.reviewPreviewResume?.markdown ||
+      finalResult?.targetedResume?.markdown ||
+      logicalMarkdownRef.current;
+    if (stage === 'completed' && finalMarkdown) {
+      commitDisplay(finalMarkdown);
+      logicalMarkdownRef.current = finalMarkdown;
+      setFinalSettled(true);
+      settledCallbackRef.current?.();
+    } else {
+      commitDisplay(logicalMarkdownRef.current);
+    }
+  }
 
   function commitAnswer(skip: boolean) {
     if (!activeQuestion || stage !== 'asking') return;
 
-    if (!skip && (!ready || (field && !value))) return;
+    const isCreative = !skip && answer.choice === 'creative';
+    if (!skip && (!ready || (field && !value && !isCreative))) return;
     if (skip) update({ choice: 'skip', text: '' });
-    previousDrafts.current[currentIndex] = markdown;
+
+    const currentLogical = logicalMarkdownRef.current || markdownRef.current;
     const questionId = activeQuestion.id || `question-${currentIndex}`;
-    const effectiveAnswer = skip ? '' : value || '按优化计划直接开始';
+    const effectiveAnswer = isCreative
+      ? value
+        ? `让 AI 结合原文补写：${value}`
+        : '让 AI 结合原文帮我补写'
+      : skip
+        ? ''
+        : value || '按优化计划直接开始';
     const summary: StudioAnswerSummary = {
       questionId,
       question: activeQuestion.question || activeQuestion.message,
       answer: effectiveAnswer,
       skipped: skip,
     };
-    const nextSummaries = [...summaries, summary];
-    setSummaries(nextSummaries);
+    setSummaries([...summaries, summary]);
 
-    if (!skip && value && answer.choice !== 'source') {
-      const result = field === 'fact'
-        ? previewFactEdit(markdown, activeQuestion.anchorText, value)
-        : buildLocalPreviewEdit(markdown, activeQuestion, value);
-      if (result) {
-        setMarkdown(result.markdown);
-        editKeyRef.current += 1;
-        setActiveEdit({ ...result.edit, key: editKeyRef.current });
-      } else {
-        setActiveEdit(null);
+    if (!skip && value && answer.choice !== 'source' && !isCreative) {
+      const result =
+        field === 'fact'
+          ? previewFactEdit(currentLogical, activeQuestion.anchorText, value)
+          : buildLocalPreviewEdit(currentLogical, activeQuestion, value);
+      if (result && result.edit.oldLine !== result.edit.newLine) {
+        previousDrafts.current[currentIndex] = currentLogical;
+        logicalMarkdownRef.current = result.markdown;
+        if (prefersReducedMotionNow()) {
+          commitDisplay(result.markdown);
+        } else {
+          localQueueRef.current.push({
+            key: (editKeyRef.current += 1),
+            oldLine: result.edit.oldLine,
+            newLine: result.edit.newLine,
+            hintIndex: result.edit.lineIndex,
+          });
+          ensureLocalWorker();
+        }
+      } else if (result) {
+        previousDrafts.current[currentIndex] = currentLogical;
+        logicalMarkdownRef.current = result.markdown;
+        commitDisplay(result.markdown);
       }
-    } else {
-      setActiveEdit(null);
     }
 
     if (currentIndex + 1 < questions.length) {
@@ -553,8 +1004,10 @@ export function ResumeStudioOverlay({
 
   function previousQuestion() {
     if (!currentIndex) return;
-    setActiveEdit(null);
-    setMarkdown(previousDrafts.current[currentIndex - 1] ?? baseMarkdown);
+    cancelAllPlayback();
+    const restored = previousDrafts.current[currentIndex - 1] ?? baseMarkdown;
+    logicalMarkdownRef.current = restored;
+    commitDisplay(restored);
     setSummaries((current) => current.slice(0, -1));
     setCurrentIndex(currentIndex - 1);
   }
@@ -566,7 +1019,25 @@ export function ResumeStudioOverlay({
     { label: '完成排版与 ATS 可读性检查', threshold: 3 },
   ];
   const activeGenerationStep =
-    stage === 'completed' ? 4 : progressLabel?.includes('事实') || progressLabel?.includes('校验') ? 2 : progressLabel?.includes('ATS') ? 3 : 1;
+    stage === 'completed'
+      ? 4
+      : progressLabel?.includes('事实') || progressLabel?.includes('校验')
+        ? 2
+        : progressLabel?.includes('ATS')
+          ? 3
+          : 1;
+
+  const paperStatusText = (() => {
+    if (liveEdit) {
+      if (liveEdit.phase === 'mark' || liveEdit.phase === 'delete') return '正在删除旧表述…';
+      return '正在写入新表述…';
+    }
+    if (stage === 'completed') {
+      return finalSettled ? '优化终稿 · 请核对经历和数据' : '正在对照终稿准备改写…';
+    }
+    if (stage === 'generating') return progressLabel || '正在对照岗位逐段精修';
+    return summaries.length ? `实时草稿 · 已并入 ${summaries.filter((s) => !s.skipped).length} 处补充` : '原始简历预览';
+  })();
 
   return createPortal(
     <div
@@ -575,20 +1046,15 @@ export function ResumeStudioOverlay({
       aria-label="简历共创工作区"
       className="studio-shell fixed inset-0 z-[120] flex flex-col overflow-hidden text-slate-900 dark:text-slate-100"
     >
-      <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-        <div className="studio-orb studio-orb-one" />
-        <div className="studio-orb studio-orb-two" />
-      </div>
-
-      <header className="relative z-10 flex shrink-0 items-center justify-between gap-4 border-b border-slate-200/80 bg-white/75 px-5 py-3.5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/80 md:px-8">
+      <header className="relative z-10 flex shrink-0 items-center justify-between gap-4 border-b border-[var(--paper-border)] bg-[var(--paper-bg)] px-5 py-3.5 md:px-8">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-500 text-[var(--brand-contrast)] shadow-sm">
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-[4px] bg-brand-500 text-[var(--brand-contrast)] shadow-sm">
             <Sparkles className="size-5" />
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="truncate text-base font-semibold tracking-tight">简历共创</h1>
-              <span className="hidden rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/15 dark:text-brand-300 sm:inline-flex">
+              <h1 className="desk-serif truncate text-base font-bold">简历共创</h1>
+              <span className="hidden rounded-[2px] bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/15 dark:text-brand-300 sm:inline-flex">
                 {targetRole}
                 {targetCompany ? ` · ${targetCompany}` : ''}
               </span>
@@ -597,7 +1063,7 @@ export function ResumeStudioOverlay({
               {stage === 'preparing' && '先理解，再提问'}
               {stage === 'asking' && '只问你确认过的事实，其余交给我'}
               {stage === 'generating' && '正在把你的回答变成有依据的表达'}
-              {stage === 'completed' && '终版已完成全部检查'}
+              {stage === 'completed' && (finalSettled ? '终版已完成全部改写与检查' : '正在逐行删除旧表述并写入优化稿')}
               {stage === 'error' && '这次生成没有完成'}
             </p>
           </div>
@@ -605,12 +1071,12 @@ export function ResumeStudioOverlay({
 
         <div className="flex items-center gap-3">
           {stage === 'completed' && (
-            <Button variant="accent" className="shadow-sm" onClick={onExit}>
+            <Button variant="accent" onClick={onExit}>
               查看最终简历
               <ArrowRight className="size-4" />
             </Button>
           )}
-          <Button variant="ghost" className="text-slate-600 hover:bg-slate-200/60 hover:text-slate-950 dark:text-slate-300" onClick={onExit}>
+          <Button variant="ghost" onClick={onExit}>
             <X className="size-4" />
             <span className="hidden sm:inline">退出全屏</span>
           </Button>
@@ -637,13 +1103,13 @@ export function ResumeStudioOverlay({
                 <div className="studio-scan-line absolute inset-x-3 h-8 rounded bg-gradient-to-b from-transparent via-brand-200/45 to-transparent" />
               </div>
             </div>
-            <p className="text-xs font-semibold tracking-[0.22em] text-brand-700 uppercase">Resume Intelligence</p>
-            <h2 key={prepareMessageIndex} className="ja-detail-in mt-3 text-2xl font-semibold tracking-tight md:text-3xl">
+            <p className="desk-mono text-xs font-semibold tracking-[0.22em] text-brand-700 uppercase">Resume Desk</p>
+            <h2 key={prepareMessageIndex} className="desk-serif ja-detail-in mt-3 text-2xl font-semibold md:text-3xl">
               {PREPARE_MESSAGES[prepareMessageIndex]}
             </h2>
             <p className="mt-3 text-sm text-slate-500">先补齐能证明的事实，再动笔改写，让每一句话都经得起面试追问。</p>
             <div className="mx-auto mt-8 h-1.5 max-w-sm overflow-hidden rounded-full bg-slate-200/80">
-              <div className="agent-progress-bar h-full w-1/2 rounded-full bg-gradient-to-r from-brand-400 to-brand-600" />
+              <div className="agent-progress-bar h-full w-1/2 rounded-full bg-brand-500" />
             </div>
           </div>
         </div>
@@ -651,13 +1117,13 @@ export function ResumeStudioOverlay({
 
       {(stage === 'asking' || stage === 'generating' || stage === 'completed' || stage === 'error') && (
         <div className="relative z-10 flex min-h-0 flex-1 flex-col lg:flex-row">
-          <section className="flex max-h-[52vh] min-h-0 w-full shrink-0 flex-col border-b border-slate-200 bg-white/55 backdrop-blur-sm lg:max-h-none lg:w-[43%] lg:border-r lg:border-b-0 xl:w-[42%] dark:border-slate-800 dark:bg-slate-900/45">
-            <div className="border-b border-slate-200/70 px-5 pt-4 pb-3.5 md:px-8 dark:border-slate-800/80">
+          <section className="flex max-h-[52vh] min-h-0 w-full shrink-0 flex-col border-b border-[var(--paper-border)] bg-[var(--paper-subtle)] lg:max-h-none lg:w-[43%] lg:border-r lg:border-b-0 xl:w-[42%]">
+            <div className="border-b border-[var(--paper-border)] px-5 pt-4 pb-3.5 md:px-8">
               <div className="flex items-center justify-between text-xs font-medium">
                 <span className="text-slate-700 dark:text-slate-200">
                   {stage === 'asking' && `问题 ${Math.min(currentIndex + 1, totalQuestions)} / ${totalQuestions}`}
                   {stage === 'generating' && '正在生成终版简历'}
-                  {stage === 'completed' && '全部任务已完成'}
+                  {stage === 'completed' && (finalSettled ? '全部任务已完成' : '正在原位改写简历')}
                   {stage === 'error' && '生成中断'}
                 </span>
                 <span className="tabular-nums text-slate-500">{questionProgress}%</span>
@@ -680,7 +1146,7 @@ export function ResumeStudioOverlay({
             {stage === 'asking' && activeQuestion && (
               <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 md:px-8">
                 {currentIndex === 0 && plan.length > 0 && (
-                  <details className="group mb-5 rounded-2xl border border-slate-200/90 bg-white/80 px-4 py-3 open:bg-white dark:border-slate-800 dark:bg-slate-900">
+                  <details className="group mb-5 rounded-[4px] border border-[var(--paper-border)] bg-[var(--paper-bg)] px-4 py-3 open:bg-[var(--paper-bg)]">
                     <summary className="cursor-pointer list-none text-xs font-medium text-slate-600 select-none dark:text-slate-300">
                       <span className="inline-flex items-center gap-2">
                         <FileText className="size-3.5 text-brand-600" />
@@ -705,30 +1171,34 @@ export function ResumeStudioOverlay({
                       <CheckCircle2 className="size-3.5 text-emerald-500" />
                       <span className="line-clamp-1">{item.question}</span>
                     </div>
-                    <div className="ml-8 rounded-2xl rounded-tr-sm bg-slate-900 px-4 py-2.5 text-xs leading-6 text-white dark:bg-slate-800">
+                    <div className="ml-8 rounded-[4px] bg-slate-900 px-4 py-2.5 text-xs leading-6 text-white dark:bg-slate-800">
                       {item.skipped ? '暂时跳过，不补充这一项' : item.answer}
                     </div>
                   </div>
                 ))}
 
-                <div key={activeQuestion.id || currentIndex} ref={questionCardRef} className="ja-bubble-assistant scroll-mt-4">
+                <div
+                  key={activeQuestion.id || currentIndex}
+                  ref={questionCardRef}
+                  className="ja-bubble-assistant scroll-mt-4"
+                >
                   <div className="mb-3 flex flex-wrap items-center gap-2">
-                    <span className="rounded-full bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">
+                    <span className="rounded-[2px] bg-brand-50 px-2 py-1 text-xs font-semibold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">
                       {FIELD_LABELS[field] || '优化确认'}
                     </span>
                     {activeQuestion.projectName && (
-                      <span className="max-w-full truncate text-xs text-slate-500">关联：{activeQuestion.projectName}</span>
+                      <span className="max-w-full truncate text-xs text-slate-500">
+                        关联：{activeQuestion.projectName}
+                      </span>
                     )}
                   </div>
-                  <h2 className="text-xl leading-8 font-semibold tracking-tight text-slate-950 md:text-[22px] md:leading-9 dark:text-white">
+                  <h2 className="desk-serif text-xl leading-8 font-semibold text-slate-950 md:text-[22px] md:leading-9 dark:text-white">
                     {activeQuestion.question || activeQuestion.message}
                   </h2>
                   {field ? (
                     <div className="mt-5">
                       <div className="mb-2 flex items-center justify-between">
-                        <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                          你的回答
-                        </span>
+                        <span className="text-xs font-medium text-slate-700 dark:text-slate-200">你的回答</span>
                         <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
                           <Keyboard className="size-3" /> Ctrl + Enter 提交
                         </span>
@@ -744,40 +1214,45 @@ export function ResumeStudioOverlay({
                       />
                     </div>
                   ) : (
-                    <div className="mt-5 rounded-2xl border border-emerald-200/80 bg-emerald-50/70 px-4 py-3 text-xs leading-6 text-emerald-900 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-200">
+                    <div className="mt-5 rounded-[4px] border border-emerald-200/80 bg-emerald-50/70 px-4 py-3 text-xs leading-6 text-emerald-900 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-200">
                       已确认的原文会保留，所有改写还会经过一次事实校验。
                     </div>
                   )}
 
                   <div className="mt-4 flex flex-wrap items-center gap-2.5 pb-4">
                     {currentIndex > 0 && (
-                      <Button size="lg" variant="outline" onClick={previousQuestion}>上一题</Button>
+                      <Button size="lg" variant="outline" onClick={previousQuestion}>
+                        上一题
+                      </Button>
                     )}
                     {field ? (
                       <Button
                         size="lg"
                         variant="accent"
-                        className="shadow-md shadow-brand-500/15"
-                        disabled={!ready || !value}
+                        disabled={!ready || (Boolean(field) && !value && answer.choice !== 'creative')}
                         onClick={() => commitAnswer(false)}
                       >
                         {currentIndex + 1 === questions.length ? '完成补充，开始优化' : '确认，下一题'}
                         <ArrowRight className="size-4" />
                       </Button>
                     ) : (
-                      <Button
-                        size="lg"
-                        variant="accent"
-                        className="shadow-md shadow-brand-500/15"
-                        onClick={() => commitAnswer(false)}
-                      >
+                      <Button size="lg" variant="accent" onClick={() => commitAnswer(false)}>
                         按计划开始优化
                         <ArrowRight className="size-4" />
                       </Button>
                     )}
                     {field && (
-                      <Button size="lg" variant="ghost" className="text-slate-500 hover:text-slate-900" onClick={() => commitAnswer(true)}>
-                        {currentIndex + 1 === questions.length ? '跳过这题并完成' : field === 'fact' ? '暂不确认，跳过' : '没有数据，跳过'}
+                      <Button
+                        size="lg"
+                        variant="ghost"
+                        className="text-slate-500 hover:text-slate-900"
+                        onClick={() => commitAnswer(true)}
+                      >
+                        {currentIndex + 1 === questions.length
+                          ? '跳过这题并完成'
+                          : field === 'fact'
+                            ? '暂不确认，跳过'
+                            : '没有数据，跳过'}
                       </Button>
                     )}
                   </div>
@@ -793,18 +1268,27 @@ export function ResumeStudioOverlay({
                 <div className="mb-7 flex items-center gap-4">
                   <div
                     className={cn(
-                      'flex size-12 items-center justify-center rounded-2xl shadow-sm',
+                      'flex size-12 items-center justify-center rounded-[4px] shadow-sm',
                       stage === 'completed' ? 'bg-emerald-500 text-white' : 'bg-brand-100 text-brand-700',
                     )}
                   >
-                    {stage === 'completed' ? <Check className="size-6" /> : <PenLine className="size-5 animate-pulse" />}
+                    {stage === 'completed' ? (
+                      <Check className="size-6" />
+                    ) : (
+                      <PenLine className="size-5 animate-pulse" />
+                    )}
                   </div>
                   <div>
-                    <h2 className="text-lg font-semibold tracking-tight">
-                      {stage === 'completed' ? '这份简历已经准备好了' : progressLabel || '正在精修你的简历'}
+                    <h2 className="desk-serif text-lg font-semibold">
+                      {stage === 'completed'
+                        ? finalSettled
+                          ? '这份简历已经准备好了'
+                          : '正在逐行写入终稿'
+                        : progressLabel || '正在精修你的简历'}
                     </h2>
                     <p className="mt-0.5 text-xs text-slate-500">
-                      已采纳 {summaries.filter((s) => !s.skipped).length} 条补充，跳过 {summaries.filter((s) => s.skipped).length} 条
+                      已采纳 {summaries.filter((s) => !s.skipped).length} 条补充，跳过{' '}
+                      {summaries.filter((s) => s.skipped).length} 条
                     </p>
                   </div>
                 </div>
@@ -817,9 +1301,11 @@ export function ResumeStudioOverlay({
                       <div
                         key={item.label}
                         className={cn(
-                          'flex items-center gap-3 rounded-xl border px-3.5 py-3 text-sm transition-all duration-300',
-                          done && 'border-emerald-200/70 bg-emerald-50/55 text-emerald-950 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-100',
-                          active && 'border-brand-200 bg-white text-slate-900 shadow-sm dark:border-brand-500/30 dark:bg-slate-900 dark:text-white',
+                          'flex items-center gap-3 rounded-[4px] border px-3.5 py-3 text-sm transition-all duration-300',
+                          done &&
+                            'border-emerald-200/70 bg-emerald-50/55 text-emerald-950 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-100',
+                          active &&
+                            'border-brand-200 bg-white text-slate-900 shadow-sm dark:border-brand-500/30 dark:bg-slate-900 dark:text-white',
                           !done && !active && 'border-transparent bg-white/40 text-slate-400 dark:bg-slate-900/30',
                         )}
                       >
@@ -844,8 +1330,16 @@ export function ResumeStudioOverlay({
                         .filter((item) => !item.skipped)
                         .slice(0, 4)
                         .map((item) => (
-                          <div key={item.questionId} className="rounded-xl bg-white/80 px-3.5 py-2.5 text-xs leading-5 text-slate-600 ring-1 ring-slate-200/60 dark:bg-slate-900/70 dark:text-slate-300 dark:ring-slate-800">
-                            <span className="text-slate-400">{FIELD_LABELS[questions.find((q, i) => (q.id || `question-${i}`) === item.questionId)?.fields[0] || ''] || '补充'} · </span>
+                          <div
+                            key={item.questionId}
+                            className="rounded-[4px] bg-white/80 px-3.5 py-2.5 text-xs leading-5 text-slate-600 ring-1 ring-slate-200/60 dark:bg-slate-900/70 dark:text-slate-300 dark:ring-slate-800"
+                          >
+                            <span className="text-slate-400">
+                              {FIELD_LABELS[
+                                questions.find((q, i) => (q.id || `question-${i}`) === item.questionId)?.fields[0] || ''
+                              ] || '补充'}{' '}
+                              ·{' '}
+                            </span>
                             {item.answer}
                           </div>
                         ))}
@@ -863,7 +1357,7 @@ export function ResumeStudioOverlay({
 
             {stage === 'error' && (
               <div className="flex flex-1 items-center px-6 py-8">
-                <div className="w-full rounded-3xl border border-rose-200 bg-white p-6 shadow-sm dark:border-rose-500/25 dark:bg-slate-900">
+                <div className="w-full rounded-[6px] border border-rose-200 bg-white p-6 shadow-sm dark:border-rose-500/25 dark:bg-slate-900">
                   <p className="text-lg font-semibold text-rose-700 dark:text-rose-300">没有顺利完成这次优化</p>
                   <p role="alert" className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-300">
                     {error || '服务暂时不可用，请稍后重试。'}
@@ -882,85 +1376,62 @@ export function ResumeStudioOverlay({
             )}
           </section>
 
-          <section className="flex min-h-0 flex-1 flex-col studio-desk">
+          <section className="studio-desk flex min-h-0 flex-1 flex-col">
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-5 py-3.5 md:px-7">
               <div className="flex items-center gap-2.5">
                 <span
                   className={cn(
                     'size-2 rounded-full',
-                    stage === 'completed' ? 'bg-emerald-500' : 'animate-pulse bg-brand-500',
+                    stage === 'completed' && finalSettled ? 'bg-emerald-500' : 'animate-pulse bg-brand-500',
                   )}
                 />
-                <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                  {stage === 'completed'
-                    ? '优化终稿 · 请核对经历和数据'
-                    : stage === 'generating'
-                      ? '正在写入优化内容'
-                      : summaries.length
-                        ? `实时草稿 · 已并入 ${summaries.filter((s) => !s.skipped).length} 处补充`
-                        : '原始简历预览'}
-                </span>
+                <span className="text-xs font-medium text-slate-700 dark:text-slate-200">{paperStatusText}</span>
               </div>
-              <div className="flex items-center gap-2 text-[11px] text-slate-500">
-                <span className="inline-flex items-center gap-1 rounded-full bg-white/80 px-2 py-1 shadow-2xs dark:bg-slate-900">
-                  <span className="size-2 rounded-full bg-emerald-400" /> 新增 / 优化
+              <div className="flex items-center gap-3 text-[11px] text-slate-500">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="live-added inline-block h-2.5 w-4 rounded-[2px]" /> 写入
                 </span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-white/80 px-2 py-1 shadow-2xs dark:bg-slate-900">
-                  <span className="size-2 rounded-full bg-rose-400" /> 替换
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="inline-block h-px w-4 bg-[#b54432]" /> 删除
                 </span>
+                {(liveEdit || (stage === 'completed' && !finalSettled)) && (
+                  <button
+                    type="button"
+                    onClick={skipActiveLine}
+                    className="cursor-pointer rounded-[3px] border border-[var(--paper-border-strong)] bg-[var(--paper-bg)] px-2 py-0.5 text-[11px] text-slate-600 hover:bg-[var(--paper-subtle)]"
+                  >
+                    跳过动画
+                  </button>
+                )}
               </div>
             </div>
 
             <div className="studio-paper-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-12 md:px-8 lg:px-10">
               <article className="studio-paper mx-auto w-full max-w-[780px] rounded-sm bg-white px-6 py-8 shadow-[0_20px_55px_-28px_rgba(15,23,42,0.28),0_2px_8px_rgba(15,23,42,0.04)] ring-1 ring-slate-900/5 md:px-11 md:py-11 dark:bg-slate-900 dark:ring-slate-800">
-                {diffSource !== null ? (
-                  <div className="space-y-0.5">
-                    {finalOps.map((op, index) =>
-                      op.type === 'same' ? (
-                        <PreviewLine key={`${index}-${op.text}`} line={op.text} />
-                      ) : (
-                        <div
-                          key={`${index}-${op.type}-${op.text}`}
-                          className={cn(
-                            'studio-final-diff-line rounded-lg px-2.5 py-1 text-sm leading-7 break-words',
-                            op.type === 'add'
-                              ? 'bg-emerald-50 text-emerald-950 ring-1 ring-emerald-200/60 dark:bg-emerald-500/10 dark:text-emerald-100'
-                              : 'text-rose-500/70 line-through decoration-rose-400',
-                          )}
-                          style={{ animationDelay: `${Math.min(index * 38, 1500)}ms` }}
-                        >
-                          {op.type === 'add' ? '+ ' : '− '}
-                          {stripInline(op.text)}
-                        </div>
-                      ),
-                    )}
-                  </div>
-                ) : (
-                  lines.map((line, index) => {
-                    if (activeEdit && index === activeEdit.lineIndex) {
-                      return <LiveEditBlock key={`edit-${activeEdit.key}`} edit={activeEdit} typedCount={typedCount} />;
-                    }
-                    return (
-                      <PreviewLine
-                        key={`${index}-${line}`}
-                        line={line}
-                        highlighted={stage === 'asking' && index === highlightIndex}
-                        lineRef={
-                          stage === 'asking' && index === highlightIndex
-                            ? (element) => {
-                                lineElementRef.current = element;
-                              }
-                            : undefined
-                        }
-                      />
-                    );
-                  })
-                )}
+                {lines.map((line, index) => {
+                  if (liveEdit && index === liveEdit.lineIndex) {
+                    return <LiveLine key={`live-${liveEdit.seq}`} state={liveEdit} />;
+                  }
+                  return (
+                    <PreviewLine
+                      key={`${index}-${line}`}
+                      line={line}
+                      highlighted={stage === 'asking' ? index === highlightIndex : index === activeScanIndex}
+                      lineRef={
+                        stage === 'asking' && index === highlightIndex
+                          ? (element) => {
+                              lineElementRef.current = element;
+                            }
+                          : undefined
+                      }
+                    />
+                  );
+                })}
 
                 {stage === 'generating' && (
-                  <div className="mt-6 flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2.5 text-xs text-slate-500 dark:bg-slate-800/60 dark:text-slate-300">
+                  <div className="mt-6 flex items-center gap-2 rounded-[4px] bg-slate-50 px-3 py-2.5 text-xs text-slate-500 dark:bg-slate-800/60 dark:text-slate-300">
                     <Loader2 className="size-3.5 animate-spin text-brand-500" />
-                    正在对照原文证据逐段精修，右侧将在终稿通过检查后展示完整变化
+                    正在对照原文证据逐段精修，生成完成后会在上方原位播放改写过程
                   </div>
                 )}
               </article>

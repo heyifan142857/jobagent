@@ -1,11 +1,11 @@
 from fastapi import APIRouter
 
-from ... import backend_api as handlers
+from ...services import job_service
 
 router = APIRouter()
 
-router.get("/jobs/search")(handlers.search_jobs)
-router.get("/jobs/external-search")(handlers.search_external_jobs)
-router.get("/jobs/{job_id}")(handlers.get_job)
-router.post("/jobs/match")(handlers.match_jobs)
-router.post("/jobs/match/stream")(handlers.match_jobs_stream)
+router.get("/jobs/search")(job_service.search_jobs)
+router.get("/jobs/external-search")(job_service.search_external_jobs)
+router.get("/jobs/{job_id}")(job_service.get_job)
+router.post("/jobs/match")(job_service.match_jobs)
+router.post("/jobs/match/stream")(job_service.match_jobs_stream)

@@ -265,6 +265,7 @@ export type ResumeClarification = {
   projectName?: string | null;
   projectIndex?: number | null;
   originalText?: string | null;
+  creative?: boolean;
 };
 
 export type ResumeReviewDecision = {

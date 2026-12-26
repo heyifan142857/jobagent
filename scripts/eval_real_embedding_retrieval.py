@@ -55,6 +55,7 @@ def main() -> None:
             ),
             RAG_CHROMA_DIR=tmp_chroma,
             RAG_ENABLED=True,
+            RAG_STRATEGY="dense",
             RAG_MIN_SCORE=0.0,
         )
         provider = SiliconFlowEmbeddingProvider(base_settings)
@@ -78,8 +79,14 @@ def main() -> None:
         q_vecs = provider.embed_texts(queries)
         dim = len(doc_vecs[0])
 
+        class CachedQueries:
+            vectors = dict(zip(queries, q_vecs))
+
+            def embed_query(self, query):
+                return self.vectors[query]
+
         retriever = KnowledgeRetriever(
-            settings=base_settings, embedding_provider=provider
+            settings=base_settings, embedding_provider=CachedQueries()
         )
         chunks = [
             TextChunk(k, k, corpus[k], k, "", "", "", 1, 1, {"doc_id": k, "title": k})
@@ -89,8 +96,9 @@ def main() -> None:
 
         results_by_t = {t: [] for t in [float(x) for x in args.thresholds.split(",")]}
         for t, rows_out in results_by_t.items():
-            for q, vec, c in zip(queries, q_vecs, r_cases):
-                hits = retriever.store.query("benchmark_bge", vec, top_k=5, min_score=t)
+            base_settings.rag_min_score = t
+            for q, c in zip(queries, r_cases):
+                hits = retriever.search(q, collection="benchmark_bge", top_k=5)
                 ids = [h.id for h in hits]
                 rk = ranking(ids, c["expect"]["docs"])
                 passed = rk.get("abstain", rk.get("recall@5")) == 1

@@ -1,0 +1,100 @@
+{"id": "rag-001", "family": 0, "category": "exact", "split": "dev", "query": "C++ 中 RAII 有什么用", "grades": {"0-0": 3}}
+{"id": "rag-002", "family": 0, "category": "confusion", "split": "dev", "query": "C 和 C++ 哪个能靠析构自动释放锁", "grades": {"0-0": 3}}
+{"id": "rag-003", "family": 1, "category": "exact", "split": "dev", "query": "Java HashMap 扩容触发条件", "grades": {"1-0": 3, "1-1": 2}}
+{"id": "rag-004", "family": 1, "category": "confusion", "split": "dev", "query": "JavaScript Map 和 Java HashMap 哪个按负载因子扩容", "grades": {"1-0": 3}}
+{"id": "rag-005", "family": 2, "category": "exact", "split": "dev", "query": "JVM 的 G1 如何组织堆", "grades": {"2-0": 3}}
+{"id": "rag-006", "family": 2, "category": "confusion", "split": "dev", "query": "JDK 工具与 JVM 中负责 Region 回收的组件有何区别", "grades": {"2-0": 3}}
+{"id": "rag-007", "family": 3, "category": "exact", "split": "calibration", "query": "Redis 缓存穿透如何防范", "grades": {"3-0": 3}}
+{"id": "rag-008", "family": 3, "category": "confusion", "split": "calibration", "query": "查询不存在的键是缓存穿透还是雪崩", "grades": {"3-0": 3}}
+{"id": "rag-009", "family": 4, "category": "exact", "split": "test", "query": "Kafka 有序消费的边界是什么", "grades": {"4-0": 3}}
+{"id": "rag-010", "family": 4, "category": "confusion", "split": "test", "query": "Kafka 与 RabbitMQ 中哪个依赖分区偏移量排序", "grades": {"4-0": 3}}
+{"id": "rag-011", "family": 5, "category": "exact", "split": "dev", "query": "Spring Cloud Gateway 如何选择路由", "grades": {"5-0": 3}}
+{"id": "rag-012", "family": 5, "category": "confusion", "split": "dev", "query": "Spring Boot 自动配置与 Spring Cloud 网关路由断言的区别", "grades": {"5-0": 3}}
+{"id": "rag-013", "family": 6, "category": "exact", "split": "dev", "query": "LangGraph 如何恢复中断的图", "grades": {"6-0": 3}}
+{"id": "rag-014", "family": 6, "category": "confusion", "split": "dev", "query": "LangChain 模板和 LangGraph 检查点谁保留执行状态", "grades": {"6-0": 3}}
+{"id": "rag-015", "family": 7, "category": "exact", "split": "dev", "query": "C# 如何等待异步 Task", "grades": {"7-0": 3}}
+{"id": "rag-016", "family": 7, "category": "confusion", "split": "dev", "query": "C++ 智能指针和 C# await 哪个负责等待任务", "grades": {"7-0": 3}}
+{"id": "rag-017", "family": 8, "category": "exact", "split": "calibration", "query": "PostgreSQL MVCC 如何读取历史数据", "grades": {"8-0": 3}}
+{"id": "rag-018", "family": 8, "category": "confusion", "split": "calibration", "query": "哪种数据库用 VACUUM 清理行版本而非 InnoDB undo", "grades": {"8-0": 3}}
+{"id": "rag-019", "family": 9, "category": "exact", "split": "test", "query": "Python yield 如何节省内存", "grades": {"9-0": 3}}
+{"id": "rag-020", "family": 9, "category": "confusion", "split": "test", "query": "Python 生成器和列表推导式哪个可以暂停执行", "grades": {"9-0": 3, "9-1": 2}}
+{"id": "rag-021", "family": 10, "category": "exact", "split": "dev", "query": "Docker 镜像为什么能复用层", "grades": {"10-0": 3}}
+{"id": "rag-022", "family": 10, "category": "confusion", "split": "dev", "query": "Pod 调度与 Docker 镜像分层哪个决定构建缓存复用", "grades": {"10-0": 3}}
+{"id": "rag-023", "family": 11, "category": "exact", "split": "dev", "query": "HTTP 如何通过 ETag 验证缓存", "grades": {"11-0": 3}}
+{"id": "rag-024", "family": 11, "category": "confusion", "split": "dev", "query": "HTTPS 加密和 HTTP 条件请求哪个会返回 304", "grades": {"11-0": 3}}
+{"id": "rag-025", "family": 12, "category": "exact", "split": "dev", "query": "Elasticsearch 倒排索引存储什么", "grades": {"12-0": 3, "12-1": 2}}
+{"id": "rag-026", "family": 12, "category": "confusion", "split": "dev", "query": "倒排索引和向量近邻哪个按词项找文档", "grades": {"12-0": 3}}
+{"id": "rag-027", "family": 13, "category": "exact", "split": "calibration", "query": "React useEffect 何时清理订阅", "grades": {"13-0": 3, "13-1": 2}}
+{"id": "rag-028", "family": 13, "category": "confusion", "split": "calibration", "query": "useMemo 和 useEffect 哪个适合清理外部订阅", "grades": {"13-0": 3, "13-1": 2}}
+{"id": "rag-029", "family": 14, "category": "exact", "split": "test", "query": "Go channel 何时阻塞发送", "grades": {"14-0": 3}}
+{"id": "rag-030", "family": 14, "category": "confusion", "split": "test", "query": "互斥锁与 Go 缓冲通道哪个会因为队列满而阻塞", "grades": {"14-0": 3}}
+{"id": "rag-031", "family": 15, "category": "exact", "split": "dev", "query": "MySQL 联合索引最左前缀是什么", "grades": {"15-0": 3}}
+{"id": "rag-032", "family": 15, "category": "semantic", "split": "dev", "query": "组合键为什么通常要从第一列开始查", "grades": {"15-0": 3}}
+{"id": "rag-033", "family": 16, "category": "exact", "split": "dev", "query": "Linux epoll 如何处理大量连接", "grades": {"16-0": 3}}
+{"id": "rag-034", "family": 16, "category": "semantic", "split": "dev", "query": "怎样让内核只通知已就绪的网络连接", "grades": {"16-0": 3, "16-1": 2}}
+{"id": "rag-035", "family": 17, "category": "exact", "split": "dev", "query": "TCP 三次握手的目的", "grades": {"17-0": 3}}
+{"id": "rag-036", "family": 17, "category": "semantic", "split": "dev", "query": "建立可靠连接时如何让双方确认初始序号", "grades": {"17-0": 3, "17-1": 2}}
+{"id": "rag-037", "family": 18, "category": "exact", "split": "calibration", "query": "Git rebase 会改变什么", "grades": {"18-0": 3}}
+{"id": "rag-038", "family": 18, "category": "semantic", "split": "calibration", "query": "如何把一串提交重放到另一个分支顶端", "grades": {"18-0": 3}}
+{"id": "rag-039", "family": 19, "category": "exact", "split": "test", "query": "Vue computed 如何缓存结果", "grades": {"19-0": 3, "19-1": 2}}
+{"id": "rag-040", "family": 19, "category": "semantic", "split": "test", "query": "依赖不变时怎样避免重复计算派生值", "grades": {"19-0": 3, "19-1": 2}}
+{"id": "rag-041", "family": 20, "category": "semantic", "split": "dev", "query": "主节点失联后谁负责选举新主库", "grades": {"20-0": 3}}
+{"id": "rag-042", "family": 20, "category": "combo", "split": "dev", "query": "Redis Sentinel 和客户端怎样配合故障切换", "grades": {"20-0": 3}}
+{"id": "rag-043", "family": 21, "category": "semantic", "split": "dev", "query": "请求进入控制器之前如何认证", "grades": {"21-0": 3}}
+{"id": "rag-044", "family": 21, "category": "combo", "split": "dev", "query": "Spring MVC 与 Spring Security 的认证顺序", "grades": {"21-0": 3, "21-1": 2}}
+{"id": "rag-045", "family": 22, "category": "semantic", "split": "dev", "query": "如何持续把外部变更导入消息主题", "grades": {"22-0": 3}}
+{"id": "rag-046", "family": 22, "category": "combo", "split": "dev", "query": "Kafka Connect 和数据库如何对接采集变更", "grades": {"22-0": 3}}
+{"id": "rag-047", "family": 23, "category": "semantic", "split": "calibration", "query": "如何按权重把请求分给多台服务器", "grades": {"23-0": 3}}
+{"id": "rag-048", "family": 23, "category": "combo", "split": "calibration", "query": "Nginx upstream 怎样给后端实例分配流量", "grades": {"23-0": 3, "23-1": 2}}
+{"id": "rag-049", "family": 24, "category": "semantic", "split": "test", "query": "哪个组件定时拉取服务指标", "grades": {"24-0": 3}}
+{"id": "rag-050", "family": 24, "category": "combo", "split": "test", "query": "Prometheus 和 Grafana 如何分工采集监控指标", "grades": {"24-0": 3}}
+{"id": "rag-051", "family": 25, "category": "semantic", "split": "dev", "query": "怎样将耗时任务交给后台进程", "grades": {"25-0": 3}}
+{"id": "rag-052", "family": 25, "category": "combo", "split": "dev", "query": "Celery 与 RabbitMQ 如何协作投递异步任务", "grades": {"25-0": 3, "25-1": 2}}
+{"id": "rag-053", "family": 26, "category": "semantic", "split": "dev", "query": "怎样在多个接口复用身份检查", "grades": {"26-0": 3}}
+{"id": "rag-054", "family": 26, "category": "combo", "split": "dev", "query": "FastAPI Depends 和 Pydantic 怎样配合校验", "grades": {"26-0": 3}}
+{"id": "rag-055", "family": 27, "category": "semantic", "split": "dev", "query": "负载上升时如何自动增加应用副本", "grades": {"27-0": 3}}
+{"id": "rag-056", "family": 27, "category": "combo", "split": "dev", "query": "Kubernetes HPA 如何用 CPU 指标自动扩缩容", "grades": {"27-0": 3}}
+{"id": "rag-057", "family": 28, "category": "semantic", "split": "calibration", "query": "怎样串起一次请求经过的多个服务", "grades": {"28-0": 3}}
+{"id": "rag-058", "family": 28, "category": "combo", "split": "calibration", "query": "OpenTelemetry 和 HTTP 请求头如何传播追踪上下文", "grades": {"28-0": 3, "28-1": 2}}
+{"id": "rag-059", "family": 29, "category": "semantic", "split": "test", "query": "对象的修改何时写入数据库事务", "grades": {"29-0": 3}}
+{"id": "rag-060", "family": 29, "category": "combo", "split": "test", "query": "SQLAlchemy flush 和 PostgreSQL 事务的关系", "grades": {"29-0": 3, "29-1": 2}}
+{"id": "rag-061", "family": 30, "category": "combo", "split": "dev", "query": "Redis 和 Kafka 如何异步同步缓存更新", "grades": {"30-0": 3}}
+{"id": "rag-062", "family": 30, "category": "graded", "split": "dev", "query": "缓存更新事件延迟乱序时有哪些处理办法", "grades": {"30-0": 3, "30-1": 3}}
+{"id": "rag-063", "family": 31, "category": "combo", "split": "dev", "query": "Java 线程池对 JVM 线程栈的影响", "grades": {"31-0": 3}}
+{"id": "rag-064", "family": 31, "category": "graded", "split": "dev", "query": "排查线程池内存及阻塞问题应关注哪些指标", "grades": {"31-0": 3, "31-1": 2}}
+{"id": "rag-065", "family": 32, "category": "combo", "split": "dev", "query": "Spring Boot 在 Docker 如何注入环境变量", "grades": {"32-0": 3}}
+{"id": "rag-066", "family": 32, "category": "graded", "split": "dev", "query": "怎样让同一应用镜像适应不同环境配置", "grades": {"32-0": 3, "32-1": 2}}
+{"id": "rag-067", "family": 33, "category": "combo", "split": "calibration", "query": "Python asyncio 如何处理阻塞调用", "grades": {"33-0": 3}}
+{"id": "rag-068", "family": 33, "category": "graded", "split": "calibration", "query": "怎样减少阻塞操作对事件循环的影响", "grades": {"33-0": 3, "33-1": 2}}
+{"id": "rag-069", "family": 34, "category": "combo", "split": "test", "query": "LangGraph 如何把 RAG 引用传给生成节点", "grades": {"34-0": 3}}
+{"id": "rag-070", "family": 34, "category": "graded", "split": "test", "query": "图工作流如何让回答保留检索证据", "grades": {"34-0": 3, "34-1": 2}}
+{"id": "rag-071", "family": 35, "category": "graded", "split": "dev", "query": "语义检索是怎么召回同义改写的", "grades": {"35-0": 3, "35-1": 2}}
+{"id": "rag-072", "family": 35, "category": "graded", "split": "dev", "query": "为什么换一种说法也能找到文档", "grades": {"35-0": 3, "35-1": 2}}
+{"id": "rag-073", "family": 36, "category": "graded", "split": "dev", "query": "BM25 排名受哪些因素影响", "grades": {"36-0": 3, "36-1": 2}}
+{"id": "rag-074", "family": 36, "category": "graded", "split": "dev", "query": "关键词排序如何照顾篇幅较短的文档", "grades": {"36-0": 3, "36-1": 2}}
+{"id": "rag-075", "family": 37, "category": "graded", "split": "dev", "query": "RRF 如何处理不同量纲的分数", "grades": {"37-0": 3, "37-1": 2}}
+{"id": "rag-076", "family": 37, "category": "graded", "split": "dev", "query": "如何合并两组不可直接比较分数的结果", "grades": {"37-0": 3, "37-1": 2}}
+{"id": "rag-077", "family": 38, "category": "graded", "split": "calibration", "query": "精排模型如何兼顾质量和延迟", "grades": {"38-0": 3, "38-1": 2}}
+{"id": "rag-078", "family": 38, "category": "graded", "split": "calibration", "query": "怎样减少候选重新打分耗时", "grades": {"38-0": 3, "38-1": 2}}
+{"id": "rag-079", "family": 39, "category": "graded", "split": "test", "query": "向量库如何支持答案引用溯源", "grades": {"39-0": 3, "39-1": 2}}
+{"id": "rag-080", "family": 39, "category": "graded", "split": "test", "query": "怎样从命中的文本片段找回原文位置", "grades": {"39-0": 3, "39-1": 2}}
+{"id": "rag-081", "family": 40, "category": "absent", "split": "dev", "query": "水稻育种", "grades": {}}
+{"id": "rag-082", "family": 50, "category": "isolation", "split": "dev", "query": "档案 0 专属技能", "grades": {"mine-0": 1}}
+{"id": "rag-083", "family": 41, "category": "absent", "split": "dev", "query": "月球地貌", "grades": {}}
+{"id": "rag-084", "family": 51, "category": "isolation", "split": "dev", "query": "档案 1 专属技能", "grades": {"mine-1": 1}}
+{"id": "rag-085", "family": 42, "category": "absent", "split": "dev", "query": "宋词格律", "grades": {}}
+{"id": "rag-086", "family": 52, "category": "isolation", "split": "dev", "query": "档案 2 专属技能", "grades": {"mine-2": 1}}
+{"id": "rag-087", "family": 43, "category": "absent", "split": "calibration", "query": "光合作用", "grades": {}}
+{"id": "rag-088", "family": 53, "category": "isolation", "split": "calibration", "query": "档案 3 专属技能", "grades": {"mine-3": 1}}
+{"id": "rag-089", "family": 44, "category": "absent", "split": "test", "query": "恐龙化石", "grades": {}}
+{"id": "rag-090", "family": 54, "category": "isolation", "split": "test", "query": "档案 4 专属技能", "grades": {"mine-4": 1}}
+{"id": "rag-091", "family": 45, "category": "absent", "split": "dev", "query": "深海珊瑚", "grades": {}}
+{"id": "rag-092", "family": 55, "category": "isolation", "split": "dev", "query": "档案 5 专属技能", "grades": {"mine-5": 1}}
+{"id": "rag-093", "family": 46, "category": "absent", "split": "dev", "query": "交响乐谱", "grades": {}}
+{"id": "rag-094", "family": 56, "category": "isolation", "split": "dev", "query": "档案 6 专属技能", "grades": {"mine-6": 1}}
+{"id": "rag-095", "family": 47, "category": "absent", "split": "dev", "query": "服装剪裁", "grades": {}}
+{"id": "rag-096", "family": 57, "category": "isolation", "split": "dev", "query": "档案 7 专属技能", "grades": {"mine-7": 1}}
+{"id": "rag-097", "family": 48, "category": "absent", "split": "calibration", "query": "陶瓷釉色", "grades": {}}
+{"id": "rag-098", "family": 58, "category": "isolation", "split": "calibration", "query": "档案 8 专属技能", "grades": {"mine-8": 1}}
+{"id": "rag-099", "family": 49, "category": "absent", "split": "test", "query": "冰川融化", "grades": {}}
+{"id": "rag-100", "family": 59, "category": "isolation", "split": "test", "query": "档案 9 专属技能", "grades": {"mine-9": 1}}

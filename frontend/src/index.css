@@ -2242,3 +2242,85 @@ body {
 .dark .session-list-scroll::-webkit-scrollbar-thumb {
   background: var(--paper-border-strong);
 }
+
+/* ── Live resume in-place edit player (Canvas / Artifacts style) ── */
+.live-line-wash {
+  background-color: color-mix(in srgb, var(--color-brand-100) 42%, transparent);
+  transition: background-color 220ms ease;
+}
+
+.dark .live-line-wash {
+  background-color: color-mix(in srgb, var(--color-brand-500) 9%, transparent);
+}
+
+.live-removed {
+  border-radius: 2px;
+  background-color: rgba(244, 63, 94, 0.09);
+  color: #b43727;
+  text-decoration-line: line-through;
+  text-decoration-color: rgba(180, 55, 39, 0.75);
+  text-decoration-thickness: 1.5px;
+}
+
+.dark .live-removed {
+  background-color: rgba(244, 63, 94, 0.14);
+  color: #f38c7d;
+  text-decoration-color: rgba(243, 140, 125, 0.8);
+}
+
+.live-mark-strike {
+  position: relative;
+  text-decoration: none;
+}
+
+.live-mark-strike::after {
+  position: absolute;
+  top: 53%;
+  right: -1px;
+  left: -1px;
+  height: 1.5px;
+  border-radius: 999px;
+  background: #b43727;
+  content: '';
+  transform: scaleX(0);
+  transform-origin: left center;
+  animation: studio-strike-line 240ms ease-out forwards;
+}
+
+.dark .live-mark-strike::after {
+  background: #f38c7d;
+}
+
+.live-added {
+  border-radius: 2px;
+  background-color: color-mix(in srgb, var(--color-brand-200) 42%, transparent);
+  color: var(--ink);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.dark .live-added {
+  background-color: color-mix(in srgb, var(--color-brand-500) 18%, transparent);
+}
+
+.studio-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.08em;
+  margin: 0 1px;
+  vertical-align: -0.15em;
+  border-radius: 1px;
+  background: var(--color-brand-600);
+  animation: studio-caret-blink 0.8s ease-in-out infinite;
+}
+
+.dark .studio-caret {
+  background: var(--color-brand-400);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-mark-strike::after,
+  .studio-caret {
+    animation: none !important;
+  }
+}

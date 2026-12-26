@@ -82,7 +82,8 @@ export function InterviewReportOverlay({ session, onClose, onRestart }: Intervie
       reflection.nextFocus ? `下一步重点：${reflection.nextFocus}` : '',
       '',
       ...report.items.map(
-        (item) => `## 第 ${item.round} 题（${item.score ?? '-'} 分）\n问：${item.question}\n答：${item.answer}\n点评：${item.feedback || '-'}`,
+        (item) =>
+          `## 第 ${item.round} 题（${item.score ?? '-'} 分）\n问：${item.question}\n答：${item.answer}\n点评：${item.feedback || '-'}`,
       ),
     ].filter(Boolean);
     try {
@@ -111,10 +112,8 @@ export function InterviewReportOverlay({ session, onClose, onRestart }: Intervie
       role="dialog"
       aria-modal="true"
       aria-label="面试复盘报告"
-      className="fixed inset-0 z-50 flex flex-col bg-[#f7f6f2] text-slate-900"
+      className="fixed inset-0 z-50 flex flex-col bg-[var(--paper-well)] text-[var(--ink)]"
     >
-      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_top_left,rgba(251,191,36,0.12),transparent_50%),radial-gradient(ellipse_at_bottom_right,rgba(16,185,129,0.06),transparent_45%)]" />
-
       <header className="relative z-10 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/70 bg-white/85 px-4 py-3.5 backdrop-blur-md sm:px-6">
         <div className="flex items-center gap-3">
           <Button type="button" variant="ghost" size="sm" onClick={onClose} className="-ml-2">
@@ -190,7 +189,9 @@ export function InterviewReportOverlay({ session, onClose, onRestart }: Intervie
                   <span className="mt-1 text-xs text-slate-400">满分 100</span>
                 </div>
               </div>
-              <span className={cn('mt-3 rounded-full px-3 py-1 text-xs font-semibold', tier.bg, tier.text)}>{tier.label}</span>
+              <span className={cn('mt-3 rounded-full px-3 py-1 text-xs font-semibold', tier.bg, tier.text)}>
+                {tier.label}
+              </span>
             </section>
 
             <section className="grid content-start gap-5 rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm">
@@ -229,7 +230,7 @@ export function InterviewReportOverlay({ session, onClose, onRestart }: Intervie
               ) : null}
 
               {reflection.nextFocus ? (
-                <div className="rounded-2xl border border-amber-100 bg-gradient-to-r from-amber-50/90 to-amber-50/30 p-4">
+                <div className="rounded-[4px] border border-amber-200 bg-amber-50 p-4">
                   <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-amber-800">
                     <Compass className="size-3.5" />
                     下一步重点
@@ -264,9 +265,7 @@ export function InterviewReportOverlay({ session, onClose, onRestart }: Intervie
                 icon: Award,
                 label: '最高 / 最低分',
                 value:
-                  report.maxScore != null && report.minScore != null
-                    ? `${report.maxScore} / ${report.minScore}`
-                    : '--',
+                  report.maxScore != null && report.minScore != null ? `${report.maxScore} / ${report.minScore}` : '--',
                 hint: '各题得分区间',
               },
             ].map((card) => {
@@ -344,7 +343,9 @@ export function InterviewReportOverlay({ session, onClose, onRestart }: Intervie
                       onClick={() => setFilter(tab.key as FilterMode)}
                       className={cn(
                         'rounded-lg px-3 py-1.5 text-xs font-medium transition',
-                        filter === tab.key ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-500 hover:text-slate-800',
+                        filter === tab.key
+                          ? 'bg-white text-slate-950 shadow-sm'
+                          : 'text-slate-500 hover:text-slate-800',
                       )}
                     >
                       {tab.label}
@@ -357,7 +358,9 @@ export function InterviewReportOverlay({ session, onClose, onRestart }: Intervie
                   size="sm"
                   className="text-xs"
                   onClick={() =>
-                    setExpanded((prev) => (prev.size === report.items.length ? new Set() : new Set(report.items.map((i) => i.round))))
+                    setExpanded((prev) =>
+                      prev.size === report.items.length ? new Set() : new Set(report.items.map((i) => i.round)),
+                    )
                   }
                 >
                   {expanded.size === report.items.length ? '全部收起' : '全部展开'}
@@ -390,7 +393,9 @@ export function InterviewReportOverlay({ session, onClose, onRestart }: Intervie
                         <span className={cn('rounded-full px-2.5 py-1 text-xs font-bold', itemTier.bg, itemTier.text)}>
                           {item.score != null ? `${item.score} 分` : '未评分'}
                         </span>
-                        <ChevronDown className={cn('size-4 text-slate-400 transition-transform', open && 'rotate-180')} />
+                        <ChevronDown
+                          className={cn('size-4 text-slate-400 transition-transform', open && 'rotate-180')}
+                        />
                       </div>
                     </button>
 
@@ -404,15 +409,25 @@ export function InterviewReportOverlay({ session, onClose, onRestart }: Intervie
                           <div className="mb-1.5 flex items-center justify-between">
                             <p className="text-xs font-semibold text-amber-800">你的回答</p>
                             {item.durationMs != null ? (
-                              <span className="text-[11px] text-amber-700/70">用时 {formatDurationText(item.durationMs)}</span>
+                              <span className="text-[11px] text-amber-700/70">
+                                用时 {formatDurationText(item.durationMs)}
+                              </span>
                             ) : null}
                           </div>
-                          <p className="whitespace-pre-wrap break-words text-sm leading-7 text-slate-700">{item.answer}</p>
+                          <p className="whitespace-pre-wrap break-words text-sm leading-7 text-slate-700">
+                            {item.answer}
+                          </p>
                         </div>
                         <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-4">
                           <div className="flex items-center justify-between gap-2">
                             <p className="text-xs font-semibold text-slate-500">点评与建议</p>
-                            <span className={cn('rounded-full px-2.5 py-0.5 text-xs font-semibold', itemTier.bg, itemTier.text)}>
+                            <span
+                              className={cn(
+                                'rounded-full px-2.5 py-0.5 text-xs font-semibold',
+                                itemTier.bg,
+                                itemTier.text,
+                              )}
+                            >
                               {item.score != null ? `${item.score} 分 · ${itemTier.label}` : '未评分'}
                             </span>
                           </div>
@@ -420,7 +435,10 @@ export function InterviewReportOverlay({ session, onClose, onRestart }: Intervie
                           {item.missingPoints && item.missingPoints.length ? (
                             <div className="flex flex-wrap gap-1.5 pt-1">
                               {item.missingPoints.map((mp) => (
-                                <span key={mp} className="rounded-lg bg-rose-50 px-2.5 py-1 text-[11px] font-medium text-rose-700">
+                                <span
+                                  key={mp}
+                                  className="rounded-lg bg-rose-50 px-2.5 py-1 text-[11px] font-medium text-rose-700"
+                                >
                                   可补充：{mp}
                                 </span>
                               ))}

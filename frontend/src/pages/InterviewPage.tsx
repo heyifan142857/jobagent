@@ -27,8 +27,20 @@ import { useChatProfile, useChatSessionId, useWorkflowResumeSyncTick } from '@/l
 import { readSessionState, useSessionState } from '@/lib/sessionState';
 import { WORKFLOW_STORE_KEYS } from '@/lib/syncWorkflowStoresFromChatResume';
 import { normalizeTargetRole } from '@/lib/targetRole';
-import { buildCandidateProfile, buildManualCandidateProfile, buildResumeText, getJobOptions, getRoleOptions } from '@/lib/profile';
-import type { InterviewResponse, InterviewSessionSummary, JobSummary, ResumeAsset, ResumeUploadResponse } from '@/lib/types';
+import {
+  buildCandidateProfile,
+  buildManualCandidateProfile,
+  buildResumeText,
+  getJobOptions,
+  getRoleOptions,
+} from '@/lib/profile';
+import type {
+  InterviewResponse,
+  InterviewSessionSummary,
+  JobSummary,
+  ResumeAsset,
+  ResumeUploadResponse,
+} from '@/lib/types';
 import {
   CHAT_INTERVIEW_LINK_KEY,
   MAX_INTERVIEW_ROUNDS,
@@ -311,7 +323,7 @@ export function InterviewPage() {
     const label = [matched.company, matched.title, matched.city].filter(Boolean).join(' · ');
     return [{ value: matched.id, label: label || matched.title || matched.id }, ...base];
   }, [fromChatState?.matchedJob, jobs, targetRole]);
-    const sessionStatus = session ? normalizeInterviewStatus(session.status) : null;
+  const sessionStatus = session ? normalizeInterviewStatus(session.status) : null;
 
   function handleUpload(file: File) {
     setError(null);
@@ -637,27 +649,27 @@ export function InterviewPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <section className="relative overflow-hidden rounded-3xl border border-amber-200/50 bg-gradient-to-br from-[#fffdf8] via-white to-amber-50/40 p-6 shadow-sm sm:p-7">
+      <section className="rounded-[4px] border border-[var(--paper-border-strong)] border-t-2 border-t-[var(--ink)] bg-[var(--paper-bg)] p-6 shadow-[3px_3px_0_var(--paper-border)] sm:p-7">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-2xl">
-            <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-amber-100/80 px-3 py-1 text-[11px] font-semibold text-amber-900">
-              <Sparkles className="size-3" />
+            <div className="mb-2 inline-flex items-center gap-1.5 text-xs font-semibold text-brand-700 dark:text-brand-300">
+              <Sparkles className="size-3.5" />
               沉浸式模拟面试
             </div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-[26px]">像真实面试一样表达，结束后看完整复盘</h1>
-            <p className="mt-2 text-sm leading-6 text-slate-600">
+            <h1 className="text-2xl font-bold sm:text-[26px]">像真实面试一样表达，结束后看完整复盘</h1>
+            <p className="mt-2 text-sm leading-6 text-[var(--ink-muted)]">
               全屏面试间即时切题，作答过程不展示分数与点评；结束后统一生成能力图表、计时统计、薄弱点建议与逐题回顾。
             </p>
           </div>
-          <div className="flex flex-wrap gap-2 text-xs text-slate-600">
-            <span className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-2 shadow-sm ring-1 ring-slate-200/70">
-              <Maximize2 className="size-3.5 text-amber-600" /> 全屏作答
+          <div className="flex flex-wrap gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 rounded-[3px] border border-[var(--paper-border)] bg-[var(--paper-subtle)] px-3 py-2 text-[var(--ink-soft)]">
+              <Maximize2 className="size-3.5 text-brand-600 dark:text-brand-400" /> 全屏作答
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-2 shadow-sm ring-1 ring-slate-200/70">
-              <Timer className="size-3.5 text-amber-600" /> 自动计时
+            <span className="inline-flex items-center gap-1.5 rounded-[3px] border border-[var(--paper-border)] bg-[var(--paper-subtle)] px-3 py-2 text-[var(--ink-soft)]">
+              <Timer className="size-3.5 text-brand-600 dark:text-brand-400" /> 自动计时
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-2 shadow-sm ring-1 ring-slate-200/70">
-              <BarChart3 className="size-3.5 text-amber-600" /> 图表报告
+            <span className="inline-flex items-center gap-1.5 rounded-[3px] border border-[var(--paper-border)] bg-[var(--paper-subtle)] px-3 py-2 text-[var(--ink-soft)]">
+              <BarChart3 className="size-3.5 text-brand-600 dark:text-brand-400" /> 图表报告
             </span>
           </div>
         </div>
@@ -977,9 +989,7 @@ export function InterviewPage() {
                   : handleStart
               }
               disabled={
-                loadingUpload ||
-                loadingAction ||
-                (selectedInterviewType === 'custom' && !customCompetencies.trim())
+                loadingUpload || loadingAction || (selectedInterviewType === 'custom' && !customCompetencies.trim())
               }
             >
               {loadingAction ? <Loader2 className="size-4 animate-spin" /> : null}
@@ -1005,7 +1015,6 @@ export function InterviewPage() {
       {session && sessionStatus === 'completed' && reportOpen ? (
         <InterviewReportOverlay session={session} onClose={handleCloseReport} onRestart={handleRestartToSetup} />
       ) : null}
-
     </div>
   );
 }

@@ -8,7 +8,7 @@ const fields: Record<string, string> = {
   results: '有哪些可以确认的成果？',
 };
 
-export type Choice = 'write' | 'source' | 'guide' | 'skip';
+export type Choice = 'write' | 'source' | 'guide' | 'skip' | 'creative';
 export type Answer = { choice?: Choice; text: string; label?: string };
 
 export function useResumeAnswers(questions: ResumeUserInputRequest[], index: number) {
@@ -28,7 +28,22 @@ export function useResumeAnswers(questions: ResumeUserInputRequest[], index: num
   }
   function confirmed(skipCurrent = false): ResumeClarification[] {
     return items.slice(0, index + (skipCurrent ? 0 : 1)).flatMap((q, i) => {
-      const value = valueOf(answers[i]);
+      const entry = answers[i];
+      const value = valueOf(entry);
+      if (entry?.choice === 'creative') {
+        return [
+          {
+            questionId: q.id || 'question-' + i,
+            field: q.fields[0],
+            answer: value || '结合原文合理创作补充具体细节与量化指标',
+            projectKey: q.projectKey || (q.type === 'missing_project' ? 'new:main-project' : undefined),
+            projectIndex: q.projectIndex,
+            projectName: q.projectName,
+            originalText: q.anchorText,
+            creative: true,
+          },
+        ];
+      }
       if (!value) return [];
       return [
         {
@@ -44,6 +59,6 @@ export function useResumeAnswers(questions: ResumeUserInputRequest[], index: num
     });
   }
   const value = valueOf(answer);
-  const ready = !!value || answer.choice === 'skip' || !item?.fields.length;
+  const ready = answer.choice === 'creative' || !!value || answer.choice === 'skip' || !item?.fields.length;
   return { items, item, answer, value, ready, update, confirmed };
 }

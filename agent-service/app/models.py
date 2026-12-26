@@ -218,6 +218,7 @@ class ResumeClarification(AppModel):
     project_name: str | None = Field(default=None, alias="projectName")
     project_index: int | None = Field(default=None, alias="projectIndex")
     original_text: str | None = Field(default=None, alias="originalText")
+    creative: bool = False
 
 
 class ResumeReviewDecision(AppModel):
@@ -297,6 +298,7 @@ class ResumeRequest(AppModel):
     plan_mode: Literal["off", "preview", "continue", "chat"] = Field(default="off", alias="planMode")
     auto_review: bool = Field(default=False, alias="autoReview")
     clarifications: list[ResumeClarification] = Field(default_factory=list)
+    allow_creative: bool = Field(default=False, alias="allowCreative")
     edit_instructions: str | None = Field(default=None, alias="editInstructions")
     # ── Two-phase review workflow fields ──
     phase: Literal["draft", "finalize"] = "draft"

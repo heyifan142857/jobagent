@@ -1,9 +1,9 @@
 from fastapi import APIRouter
 
-from ... import backend_api as handlers
+from ...services import workflow_service
 
 router = APIRouter()
 
-router.get("/workflows/overview")(handlers.overview)
-router.post("/workflows/full-cycle")(handlers.full_cycle)
-router.post("/workflows/full-cycle/stream")(handlers.full_cycle_stream)
+router.get("/workflows/overview")(workflow_service.overview)
+router.post("/workflows/full-cycle")(workflow_service.full_cycle)
+router.post("/workflows/full-cycle/stream")(workflow_service.full_cycle_stream)

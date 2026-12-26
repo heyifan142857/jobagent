@@ -59,7 +59,7 @@ def temp_store(tmp_path, monkeypatch):
             return {"results": [], "digest": "", "count": 0}
         return orig_invoke(tool, arguments, **kwargs)
 
-    monkeypatch.setattr(interview_agent_mod, "invoke_tool_logged", fake_invoke)
+    monkeypatch.setattr("app.workflows.interview.agent_support.invoke_tool_logged", fake_invoke)
     monkeypatch.setattr(interview_agent_mod.InterviewAgent, "_interview_knowledge_decisions", lambda *a, **k: [])
     from app.rag.retriever import KnowledgeRetriever
 
@@ -164,8 +164,8 @@ def test_chat_completion_syncs_profile_weak_points_and_survives_context_save(tem
             evidence_summary="回答笼统",
         )
 
-    monkeypatch.setattr(interview_agent_mod, "score_answer_evaluation_with_llm", _fake_65)
-    monkeypatch.setattr("app.services.interview_session_service.score_answer_evaluation_with_llm", _fake_65)
+    monkeypatch.setattr("app.workflows.interview.answering.score_answer_evaluation_with_llm", _fake_65)
+    monkeypatch.setattr("app.services.interview_turn_scoring.score_answer_evaluation_with_llm", _fake_65)
     monkeypatch.setattr(
         reflection_mod,
         "review_answers_with_llm",
@@ -283,8 +283,8 @@ def test_background_scoring_is_nonblocking_and_final_report_has_stats(temp_store
             next_probe=None,
         )
 
-    monkeypatch.setattr(interview_agent_mod, "score_answer_evaluation_with_llm", fake_score)
-    monkeypatch.setattr("app.services.interview_session_service.score_answer_evaluation_with_llm", fake_score)
+    monkeypatch.setattr("app.workflows.interview.answering.score_answer_evaluation_with_llm", fake_score)
+    monkeypatch.setattr("app.services.interview_turn_scoring.score_answer_evaluation_with_llm", fake_score)
 
     started = start_interview(
         _scope(),
@@ -434,11 +434,11 @@ def test_adaptive_prompt_uses_latest_answer_and_keeps_bg_scores(temp_store, monk
     from app.workflows.interview.types import InterviewAnswerEvaluation
 
     monkeypatch.setattr(
-        svc,
-        "score_answer_evaluation_with_llm",
+        "app.services.interview_turn_scoring.score_answer_evaluation_with_llm",
         lambda *a, **k: InterviewAnswerEvaluation(score=88, feedback="好", warnings=[], covered=True, missing_points=[]),
     )
     monkeypatch.setattr(svc, "_fetch_reference_concepts", lambda *a, **k: ["缓存一致性与过期策略的权衡"])
+    monkeypatch.setattr("app.services.interview_questions._fetch_reference_concepts", lambda *a, **k: ["缓存一致性与过期策略的权衡"])
 
     captured = {}
 
@@ -450,7 +450,7 @@ def test_adaptive_prompt_uses_latest_answer_and_keeps_bg_scores(temp_store, monk
         temp_store.update_interview_session_metadata(captured["iid"], m)
         return SimpleNamespace(text='{"question":"你刚说用 Lua 原子扣库存，那 Redis 宕机重启后库存数据怎么恢复？"}', warnings=[])
 
-    monkeypatch.setattr(svc, "render_result", fake_render)
+    monkeypatch.setattr("app.services.interview_questions.render_result", fake_render)
 
     s = start_interview(
         _scope(),
@@ -473,8 +473,9 @@ def test_adaptive_prompt_uses_latest_answer_and_keeps_bg_scores(temp_store, monk
 def test_personalized_fallback_question_when_llm_empty(temp_store, monkeypatch) -> None:
     from app.services import interview_session_service as svc
 
-    monkeypatch.setattr(svc, "render_result", lambda *a, **k: SimpleNamespace(text="", warnings=[]))
+    monkeypatch.setattr("app.services.interview_questions.render_result", lambda *a, **k: SimpleNamespace(text="", warnings=[]))
     monkeypatch.setattr(svc, "_fetch_reference_concepts", lambda *a, **k: [])
+    monkeypatch.setattr("app.services.interview_questions._fetch_reference_concepts", lambda *a, **k: [])
 
     s = start_interview(
         _scope(),

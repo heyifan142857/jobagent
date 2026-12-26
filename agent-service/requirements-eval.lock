@@ -161,3 +161,7 @@ wrapt==2.5.2
 xxhash==4.1.0
 yarl==1.25.1
 zstandard==0.25.0
+
+bm25s==0.2.14
+jieba==0.42.1
+scipy==1.15.3

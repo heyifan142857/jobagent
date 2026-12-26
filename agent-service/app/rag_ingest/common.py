@@ -86,56 +86,57 @@ def run_ingest(spec: IngestSpec, argv: list[str] | None = None) -> None:
             raise SystemExit(f"No importable chunks found for {spec.source}.")
 
         store = ChromaKnowledgeStore(settings)
-        if args.rebuild:
-            store.reset_collection(collection)
-        store.set_collection_metadata(collection, _collection_metadata(spec, args, source_version))
+        from ..rag.index_manager import publication
 
-        provider = SiliconFlowEmbeddingProvider(settings)
-        total = 0
-        batch_size = max(1, int(args.batch_size))
-        progress = _IngestProgress(
-            enabled=_progress_enabled(args),
-            source=spec.source,
-            collection=collection,
-            total=len(chunks),
-        )
-        try:
-            for start in range(0, len(chunks), batch_size):
-                batch = chunks[start:start + batch_size]
-                skipped = 0
-                if args.resume:
-                    existing_ids = store.existing_chunk_ids(collection, [chunk.id for chunk in batch])
-                    if existing_ids:
-                        batch = [chunk for chunk in batch if chunk.id not in existing_ids]
-                        skipped = len(existing_ids)
-                        total += skipped
-                    if not batch:
-                        progress.update(total, skipped=skipped)
-                        if not progress.enabled:
-                            logger.info(
-                                "rag_ingest.upserted source=%s total=%s/%s collection=%s skipped=%s",
-                                spec.source,
-                                total,
-                                len(chunks),
-                                collection,
-                                skipped,
-                            )
-                        continue
-                embeddings = provider.embed_texts([chunk.text for chunk in batch])
-                embedded = store.upsert_chunks(collection, batch, embeddings, batch_size=batch_size)
-                total += embedded
-                progress.update(total, embedded=embedded, skipped=skipped)
-                if not progress.enabled:
-                    logger.info(
-                        "rag_ingest.upserted source=%s total=%s/%s collection=%s skipped=%s",
-                        spec.source,
-                        total,
-                        len(chunks),
-                        collection,
-                        skipped,
-                    )
-        finally:
-            progress.close()
+        with publication(store, collection, args.rebuild) as target:
+            store.set_collection_metadata(target, _collection_metadata(spec, args, source_version))
+
+            provider = SiliconFlowEmbeddingProvider(settings)
+            total = 0
+            batch_size = max(1, int(args.batch_size))
+            progress = _IngestProgress(
+                enabled=_progress_enabled(args),
+                source=spec.source,
+                collection=collection,
+                total=len(chunks),
+            )
+            try:
+                for start in range(0, len(chunks), batch_size):
+                    batch = chunks[start:start + batch_size]
+                    skipped = 0
+                    if args.resume:
+                        existing_ids = store.existing_chunk_ids(target, [chunk.id for chunk in batch])
+                        if existing_ids:
+                            batch = [chunk for chunk in batch if chunk.id not in existing_ids]
+                            skipped = len(existing_ids)
+                            total += skipped
+                        if not batch:
+                            progress.update(total, skipped=skipped)
+                            if not progress.enabled:
+                                logger.info(
+                                    "rag_ingest.upserted source=%s total=%s/%s collection=%s skipped=%s",
+                                    spec.source,
+                                    total,
+                                    len(chunks),
+                                    collection,
+                                    skipped,
+                                )
+                            continue
+                    embeddings = provider.embed_texts([chunk.text for chunk in batch])
+                    embedded = store.upsert_chunks(target, batch, embeddings, batch_size=batch_size)
+                    total += embedded
+                    progress.update(total, embedded=embedded, skipped=skipped)
+                    if not progress.enabled:
+                        logger.info(
+                            "rag_ingest.upserted source=%s total=%s/%s collection=%s skipped=%s",
+                            spec.source,
+                            total,
+                            len(chunks),
+                            collection,
+                            skipped,
+                        )
+            finally:
+                progress.close()
 
 
 def prepare_archive_input(

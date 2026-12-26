@@ -97,7 +97,10 @@ def retrieve(query):
             return [float(x in text.lower()) for x in vocab] + [0.01]
 
     provider = Fixed()
-    retriever = KnowledgeRetriever(embedding_provider=provider)
+    from app.config import get_settings
+
+    baseline = get_settings().model_copy(update={"rag_strategy": "dense"})
+    retriever = KnowledgeRetriever(settings=baseline, embedding_provider=provider)
     chunks = [
         TextChunk(k, k, v, k, "", "", "", 1, 1, {"doc_id": k, "title": k})
         for k, v in corpus.items()

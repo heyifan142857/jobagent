@@ -423,9 +423,9 @@ def test_resume_clarification_auto_review_completes_with_delivery_checks(monkeyp
             original="使用 Redis 缓存商品信息", optimized="使用 Redis 缓存商品信息，性能提升 99%。", reason="测试",
         )], [], variant.markdown.splitlines()
 
-    monkeypatch.setattr(resume, "_build_optimized_resume_with_sections", fake_rewrite)
-    monkeypatch.setattr(resume, "_detect_vague_content", lambda *args: [])
-    monkeypatch.setattr(resume, "_detect_tone_issues", lambda *args: [])
+    monkeypatch.setattr(resume.draft, "_build_optimized_resume_with_sections", fake_rewrite)
+    monkeypatch.setattr(resume.draft, "_detect_vague_content", lambda *args: [])
+    monkeypatch.setattr(resume.draft, "_detect_tone_issues", lambda *args: [])
 
     response = client.post("/agent/resume", json={
         "candidate": sample_candidate(), "targetJobId": "job-002",
@@ -451,10 +451,10 @@ def test_resume_without_review_runs_delivery_checks(monkeypatch):
     from app.workflows import resume
 
     variant = resume.ResumeVariant(title="优化版", markdown="- 开发校园活动平台。")
-    monkeypatch.setattr(resume, "_build_optimized_resume_with_sections",
+    monkeypatch.setattr(resume.draft, "_build_optimized_resume_with_sections",
                         lambda *args: (variant, [], [], variant.markdown.splitlines()))
-    monkeypatch.setattr(resume, "_detect_vague_content", lambda *args: [])
-    monkeypatch.setattr(resume, "_detect_tone_issues", lambda *args: [])
+    monkeypatch.setattr(resume.draft, "_detect_vague_content", lambda *args: [])
+    monkeypatch.setattr(resume.draft, "_detect_tone_issues", lambda *args: [])
     response = client.post("/agent/resume", json={
         "candidate": sample_candidate(), "targetJobId": "job-002",
         "resumeText": "项目经历：开发校园活动平台。",
@@ -1099,7 +1099,7 @@ def test_resume_draft_auto_fetches_external_jd_when_no_job_context(monkeypatch: 
             "warnings": [],
         }
 
-    monkeypatch.setattr("app.workflows.resume.search_external_jobs", fake_search_external_jobs)
+    monkeypatch.setattr("app.workflows.resume.jobs.search_external_jobs", fake_search_external_jobs)
 
     response = client.post("/agent/resume", json={
         "candidate": {

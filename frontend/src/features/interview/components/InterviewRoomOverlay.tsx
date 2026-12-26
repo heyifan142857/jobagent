@@ -1,16 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import {
-  Clock,
-  Keyboard,
-  Loader2,
-  MessageSquare,
-  Minimize2,
-  Send,
-  Sparkles,
-  StopCircle,
-  User,
-} from 'lucide-react';
+import { Clock, Keyboard, Loader2, MessageSquare, Minimize2, Send, Sparkles, StopCircle, User } from 'lucide-react';
 import type { InterviewResponse } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -122,7 +112,12 @@ export function InterviewRoomOverlay({
   const typeLabel = interviewTypeLabelOf(session);
 
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label="模拟面试间" className="fixed inset-0 z-50 flex flex-col bg-[#f6f5f0] text-slate-900">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="模拟面试间"
+      className="fixed inset-0 z-50 flex flex-col bg-[var(--paper-well)] text-[var(--ink)]"
+    >
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(251,191,36,0.12),transparent_45%),radial-gradient(ellipse_at_bottom_left,rgba(251,191,36,0.06),transparent_40%)]" />
 
       <header className="relative z-10 border-b border-slate-200/70 bg-white/85 backdrop-blur-md">
@@ -147,7 +142,13 @@ export function InterviewRoomOverlay({
               <span className="hidden text-[11px] font-normal text-slate-400 sm:inline">总时长</span>
             </div>
 
-            <Button type="button" variant="ghost" size="sm" onClick={onMinimize} title="暂时收起面试间，可在历史记录中继续">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={onMinimize}
+              title="暂时收起面试间，可在历史记录中继续"
+            >
               <Minimize2 className="size-4" />
               收起
             </Button>
@@ -158,7 +159,10 @@ export function InterviewRoomOverlay({
           </div>
         </div>
         <div className="h-1 w-full bg-slate-100">
-          <div className="h-full bg-gradient-to-r from-amber-400 to-amber-500 transition-all duration-500" style={{ width: `${progressPct}%` }} />
+          <div
+            className="h-full bg-gradient-to-r from-amber-400 to-amber-500 transition-all duration-500"
+            style={{ width: `${progressPct}%` }}
+          />
         </div>
       </header>
 
@@ -166,12 +170,15 @@ export function InterviewRoomOverlay({
         <div className="mx-auto max-w-3xl px-4 pb-8 pt-6 sm:px-6">
           <div className="mb-6 flex items-center justify-between text-xs font-medium text-slate-500">
             <span>
-              进度：<strong className="font-semibold text-slate-800">第 {currentNo} / {targetRounds} 题</strong>
+              进度：
+              <strong className="font-semibold text-slate-800">
+                第 {currentNo} / {targetRounds} 题
+              </strong>
             </span>
             <span>已完成 {answeredCount} 题 · 过程中不显示评分</span>
           </div>
 
-          {(pairs.length || pendingAnswer) ? (
+          {pairs.length || pendingAnswer ? (
             <div className="mb-6 space-y-4 border-l-2 border-amber-200/60 pl-4 sm:pl-6">
               {pairs.map((pair, idx) => (
                 <div key={idx} className="space-y-2.5 rounded-2xl bg-white/60 p-4 ring-1 ring-slate-200/50">
@@ -205,7 +212,13 @@ export function InterviewRoomOverlay({
             </div>
           ) : null}
 
-          <section className={pendingAnswer ? "rounded-[28px] border border-amber-200/40 bg-white/80 p-8 shadow-sm" : "rounded-[28px] border border-amber-200/60 bg-white p-6 shadow-[0_24px_60px_-30px_rgba(180,83,9,0.25)] sm:p-8"}>
+          <section
+            className={
+              pendingAnswer
+                ? 'rounded-[28px] border border-amber-200/40 bg-white/80 p-8 shadow-sm'
+                : 'rounded-[28px] border border-amber-200/60 bg-white p-6 shadow-[0_24px_60px_-30px_rgba(180,83,9,0.25)] sm:p-8'
+            }
+          >
             <div className="mb-5 flex items-center justify-between gap-3">
               <span className="inline-flex items-center gap-2 rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
                 <span className="size-1.5 rounded-full bg-amber-500" />
@@ -226,7 +239,9 @@ export function InterviewRoomOverlay({
                 </span>
               </div>
             ) : (
-              <p className="text-lg font-medium leading-8 text-slate-950 sm:text-[21px] sm:leading-9">{currentQuestion}</p>
+              <p className="text-lg font-medium leading-8 text-slate-950 sm:text-[21px] sm:leading-9">
+                {currentQuestion}
+              </p>
             )}
           </section>
           <div ref={bottomRef} />
@@ -276,7 +291,11 @@ export function InterviewRoomOverlay({
                 disabled={!answer.trim() || submitting || finishing}
                 className="min-w-[132px] rounded-xl bg-slate-950 font-semibold text-white hover:bg-slate-800"
               >
-                {submitting && !isLastQuestion ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+                {submitting && !isLastQuestion ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Send className="size-4" />
+                )}
                 {isLastQuestion ? '提交并生成报告' : '提交并下一题'}
               </Button>
             </div>

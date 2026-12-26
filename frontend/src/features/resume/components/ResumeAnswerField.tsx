@@ -37,6 +37,7 @@ export function ResumeAnswerField({
   const field = item.fields[0];
   const choices: [Choice, string][] = (item.answerOptions ?? []).map((label) => ['source', label]);
   for (const prompt of item.followUpPrompts ?? []) choices.push(['guide', prompt]);
+  choices.push(['creative', '让 AI 结合原文帮我补写（允许合理创作指标）']);
   choices.push(['write', '自己填写']);
   if (!separateSkip) choices.push(['skip', skipLabels[field] || '跳过这个问题']);
   const guided = answer.choice === 'guide';
@@ -48,15 +49,17 @@ export function ResumeAnswerField({
           {item.anchorText}
         </blockquote>
       )}
-      {!!item.answerOptions?.length && (
-        <p className="text-xs text-slate-500 dark:text-slate-400">{field === 'fact' ? '选择原句表示确认属实，也可以填写更正后的完整表述。' : '可选用项目原文，也可以补充其他事实。'}</p>
-      )}
+      <p className="text-xs text-slate-500 dark:text-slate-400">
+        {field === 'fact'
+          ? '选择原句表示确认属实，也可以填写更正后的完整表述。'
+          : '补充内容会和原文结合成一句，不会直接覆盖原文；想省事也可以交给 AI 结合原文补写。'}
+      </p>
       {choices.map(([key, label]) => (
         <label
           key={key + label}
           className={cn(
             'flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2.5 text-sm',
-            answer.choice === key && (key === 'write' || answer.label === label)
+            answer.choice === key && (key === 'write' || key === 'creative' || answer.label === label)
               ? 'border-brand-400 bg-brand-50 dark:bg-brand-500/10'
               : 'border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800',
           )}
@@ -64,7 +67,7 @@ export function ResumeAnswerField({
           <input
             type="radio"
             name={group}
-            checked={answer.choice === key && (key === 'write' || answer.label === label)}
+            checked={answer.choice === key && (key === 'write' || key === 'creative' || answer.label === label)}
             onChange={() =>
               update({
                 choice: key,
@@ -74,6 +77,11 @@ export function ResumeAnswerField({
             }
           />
           <span className="min-w-0 break-words">{label}</span>
+          {key === 'creative' && (
+            <span aria-hidden className="ml-auto shrink-0 text-xs text-brand-600 dark:text-brand-300">
+              AI 补写
+            </span>
+          )}
           {key === 'guide' && (
             <span aria-hidden className="ml-auto shrink-0 text-xs text-slate-500">
               需填写
@@ -93,10 +101,19 @@ export function ResumeAnswerField({
         }}
         rows={3}
         placeholder={
-          guided ? answer.label + '，只填写实际情况' : item.placeholder || '填写能确认的事实，或选择上方选项'
+          answer.choice === 'creative'
+            ? '可选：告诉 AI 想突出的方向（如“突出缓存优化”），也可以留空直接确认'
+            : guided
+              ? answer.label + '，可结合实际情况补充'
+              : item.placeholder || '补充要点即可，系统会与原文结合；也可选择上方 AI 补写'
         }
         value={answer.choice === 'source' ? answer.label : answer.choice === 'skip' ? '' : answer.text}
-        onChange={(e) => update({ choice: guided ? 'guide' : 'write', text: e.target.value })}
+        onChange={(e) =>
+          update({
+            choice: guided ? 'guide' : answer.choice === 'creative' ? 'creative' : 'write',
+            text: e.target.value,
+          })
+        }
       />
       {item.hint && <p className="text-xs leading-5 text-slate-500 dark:text-slate-400">{item.hint}</p>}
     </fieldset>

@@ -88,7 +88,7 @@ def test_semantic_questions_share_workflow_and_confirmed_answers(monkeypatch, mo
                 return json.dumps({"violations": []})
             return fallback()
 
-    monkeypatch.setattr(resume, "NarrativeEngine", TestEngine)
+    monkeypatch.setattr(resume.draft, "NarrativeEngine", TestEngine)
     request = ResumeRequest(candidate={"name": "李四", "targetRole": "前端开发工程师"},
                             targetJobId="job-002", structuredResumeEdited=True, resumeText=original,
                             structuredResume=dict(headline="李四", summary=original, projects=["支付平台"]),
@@ -150,7 +150,8 @@ def test_semantic_audit_blocks_cross_project_transfer_in_delivered_resume(monkey
                     reason="甲乙系统的角色归属不一致", evidence="甲系统：协助验收。")]})
             return fallback()
 
-    monkeypatch.setattr(resume, "NarrativeEngine", AuditEngine)
+    monkeypatch.setattr(resume.draft, "NarrativeEngine", AuditEngine)
+    monkeypatch.setattr(resume.rendering, "NarrativeEngine", AuditEngine)
     result = resume.run_resume(ResumeRequest(
         candidate={"name": "李四", "targetRole": "后端工程师"},
         structuredResumeEdited=True, targetJobId="job-002", planMode="continue", autoReview=True,

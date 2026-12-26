@@ -267,16 +267,12 @@ function ThemePreview({ mode }: { mode: ThemeMode }) {
   return (
     <div
       className={cn(
-        'flex h-16 overflow-hidden rounded-lg border text-left shadow-inner',
-        mode === 'dark'
-          ? 'border-slate-700 bg-slate-900'
-          : mode === 'system'
-            ? 'border-slate-200'
-            : 'border-slate-200 bg-slate-50',
+        'theme-preview flex h-16 overflow-hidden rounded-lg border text-left',
+        mode === 'dark' ? 'border-[#334155] bg-[#0f172a]' : 'border-[#e2e8f0] bg-[#f8fafc]',
       )}
     >
       {mode !== 'dark' ? (
-        <div className={cn('flex-1 p-2', mode === 'system' ? 'bg-slate-50' : '')}>
+        <div className="flex-1 bg-[#f8fafc] p-2">
           <div className="h-1.5 w-8 rounded-full bg-slate-800" />
           <div className="mt-2 space-y-1.5">
             <div className="h-2 w-4/5 rounded bg-[#ffffff] shadow-xs" />
@@ -285,7 +281,7 @@ function ThemePreview({ mode }: { mode: ThemeMode }) {
         </div>
       ) : null}
       {mode !== 'light' ? (
-        <div className={cn('flex-1 bg-slate-900 p-2', mode === 'system' ? 'border-l border-slate-300/50' : '')}>
+        <div className={cn('flex-1 bg-[#0f172a] p-2', mode === 'system' ? 'border-l border-slate-300/50' : '')}>
           <div className="h-1.5 w-8 rounded-full bg-slate-100" />
           <div className="mt-2 space-y-1.5">
             <div className="h-2 w-4/5 rounded bg-slate-800" />

@@ -54,7 +54,7 @@ class UploadService:
         context.candidate = candidate_payload
         context.resume_text = extracted_text
         context.working_memory["resumeBindingMode"] = "manual"
-        self._profiles.bind_user_id(context, self._profiles.user_id_for_name(candidate_payload.get("name")))
+        self._profiles.bind_user_id(context, self._profiles.upload_profile_user_id(candidate_payload.get("name")))
         artifact = context.add_artifact(
             kind="resume",
             title=file_name or "Uploaded resume",
@@ -86,7 +86,7 @@ class UploadService:
         candidate_payload = candidate_payload or self.build_candidate_payload(
             context, extracted_text, structured, inferred_target_role
         )
-        profile_user_id = self._profiles.user_id_for_name(candidate_payload.get("name"))
+        profile_user_id = self._profiles.upload_profile_user_id(candidate_payload.get("name"))
         candidate_id = self._store.save_candidate(candidate_payload)
         profile = self._profiles.read(profile_user_id)
         asset_id = self._store.save_resume_asset(

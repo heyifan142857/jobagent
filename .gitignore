@@ -102,3 +102,6 @@ agent-service/.python-local/
 /example/*
 !/example/resume.txt
 !/example/resume-flawed-3-sloppy.md
+
+!/eval/rag/
+!/eval/rag/**

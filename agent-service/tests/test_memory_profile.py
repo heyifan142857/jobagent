@@ -728,7 +728,7 @@ def _mock_upload_structured(monkeypatch, skills=None):
         "experience": [],
         "internships": [],
     }
-    monkeypatch.setattr("app.backend_api._upload_structured", lambda text, role: payload)
+    monkeypatch.setattr("app.services.resume_service._upload_structured", lambda text, role: payload)
 
 
 def test_resume_upload_auto_writes_profile_without_pending(temp_store, monkeypatch) -> None:

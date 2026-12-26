@@ -251,11 +251,29 @@ def load_history_chunks(
                     and context_profile_user_id(ctx) == profile_user_id)
 
 
-    for conv in store.list_conversations(limit=limit, include_archived=False):
+    conversations = store.list_conversations(limit=limit, include_archived=False)
+    interviews = store.list_interview_sessions(status="completed", limit=limit)
+
+    needed_ids: set[int] = set()
+    for conv in conversations:
+        conv_id = conv.get("id")
+        if conv_id is not None and conv_id > after_chat and conv_id != exclude_session_id:
+            needed_ids.add(int(conv_id))
+    for interview in interviews:
+        interview_id = interview.get("sessionId")
+        interview_conv_id = interview.get("conversationSessionId")
+        if interview_id is None or interview_id <= after_interview:
+            continue
+        if interview_conv_id is None or interview_conv_id == exclude_session_id:
+            continue
+        needed_ids.add(int(interview_conv_id))
+    conv_map = store.get_conversations_by_ids(sorted(needed_ids)) if needed_ids else {}
+
+    for conv in conversations:
         conv_id = conv.get("id")
         if conv_id <= after_chat or conv_id == exclude_session_id:
             continue
-        saved = store.get_conversation(int(conv_id))
+        saved = conv_map.get(int(conv_id))
         if not saved or not visible(saved):
             continue
         ctx = saved.get("context") or {}
@@ -273,7 +291,7 @@ def load_history_chunks(
             )
         )
 
-    for interview in store.list_interview_sessions(status="completed", limit=limit):
+    for interview in interviews:
         interview_id = interview.get("sessionId")
         if interview_id is None or interview_id <= after_interview:
             continue
@@ -281,7 +299,7 @@ def load_history_chunks(
         if exclude_session_id is not None and interview_conv_id == exclude_session_id:
             continue
         if interview_conv_id is not None:
-            if not visible(store.get_conversation(int(interview_conv_id)) or {}):
+            if not visible(conv_map.get(int(interview_conv_id)) or {}):
                 continue
         elif profile_user_id != DEFAULT_PROFILE_USER_ID:
             # An unlinked interview has no verified person binding.
