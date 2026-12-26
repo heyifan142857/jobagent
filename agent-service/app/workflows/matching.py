@@ -319,6 +319,39 @@ def iter_match_events(request: MatchRequest) -> Iterator[tuple[str, TraceStep | 
         jobs=detailed_jobs,
         llm=None,
     )
+    if not matches and not used_fallback:
+        local_results = invoke_tool_logged(
+            SEARCH_JOBS_TOOL,
+            {
+                "query": q,
+                "preferred_skills": skills,
+                "limit": search_limit,
+                "preferred_city": preferred_city,
+                "candidate_role": target_role,
+            },
+            source="workflow.match",
+            session_id=request.conversation_session_id,
+        )
+        known_ids = {str(j.get("id")) for j in detailed_jobs}
+        for job in local_results or []:
+            if str(job.get("id")) in known_ids:
+                continue
+            detail = invoke_tool_logged(
+                GET_JOB_DETAIL_TOOL,
+                _detail_invoke_payload(job),
+                source="workflow.match",
+                session_id=request.conversation_session_id,
+            )
+            detailed_jobs.append(detail)
+        if detailed_jobs:
+            matches = compute_match_scores(
+                candidate=request.candidate,
+                parsed_resume=parsed_resume,
+                jobs=detailed_jobs,
+                llm=None,
+            )
+            if matches:
+                warnings.append("外部候选与目标方向不匹配，已从本地岗位库补充候选。")
     top_matches = select_ranked_matches(matches, limit=limit_n, min_score=60)
     if top_matches and any(int(item.get("score") or 0) < 60 for item in top_matches):
         warnings.append(

@@ -46,16 +46,16 @@
 
 - **位置**: `agent-service/app/domain_tools/job.py` → `search_external_jobs()`
 - **参数**: `query`、`preferred_skills`、`limit`、`preferred_city`、`candidate_role`
-- **搜索词 `query`（`infer_match_search_query`）**：显式 `target_role`（清洗前缀、校验为合理岗位名）> 简历推断岗位；角色含中文时直接作为搜索词，纯英文角色映射为对应中文方向词；两者都缺失时才退回按技能方向猜测。简历里的 `求职意向：` 前缀和尾随的 `技能：...` 段会在 `resume_profile_infer.normalize_target_role` 中剥离。
+- **搜索词 `query`（`infer_match_search_query`）**：显式 `target_role`（经 `session_target_role.clean_target_role_text` 去除 `求职意向` 前缀、量词“一份/一个”和尾部“岗位/职位/相关职位/方向”噪声，并校验 `is_plausible_target_role`）> 简历推断岗位；角色含中文时直接作为搜索词，纯英文角色映射为对应中文方向词；两者都缺失时才退回按技能方向猜测（默认兜底“软件开发”）。若简历清洗函数只认少数开发后缀而返回空，但原词本身是合理岗位（如“数据分析”“数据工程”“机器学习”“安全工程”），会保留原词而不再误回退“软件开发”。简历里的 `求职意向：` 前缀和尾随的 `技能：...` 段也会在 `resume_profile_infer.normalize_target_role` 中剥离。
 - **召回技能 `preferred_skills`**：候选人 `skills` 与解析简历 `skills` 去重合并（最多 20 个），因此简历里有但表单未填的技能也能参与召回。
 - **召回规模**：`search_limit = min(max(limit*3, limit+15), 60)`，给后续角色兼容性过滤留出候选余量。
 - **数据源**：启用真实来源时优先自在招聘，其次通用 HTTP。两者都未配置时可用 `data/external_jobs_mock.json`。真实接口失败时不会自动切换到模拟数据。详见[外部岗位检索](external-jobs-api.md)。
-- **检索排序**：`job_search_score()` 按完整 query 命中标题/类型（+35）、角色特征 token 命中（+20，`_query_match_tokens` 不再加入通用词 `开发`/`工程师` 或噪声 bigram）、技能交集（每项 +12）、标签命中（+4）和城市精确命中（+20）打分。检索分与后续匹配分含义不同。
+- **检索排序**：`job_search_score()` 按完整 query 命中标题/类型（+35）、角色特征 token 命中（+20，`_query_match_tokens` 不加入通用词 `开发`/`工程师` 或噪声 bigram，但补充了前端/后端/数据分析/嵌入式/机器学习/大数据/安全/游戏/云计算/大模型等方向特征词）、技能交集（每项 +12）、标签命中（+4）和城市精确命中（+20）打分。检索分与后续匹配分含义不同。
 - **检索阶段过滤**：`is_search_hard_excluded` 只硬排除技术与非技术错向（含非技术候选对技术岗），跨技术方向（如前端对后端）保留到打分前的 `is_job_role_compatible` 统一过滤。
 
 #### 2b. 本地岗位降级、补充与去重
 
-`useExternalJobs=false` 或外部结果为空时，匹配工作流调用 `search_jobs` 读取 `data/jobs.json`。当返回来源明确为 `zizai` 或 `http`、已有命中但不足目标条数（`limit`）时，工作流还会尝试补入本地候选项并截断到 `search_limit`。
+`useExternalJobs=false` 或外部结果为空时，匹配工作流调用 `search_jobs` 读取 `data/jobs.json`。当返回来源明确为 `zizai` 或 `http`、已有命中但不足目标条数（`limit`）时，工作流还会尝试补入本地候选项并截断到 `search_limit`。另外，若外部候选非空（如 mock 岗位较少时个别岗位靠技能重叠入选）、但在打分阶段经 `is_job_role_compatible` 全部过滤导致 `compute_match_scores` 为空，且尚未走过本地降级，工作流会补查一次本地 `search_jobs` 重新评分，避免本地有对口岗位却返回 0 条。
 
 去重由 `_merge_unique_jobs` 完成，综合比对 `canonicalJobId`、`provider+providerJobId`、`id` 以及归一化后的 `(title, company)`。由于 `canonicalJobId` 哈希包含 `provider`（见[约定](conventions-external-jobs-profile-hints.md)），跨来源同一岗位主要靠 `(title, company)` 去重。进入详情查询前也会先对 `search_results` 去重。
 

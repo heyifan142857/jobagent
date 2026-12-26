@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from typing import Any
 
 from ...config import get_settings
@@ -94,8 +96,16 @@ def _build_resume_request(
 ) -> ResumeRequest:
     """Build a resume request anchored to the session's latest active draft."""
     context = _load_context(session_id)
-    resume_text = resume_text or (context.active_resume_text() if context else None) or _resume_text_from_session(session_id)
-    candidate = candidate or _candidate_from_session(session_id) or _fallback_candidate(target_role)
+    resume_text = (
+        resume_text
+        or (context.active_resume_text() if context else None)
+        or _resume_text_from_session(session_id)
+    )
+    candidate = (
+        candidate
+        or _candidate_from_session(session_id)
+        or _fallback_candidate(target_role)
+    )
     if not isinstance(candidate, dict):
         candidate = _fallback_candidate(target_role)
     profile = CandidateProfile.model_validate(candidate)
@@ -103,29 +113,60 @@ def _build_resume_request(
         profile = profile.model_copy(update={"target_role": target_role.strip()})
 
     instruction = (modification_request or modificationRequest or "").strip()
-    prior_result = (context.tool_results.get("generate_resume") or {}) if context else {}
-    if not instruction and isinstance(prior_result, dict) and prior_result.get("optimizedResume") and context:
+    prior_result = (
+        (context.tool_results.get("generate_resume") or {}) if context else {}
+    )
+    if (
+        not instruction
+        and isinstance(prior_result, dict)
+        and prior_result.get("optimizedResume")
+        and context
+    ):
         messages = context.conversation_messages or context.history
         last_user = next(
-            (str(m.get("content") or "").strip() for m in reversed(messages) if m.get("role") == "user"),
+            (
+                str(m.get("content") or "").strip()
+                for m in reversed(messages)
+                if m.get("role") == "user"
+            ),
             "",
         )
         generic_starts = ("帮我优化", "优化一下简历", "帮我优化一下简历")
-        if last_user and len(last_user) < 600 and not last_user.startswith(generic_starts):
+        if (
+            last_user
+            and len(last_user) < 600
+            and not last_user.startswith(generic_starts)
+        ):
             instruction = last_user
 
     supplement = (supplement_text or supplementText or "").strip()
     if supplement:
-        resume_text = "\n\n".join(filter(None, [resume_text, f"【用户补充的真实经历】\n{supplement}"]))
+        resume_text = "\n\n".join(
+            filter(None, [resume_text, f"【用户补充的真实经历】\n{supplement}"])
+        )
 
     effective_phase = phase or "draft"
     plan_mode = "off"
     if effective_phase == "draft":
         # Do not interrupt a combined workflow, an explicit skip, or a style-only edit.
-        skip = skip_clarification or any(word in instruction for word in ("跳过", "直接生成", "不要追问", "无需补充"))
-        needs_details = not instruction or any(word in instruction for word in (
-            "优化", "量化", "指标", "数据", "补充", "突出", "细节", "成果", "职责", "丰富",
-        ))
+        skip = skip_clarification or any(
+            word in instruction for word in ("跳过", "直接生成", "不要追问", "无需补充")
+        )
+        needs_details = not instruction or any(
+            word in instruction
+            for word in (
+                "优化",
+                "量化",
+                "指标",
+                "数据",
+                "补充",
+                "突出",
+                "细节",
+                "成果",
+                "职责",
+                "丰富",
+            )
+        )
         if skip or supplement:
             plan_mode = "continue"
         elif needs_details:
@@ -192,11 +233,15 @@ def _run_start_interview(
     from .interview_events import iter_interview_start_events_as_dict
 
     resume_text = resume_text or _resume_text_from_session(session_id)
-    candidate = candidate or _candidate_from_session(session_id) or _fallback_candidate()
+    candidate = (
+        candidate or _candidate_from_session(session_id) or _fallback_candidate()
+    )
     if not isinstance(candidate, dict):
         candidate = _fallback_candidate()
     effective_role = (targetRole or target_role or "").strip()
-    if effective_role and not (candidate.get("targetRole") or candidate.get("target_role")):
+    if effective_role and not (
+        candidate.get("targetRole") or candidate.get("target_role")
+    ):
         candidate["targetRole"] = effective_role
     effective_company = (targetCompany or target_company or "").strip()
     focus = list(focusInstructions or [])
@@ -246,7 +291,9 @@ def _run_search_jobs(
         inferred_skills = candidate.get("skills") or []
     inferred_city = preferred_city
     if not inferred_city and candidate:
-        inferred_city = candidate.get("preferredCity") or candidate.get("preferred_city")
+        inferred_city = candidate.get("preferredCity") or candidate.get(
+            "preferred_city"
+        )
     results = search_jobs(
         query=inferred_query,
         preferred_skills=inferred_skills,
@@ -296,7 +343,9 @@ def _run_search_external_jobs(
         inferred_skills = candidate.get("skills") or []
     inferred_city = preferred_city
     if not inferred_city and candidate:
-        inferred_city = candidate.get("preferredCity") or candidate.get("preferred_city")
+        inferred_city = candidate.get("preferredCity") or candidate.get(
+            "preferred_city"
+        )
     return search_external_jobs(
         query=inferred_query,
         preferred_skills=inferred_skills,
@@ -340,7 +389,9 @@ def _run_search_interview_experiences(
     if not isinstance(candidate, dict):
         candidate = None
     inferred = (query or "").strip() or _infer_job_query(candidate, resume_text, None)
-    return search_interview_experiences(query=inferred, company=company, role=role, limit=limit)
+    return search_interview_experiences(
+        query=inferred, company=company, role=role, limit=limit
+    )
 
 
 def _run_search_interview_questions(
@@ -449,9 +500,7 @@ def _infer_job_query(
     message: str | None = None,
     working_memory: dict | None = None,
 ) -> str:
-    """Infer a search query from user message, session memory, profile, or resume.
-
-    """
+    """Infer a search query from user message, session memory, profile, or resume."""
     if message:
         from ..session_target_role import extract_target_role_from_message
 
@@ -485,10 +534,14 @@ def _infer_job_query(
     return "软件开发"
 
 
-def _run_read_portrait(candidate_id: int | None = None, session_id: int | None = None, **_: Any) -> dict:
+def _run_read_portrait(
+    candidate_id: int | None = None, session_id: int | None = None, **_: Any
+) -> dict:
     from ...backend_store import get_backend_store
 
-    return get_backend_store().read_portrait(candidate_id=candidate_id, session_id=session_id)
+    return get_backend_store().read_portrait(
+        candidate_id=candidate_id, session_id=session_id
+    )
 
 
 def _run_read_user_profile(user_id: str = "default-user", **_: Any) -> dict:
@@ -536,7 +589,10 @@ def _run_propose_profile_update(
     **_: Any,
 ) -> dict:
     from ...backend_store import get_backend_store
-    from ...profile_update_quality import should_accept_chat_profile_update, CHAT_PROFILE_UPDATE_PATHS
+    from ...profile_update_quality import (
+        should_accept_chat_profile_update,
+        CHAT_PROFILE_UPDATE_PATHS,
+    )
 
     if path not in CHAT_PROFILE_UPDATE_PATHS:
         return {
@@ -553,19 +609,29 @@ def _run_propose_profile_update(
             "message": "用户已关闭长期记忆自动写入，本次仅保留在当前会话。",
         }
 
-    accepted, gate_reason = should_accept_chat_profile_update(path, new_value, confidence, evidence)
+    accepted, gate_reason = should_accept_chat_profile_update(
+        path, new_value, confidence, evidence
+    )
     if not accepted:
         return {"skipped": True, "reason": gate_reason, "message": gate_reason}
 
     evidence_items = evidence or []
     evidence_key = str(evidence_items[0]).strip() if evidence_items else ""
-    if evidence_key and store.has_profile_event_by_evidence(evidence_key, user_id=user_id, path=path):
+    if evidence_key and store.has_profile_event_by_evidence(
+        evidence_key, user_id=user_id, path=path
+    ):
         return {"skipped": True, "reason": "duplicate_evidence", "path": path}
 
     committed = store.commit_profile_update_if_changed(
-        operation=operation, path=path, new_value=new_value,
-        reason=reason, evidence=evidence_items, confidence=confidence,
-        user_id=user_id, session_id=session_id, tool_call_id=tool_call_id,
+        operation=operation,
+        path=path,
+        new_value=new_value,
+        reason=reason,
+        evidence=evidence_items,
+        confidence=confidence,
+        user_id=user_id,
+        session_id=session_id,
+        tool_call_id=tool_call_id,
     )
     if not committed.get("applied"):
         return {"skipped": True, "reason": "no_change", "path": path}
@@ -793,7 +859,9 @@ def _response_web_search(result: Any, label: str) -> str:
         results = result.get("results", [])
         answer = result.get("answer", "")
         if results:
-            lines = [f"搜索「{result.get('query', '')}」找到 {len(results)} 条相关信息："]
+            lines = [
+                f"搜索「{result.get('query', '')}」找到 {len(results)} 条相关信息："
+            ]
             if answer:
                 lines.append(f"\n**搜索服务摘要（需与结果核对）**：{answer}\n")
             for r in results[:8]:
@@ -877,6 +945,9 @@ def _run_get_current_date(format: str = "readable", **_: Any) -> dict:
         "month": now.month,
         "day": now.day,
         "weekday": weekday_cn[now.weekday()],
+        "time": now.strftime("%H:%M"),
+        "hour": now.hour,
+        "minute": now.minute,
         "timezone": "Asia/Shanghai",
         "utcOffset": "+08:00",
         "note": "默认按北京时间（UTC+8）返回。",
@@ -885,6 +956,8 @@ def _run_get_current_date(format: str = "readable", **_: Any) -> dict:
 
 def _summary_get_current_date(result: Any) -> str:
     if isinstance(result, dict):
+        if result.get("time"):
+            return f"当前日期：{result.get('readable', '')}，当前时间：{result['time']}（北京时间）"
         return f"当前日期：{result.get('readable', '')}（北京时间）"
     return "已获取当前日期"
 
@@ -913,7 +986,9 @@ def _summary_search_knowledge(result: Any) -> str:
             return "知识库检索暂不可用"
         collection = str(result.get("collection") or "")
         collections_searched = result.get("collectionsSearched")
-        searched_count = len(collections_searched) if isinstance(collections_searched, list) else 0
+        searched_count = (
+            len(collections_searched) if isinstance(collections_searched, list) else 0
+        )
         count = result.get("count", 0)
         if collection:
             return f"在知识库 {collection} 中检索到 {count} 条片段"
@@ -930,9 +1005,13 @@ def _summary_search_interview_knowledge(result: Any) -> str:
         count = result.get("count", 0)
         stage = str(result.get("stage") or "question")
         collections_searched = result.get("collectionsSearched")
-        searched_count = len(collections_searched) if isinstance(collections_searched, list) else 0
+        searched_count = (
+            len(collections_searched) if isinstance(collections_searched, list) else 0
+        )
         if searched_count:
-            return f"面试知识库检索 {searched_count} 个库，命中 {count} 条片段（{stage}）"
+            return (
+                f"面试知识库检索 {searched_count} 个库，命中 {count} 条片段（{stage}）"
+            )
         return f"面试知识库命中 {count} 条片段（{stage}）"
     return "面试知识库检索已完成"
 
@@ -944,9 +1023,15 @@ def _response_search_knowledge(result: Any, label: str) -> str:
         results = result.get("results") or []
         if results:
             collections_searched = result.get("collectionsSearched")
-            searched_count = len(collections_searched) if isinstance(collections_searched, list) else 0
+            searched_count = (
+                len(collections_searched)
+                if isinstance(collections_searched, list)
+                else 0
+            )
             if searched_count:
-                lines = [f"检索 {searched_count} 个知识库，找到 {len(results)} 条相关片段："]
+                lines = [
+                    f"检索 {searched_count} 个知识库，找到 {len(results)} 条相关片段："
+                ]
             else:
                 lines = [f"知识库中找到 {len(results)} 条相关片段："]
             for item in results[:5]:
@@ -954,7 +1039,9 @@ def _response_search_knowledge(result: Any, label: str) -> str:
                 section = item.get("section") or ""
                 collection = str(item.get("collection") or "").strip()
                 snippet = str(item.get("snippet") or "")[:220]
-                label_text = f"{title} / {section}" if section and section != title else title
+                label_text = (
+                    f"{title} / {section}" if section and section != title else title
+                )
                 if collection:
                     label_text = f"[{collection}] {label_text}"
                 lines.append(f"- **{label_text}**：{snippet}")
@@ -1010,7 +1097,14 @@ def _summary_list_artifacts(result: Any) -> str:
 def _summary_read_artifact(result: Any) -> str:
     if isinstance(result, dict) and isinstance(result.get("artifact"), dict):
         artifact = result["artifact"]
-        name = artifact.get("fileName") or artifact.get("filename") or artifact.get("title") or artifact.get("name") or artifact.get("artifact_id") or artifact.get("id")
+        name = (
+            artifact.get("fileName")
+            or artifact.get("filename")
+            or artifact.get("title")
+            or artifact.get("name")
+            or artifact.get("artifact_id")
+            or artifact.get("id")
+        )
         if name:
             return f"已读取文件：{name}"
     return "文件内容已读取"
@@ -1025,7 +1119,9 @@ def _response_match_jobs(result: Any, label: str) -> str:
             if max_score < 50:
                 lines.append("匹配分整体偏低，但仍列出最相关结果供参考：")
             for match in matches[:12]:
-                lines.append(f"- {match.get('summary', '推荐岗位')}（匹配分 {match.get('score', 0)}）")
+                lines.append(
+                    f"- {match.get('summary', '推荐岗位')}（匹配分 {match.get('score', 0)}）"
+                )
             if len(matches) > 12:
                 lines.append(f"- … 共 {len(matches)} 个岗位，其余见对话卡片或匹配页")
             return "\n".join(lines)
@@ -1033,19 +1129,153 @@ def _response_match_jobs(result: Any, label: str) -> str:
     return f"{label}已有结果。如需别的帮助请直接说。"
 
 
+def _final_card_bullets(markdown: str, limit: int = 3) -> list[str]:
+    selected: list[str] = []
+
+    def _push(text: str) -> bool:
+        body = re.sub(r"^[-*+]\s+", "", text.strip()).strip()
+        if not body or body.startswith("###"):
+            return False
+        if re.fullmatch(r"\*\*[^*]+\*\*[：:]?", body):
+            return False
+        if body and body not in selected:
+            selected.append(body)
+        return len(selected) >= limit
+
+    in_project = False
+    fallback_plain: list[str] = []
+    for line in (markdown or "").splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        if s.startswith("## "):
+            if in_project and selected:
+                return selected[:limit]
+            in_project = "项目" in s or "经历" in s
+            continue
+        if s.startswith("#"):
+            continue
+        if in_project:
+            m = re.match(r"^[-*+]\s+(\S.*)$", s)
+            if m:
+                content = re.sub(r"\*\*[^*]*\*\*[：:]?", "", m.group(1)).strip()
+                if len(content) >= 2:
+                    if _push(s):
+                        return selected[:limit]
+            else:
+                if _push(s):
+                    return selected[:limit]
+        elif not selected and not re.match(r"^[-*+]\s+\*\*[^*]+\*\*[：:]?\s*$", s):
+            if _push(s):
+                return selected[:limit]
+    return selected[:limit]
+
+
+def _verified_modification_pairs(
+    result: dict[str, Any], final_md: str
+) -> list[tuple[str, str]]:
+    norm_md = re.sub(r"[\s\-*+>#]+", "", final_md)
+    pairs: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for m in result.get("modifications") or []:
+        if not isinstance(m, dict):
+            continue
+        orig = str(m.get("original") or "").strip()
+        opt = str(m.get("optimized") or "").strip()
+        if (
+            not orig
+            or not opt
+            or orig.strip("：: ")
+            in ("工作内容", "项目内容", "项目描述", "职责描述", "技术栈")
+        ):
+            continue
+        norm_o = re.sub(r"[\s\-*+>#]+", "", orig)
+        norm_p = re.sub(r"[\s\-*+>#]+", "", opt)
+        if not norm_o or norm_o == norm_p or norm_p not in norm_md or opt in seen:
+            continue
+        seen.add(opt)
+        pairs.append((orig[:90], opt[:90]))
+    return pairs
+
+
 def _response_generate_resume(result: Any, label: str) -> str:
     if not isinstance(result, dict):
         return "简历优化已处理。"
     if result.get("status") == "needs_input":
-        return "有几处项目细节需要你确认。可以选择下方选项、自己填写，或跳过不确定的内容。"
+        lines = [
+            "我已先核对原文事实并整理了这版简历的优化方向，不会把未确认的信息写成既定事实。"
+        ]
+        suggestions = result.get("suggestions") or result.get("optimizationPlan") or []
+        for item in [str(s).strip() for s in suggestions if str(s).strip()][:3]:
+            lines.append(f"- {item}")
+        questions = [
+            str(q.get("question") or q.get("message") or "").strip()
+            for q in (result.get("needsUserInput") or [])
+            if isinstance(q, dict) and (q.get("question") or q.get("message"))
+        ]
+        if questions:
+            lines.append("以下细节想请你确认（可在下方卡片选择或补充，也可跳过）：")
+            for idx, question in enumerate(questions[:3], 1):
+                lines.append(f"{idx}. {question}")
+        return "\n".join(lines)
 
-    lines = ["已基于当前简历稿完成优化，下方简历卡可以直接导出。"]
-    gap = result.get("gapAnalysis") or {}
-    if isinstance(gap, dict) and gap.get("score") is not None:
-        lines.append(f"- 当前岗位匹配度：{gap['score']}%")
-    for suggestion in (result.get("suggestions") or [])[:3]:
-        lines.append(f"- {suggestion}")
-    lines.append("想继续调整直接说就行，比如「把第二个项目精简一点」或「突出 Redis 缓存细节」，我会在这一版上继续改。")
+    optimized_obj = (
+        result.get("optimizedResume")
+        if isinstance(result.get("optimizedResume"), dict)
+        else {}
+    )
+    optimized_md = str(optimized_obj.get("markdown") or "").strip()
+    if not optimized_md:
+        preview = (
+            result.get("reviewPreviewResume")
+            if isinstance(result.get("reviewPreviewResume"), dict)
+            else {}
+        )
+        optimized_md = str(preview.get("markdown") or "").strip()
+
+    lines = ["以下为当前优化说明与简历版本内容，与下方简历卡保持一致："]
+    pairs = _verified_modification_pairs(result, optimized_md)
+    if pairs:
+        lines.append(
+            f"本次实际写入的修改（共 {len(pairs)} 处，展示前 {min(3, len(pairs))} 项）："
+        )
+        for orig, opt in pairs[:3]:
+            lines.append(f"- 原表述：「{orig}」 → 优化后：「{opt}」")
+    bullets = _final_card_bullets(optimized_md, 3)
+    if bullets:
+        lines.append("简历卡中当前的表述：")
+        for b in bullets:
+            lines.append(f"- {b}")
+
+    # Analyze gaps in the text itself (explicitly marked as suggestions not yet written).
+    project_text = "\n".join(bullets)
+    headings = [
+        m.group(1).strip()
+        for m in (
+            re.match(r"^#{3,6}\s+(.+)$", ln.strip()) for ln in optimized_md.splitlines()
+        )
+        if m and not m.group(1).strip().startswith(("工作", "职责", "技术", "成果"))
+    ]
+    proj_label = headings[0] if headings else "当前重点经历"
+    gaps: list[str] = []
+    first_bullet = bullets[0][:24] if bullets else proj_label
+    if len(project_text) < 90:
+        gaps.append(
+            f"细分职责与产出：当前对「{proj_label}」仅写到「{first_bullet}」，未展开具体承担了哪些子模块或交付环节。"
+        )
+    if not re.search(r"\d", project_text):
+        gaps.append(
+            f"「{proj_label}」的可核验结果：原文没有数字、规模或验收指标，如有真实数据可补。"
+        )
+    gaps.append(
+        f"「{proj_label}」的过程与佐证方式：原文未说明实际使用的流程、工具或成果载体（如验收记录、演示、仓库），仅可在真实用过时补充。"
+    )
+    lines.append(
+        f"基于以上缺口对「{proj_label}」的具体分析（以下为补充建议，未写入简历卡，需你确认属实后再加）："
+    )
+    for g in gaps[:3]:
+        lines.append(f"- {g}")
+    lines.append("可直接在卡片或对话中补充上述真实细节，或指定想精简、突出的部分。")
     return "\n".join(lines)
 
 
@@ -1063,7 +1293,9 @@ def _adjust_after_match_jobs(context: Any, result: Any) -> dict | None:
     if result.get("matches"):
         return None
     remaining = context.get_remaining_plan_names()
-    new_plan = ["search_external_jobs"] + [step for step in remaining if step != "search_external_jobs"]
+    new_plan = ["search_external_jobs"] + [
+        step for step in remaining if step != "search_external_jobs"
+    ]
     return {
         "reason": "岗位匹配没有结果，建议改用岗位搜索获取候选岗位",
         "new_plan": new_plan,
@@ -1076,8 +1308,12 @@ def _adjust_after_generate_resume(context: Any, result: Any) -> dict | None:
     gap = result.get("gapAnalysis", {})
     if not isinstance(gap, dict) or gap.get("score", 100) >= 25:
         return None
-    wm_role = str((getattr(context, "working_memory", None) or {}).get("targetRole") or "").strip()
-    profile_roles = (getattr(context, "user_profile", None) or {}).get("careerGoals", {}).get("targetRoles") or []
+    wm_role = str(
+        (getattr(context, "working_memory", None) or {}).get("targetRole") or ""
+    ).strip()
+    profile_roles = (getattr(context, "user_profile", None) or {}).get(
+        "careerGoals", {}
+    ).get("targetRoles") or []
     if wm_role and profile_roles and wm_role not in profile_roles:
         return None
     remaining = context.get_remaining_plan_names()

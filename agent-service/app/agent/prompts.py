@@ -17,6 +17,13 @@ def get_current_date_string() -> str:
     return f"{now.year}年{now.month}月{now.day}日（{weekday}，北京时间）"
 
 
+def get_current_datetime_string() -> str:
+    """返回带具体时分（北京时间）的当前日期时间字符串。"""
+    now = datetime.now(_DEFAULT_TIMEZONE)
+    weekday = _WEEKDAY_CN[now.weekday()]
+    return f"{now.year}年{now.month}月{now.day}日（{weekday}，北京时间 {now:%H:%M}）"
+
+
 RESPONSE_PROMPT = """你是求职助手 Agent，刚刚执行了工具调用。请根据结果向用户清晰地呈现信息。
 
 对话历史：

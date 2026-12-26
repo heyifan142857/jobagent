@@ -14,7 +14,15 @@ from ..agent.intent_gate import (
     normalize_intent_text,
 )
 from ..backend_store import BackendStore, get_backend_store
-from ..models import CandidateInput, CandidateProfile, ChatAction, ChatRequest, ChatResponse, InterviewReplyApiPayload, InterviewStartApiPayload
+from ..models import (
+    CandidateInput,
+    CandidateProfile,
+    ChatAction,
+    ChatRequest,
+    ChatResponse,
+    InterviewReplyApiPayload,
+    InterviewStartApiPayload,
+)
 from .interview_session_service import (
     early_exit_session,
     reply_interview_session,
@@ -60,6 +68,10 @@ def wants_new_interview_session(msg: str) -> bool:
     raw = (msg or "").strip()
     if not raw:
         return False
+    from ..agent.intent_gate import user_message_declines_interview
+
+    if user_message_declines_interview(raw):
+        return False
     t = normalize_intent_text(raw)
     if t in INTERVIEW_RESTART_PHRASES or raw in INTERVIEW_RESTART_PHRASES:
         return True
@@ -73,13 +85,21 @@ def wants_new_interview_session(msg: str) -> bool:
         "我要开始模拟面试",
         "我要重新",
     )
-    if any(t.startswith(s) for s in starters) or any(raw.startswith(s) for s in starters):
+    if any(t.startswith(s) for s in starters) or any(
+        raw.startswith(s) for s in starters
+    ):
         return True
     if "重新开始" in t and "面试" in t and len(t) <= 48:
         return True
-    if "模拟面试" in raw and any(x in raw for x in ("开始", "重新", "启动", "再来", "新开")):
+    if "模拟面试" in raw and any(
+        x in raw for x in ("开始", "重新", "启动", "再来", "新开")
+    ):
         return True
-    if len(t) <= 24 and "面试" in t and any(t.startswith(p) for p in ("开始", "重新", "启动", "再来", "新开")):
+    if (
+        len(t) <= 24
+        and "面试" in t
+        and any(t.startswith(p) for p in ("开始", "重新", "启动", "再来", "新开"))
+    ):
         return True
     if raw.startswith("面试") and ("开始" in raw or "重新" in raw):
         return True
@@ -118,11 +138,20 @@ def _format_completed_message(out: dict[str, Any]) -> str:
     report = out.get("report") or {}
     refl = out.get("reflection") or {}
     score = out.get("overallScore")
-    answered = int(report.get("answeredCount") or sum(1 for t in (out.get("turns") or []) if t.get("speaker") == "candidate"))
+    answered = int(
+        report.get("answeredCount")
+        or sum(1 for t in (out.get("turns") or []) if t.get("speaker") == "candidate")
+    )
     lines: list[str] = []
-    head = f"【模拟面试结束】综合得分：**{score} 分**" if score is not None else "【模拟面试结束】"
+    head = (
+        f"【模拟面试结束】综合得分：**{score} 分**"
+        if score is not None
+        else "【模拟面试结束】"
+    )
     lines.append(f"{head}（完成 {answered} 题）")
-    weak_points = [str(w).strip() for w in (refl.get("weakPoints") or []) if str(w).strip()]
+    weak_points = [
+        str(w).strip() for w in (refl.get("weakPoints") or []) if str(w).strip()
+    ]
     if weak_points:
         lines.append("薄弱点：" + "、".join(weak_points))
     if (refl.get("suggestions") or "").strip():
@@ -147,7 +176,9 @@ class InterviewChatBridge:
         ctx.active_interview_session_id = None
         self._store.update_conversation(conversation_session_id, ctx.to_dict())
 
-    def try_force_start(self, request: ChatRequest, context: AgentContext) -> ChatResponse | None:
+    def try_force_start(
+        self, request: ChatRequest, context: AgentContext
+    ) -> ChatResponse | None:
         """用户确认在对话中快速面试后，立即开一场即时切题的面试。"""
         msg = (request.message or "").strip()
         if not self._confirmed_chat_quick_start(request) or not msg:
@@ -167,9 +198,13 @@ class InterviewChatBridge:
 
         from ..workflows.interview import DEFAULT_INTERVIEW_ROUNDS
 
-        resume_text = context.resume_text or request.resume_text or context.active_resume_text()
+        resume_text = (
+            context.resume_text or request.resume_text or context.active_resume_text()
+        )
         interview_config = self._confirmed_interview_config(request)
-        interview_type = str(interview_config.get("interviewType") or "simple").strip() or "simple"
+        interview_type = (
+            str(interview_config.get("interviewType") or "simple").strip() or "simple"
+        )
         try:
             rounds = int(interview_config.get("rounds") or DEFAULT_INTERVIEW_ROUNDS)
         except (TypeError, ValueError):
@@ -195,21 +230,39 @@ class InterviewChatBridge:
                 context.candidate["targetRole"] = target_role
 
         focus_raw = interview_config.get("focusInstructions")
-        focus_items = [str(item).strip() for item in focus_raw if str(item).strip()] if isinstance(focus_raw, list) else []
+        focus_items = (
+            [str(item).strip() for item in focus_raw if str(item).strip()]
+            if isinstance(focus_raw, list)
+            else []
+        )
         if target_company:
             company_focus = f"目标公司：{target_company}"
             if company_focus not in focus_items:
                 focus_items.append(company_focus)
         avoid_raw = interview_config.get("avoidInstructions")
-        avoid_items = [str(item).strip() for item in avoid_raw if str(item).strip()] if isinstance(avoid_raw, list) else []
-        custom_instructions = str(interview_config.get("customInstructions") or "").strip() or None
+        avoid_items = (
+            [str(item).strip() for item in avoid_raw if str(item).strip()]
+            if isinstance(avoid_raw, list)
+            else []
+        )
+        custom_instructions = (
+            str(interview_config.get("customInstructions") or "").strip() or None
+        )
         use_memory_raw = interview_config.get("useInterviewMemory")
-        use_interview_memory = bool(use_memory_raw) if use_memory_raw is not None else None
+        use_interview_memory = (
+            bool(use_memory_raw) if use_memory_raw is not None else None
+        )
 
         competencies_raw = interview_config.get("competencies")
-        competencies = [c for c in competencies_raw if isinstance(c, dict)] if isinstance(competencies_raw, list) else []
+        competencies = (
+            [c for c in competencies_raw if isinstance(c, dict)]
+            if isinstance(competencies_raw, list)
+            else []
+        )
         if interview_type == "custom" and not competencies:
-            names = [item[:40] for item in focus_items[:8]] or [(custom_instructions or "自定义综合考察")[:40]]
+            names = [item[:40] for item in focus_items[:8]] or [
+                (custom_instructions or "自定义综合考察")[:40]
+            ]
             competencies = [
                 {
                     "id": f"cust.{idx + 1}",
@@ -218,7 +271,11 @@ class InterviewChatBridge:
                     "required": True,
                     "questionStyle": "custom",
                     "rubric": ["证据具体", "过程清晰", "结果可验证"],
-                    "probeHints": ["请结合一个具体场景说明", "当时你的判断依据是什么", "结果如何验证"],
+                    "probeHints": [
+                        "请结合一个具体场景说明",
+                        "当时你的判断依据是什么",
+                        "结果如何验证",
+                    ],
                 }
                 for idx, name in enumerate(names)
             ]
@@ -226,7 +283,9 @@ class InterviewChatBridge:
         candidate_dict = profile.model_dump(by_alias=True)
         candidate_dict["targetRole"] = effective_role
         start_payload = InterviewStartApiPayload(
-            candidate=CandidateInput(name=profile.name or "同学", targetRole=effective_role),
+            candidate=CandidateInput(
+                name=profile.name or "同学", targetRole=effective_role
+            ),
             targetJobId=context.target_job_id or request.target_job_id,
             resumeText=resume_text,
             rounds=rounds,
@@ -241,7 +300,9 @@ class InterviewChatBridge:
                 "source": "chat",
                 "deliveryMode": "chat_quick",
                 "interviewType": interview_type,
-                "useInterviewMemory": use_interview_memory if use_interview_memory is not None else True,
+                "useInterviewMemory": use_interview_memory
+                if use_interview_memory is not None
+                else True,
                 **({"targetCompany": target_company} if target_company else {}),
                 **({"targetRole": effective_role} if effective_role else {}),
             },
@@ -262,7 +323,9 @@ class InterviewChatBridge:
             interview_session_backend_id=None,
         )
 
-    def try_reply(self, request: ChatRequest, context: AgentContext) -> ChatResponse | None:
+    def try_reply(
+        self, request: ChatRequest, context: AgentContext
+    ) -> ChatResponse | None:
         """若当前对话绑定了进行中的 chat_quick 面试，将用户消息作为作答即时切题。"""
         aid = context.active_interview_session_id
         if aid is None:
@@ -294,7 +357,9 @@ class InterviewChatBridge:
             context.active_interview_session_id = None
             out_msg = "好的，已结束本场模拟面试（尚无实质作答，未生成评分）。想重新练一场或聊聊岗位，随时告诉我。"
             context.add_assistant_message(out_msg)
-            return ChatResponse(session_id=context.session_id, message=out_msg, trace=[])
+            return ChatResponse(
+                session_id=context.session_id, message=out_msg, trace=[]
+            )
 
         if msg in INTERVIEW_READY_ACK_PHRASES:
             cq = (row["current_question"] or "").strip()
@@ -305,11 +370,15 @@ class InterviewChatBridge:
                 else "请直接写下你对当前题目的回答。"
             )
             context.add_assistant_message(out_msg)
-            return ChatResponse(session_id=context.session_id, message=out_msg, trace=[])
+            return ChatResponse(
+                session_id=context.session_id, message=out_msg, trace=[]
+            )
 
         out = reply_interview_session(
             aid,
-            InterviewReplyApiPayload(answer=msg, conversationSessionId=context.session_id),
+            InterviewReplyApiPayload(
+                answer=msg, conversationSessionId=context.session_id
+            ),
             sync_conversation=False,
         )
         context.add_user_message(msg)
@@ -329,23 +398,36 @@ class InterviewChatBridge:
         context.active_interview_session_id = aid
         body = _format_running_question_message(out)
         context.add_assistant_message(body)
-        return ChatResponse(session_id=context.session_id, message=body, trace=[], warnings=out.get("warnings") or [])
+        return ChatResponse(
+            session_id=context.session_id,
+            message=body,
+            trace=[],
+            warnings=out.get("warnings") or [],
+        )
 
     @staticmethod
-    def _sync_completion_into_context(context: AgentContext, aid: int, out: dict[str, Any]) -> None:
+    def _sync_completion_into_context(
+        context: AgentContext, aid: int, out: dict[str, Any]
+    ) -> None:
         context.active_interview_session_id = None
         try:
             from ..api.interview_sync import sync_interview_result_to_context
 
-            sync_interview_result_to_context(context, aid, out, out.get("turns") or [], add_message=False)
+            sync_interview_result_to_context(
+                context, aid, out, out.get("turns") or [], add_message=False
+            )
         except Exception:
             logger.exception("chat.interview.sync_context_failed interview=%s", aid)
 
-    def _abandon_in_progress_interviews(self, conversation_session_id: int | None) -> None:
+    def _abandon_in_progress_interviews(
+        self, conversation_session_id: int | None
+    ) -> None:
         if conversation_session_id is None:
             return
         while True:
-            iid = self._store.find_active_chat_quick_interview_for_conversation(conversation_session_id)
+            iid = self._store.find_active_chat_quick_interview_for_conversation(
+                conversation_session_id
+            )
             if iid is None:
                 break
             self._store.mark_interview_session_abandoned(iid)
@@ -390,14 +472,23 @@ class InterviewChatBridge:
         config = action.get("interviewConfig") or {}
         return config if isinstance(config, dict) else {}
 
-    def _resolve_candidate_profile(self, request: ChatRequest, context: AgentContext) -> CandidateProfile | None:
-        raw_candidate = context.candidate or (request.candidate.model_dump(by_alias=True) if request.candidate else None)
+    def _resolve_candidate_profile(
+        self, request: ChatRequest, context: AgentContext
+    ) -> CandidateProfile | None:
+        raw_candidate = context.candidate or (
+            request.candidate.model_dump(by_alias=True) if request.candidate else None
+        )
         if not raw_candidate:
-            raw_candidate = self._store.profile_to_candidate(context.user_profile, latest_asset=None, portrait=context.portrait)
+            raw_candidate = self._store.profile_to_candidate(
+                context.user_profile, latest_asset=None, portrait=context.portrait
+            )
         elif isinstance(raw_candidate, dict) and not (
-            str(raw_candidate.get("name") or "").strip() or str(raw_candidate.get("targetRole") or "").strip()
+            str(raw_candidate.get("name") or "").strip()
+            or str(raw_candidate.get("targetRole") or "").strip()
         ):
-            rebuilt = self._store.profile_to_candidate(context.user_profile, latest_asset=None, portrait=context.portrait)
+            rebuilt = self._store.profile_to_candidate(
+                context.user_profile, latest_asset=None, portrait=context.portrait
+            )
             if rebuilt:
                 raw_candidate = {**rebuilt, **raw_candidate}
         if not raw_candidate:
@@ -407,7 +498,12 @@ class InterviewChatBridge:
         except ValueError:
             merged = dict(raw_candidate)
             merged.setdefault("name", "同学")
-            merged.setdefault("targetRole", str(merged.get("targetRole") or merged.get("target_role") or "").strip())
+            merged.setdefault(
+                "targetRole",
+                str(
+                    merged.get("targetRole") or merged.get("target_role") or ""
+                ).strip(),
+            )
             try:
                 return CandidateProfile.model_validate(merged)
             except ValueError:
@@ -415,8 +511,16 @@ class InterviewChatBridge:
                     name=str(merged.get("name") or "同学").strip() or "同学",
                     targetRole=str(merged.get("targetRole") or "").strip(),
                     summary=(str(merged.get("summary") or "").strip() or None),
-                    skills=[str(s).strip() for s in (merged.get("skills") or []) if str(s).strip()],
-                    projects=[str(p).strip() for p in (merged.get("projects") or []) if str(p).strip()],
+                    skills=[
+                        str(s).strip()
+                        for s in (merged.get("skills") or [])
+                        if str(s).strip()
+                    ],
+                    projects=[
+                        str(p).strip()
+                        for p in (merged.get("projects") or [])
+                        if str(p).strip()
+                    ],
                 )
 
 

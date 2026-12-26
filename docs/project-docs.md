@@ -137,13 +137,13 @@ Agent 根据 sessionId 从 SQLite 恢复上下文。
 | `read_artifact` | memory | 按 ID 读取文件或产物完整内容。 |
 | `get_current_date` | utility | 获取当前日期与时间。 |
 
-文件类工具的设计原则是：LLM 先看到文件列表和元信息，需要具体内容时再主动读取，避免每次 prompt 都塞入完整简历。
+文件类工具的设计原则是：一般文件先给 LLM 文件列表和元信息，需要具体内容时再主动调用 `read_artifact` 读取；但当前会话的活动简历正文会由 `ContextComposer` 直接注入（上限 6000 字），因为直接回复路径不挂工具，若不注入正文模型会看不到简历。
 
 ## 5. Agent 执行流程
 
 聊天请求先恢复上下文和偏好。已确认的操作、面试接续等可走专用路径。一般任务由意图计划拆分为阶段，按依赖执行，再组合回复。没有可用前置结果时，对应下游阶段会被跳过。详见[多 Agent 架构](multi-agent-architecture.md)。
 
-`AGENT_CONTEXT_*` 控制上下文窗口和历史检索。模型看到的内容由 `ContextComposer` 按阶段裁剪。排查执行情况时可查看前端消息的过程面板和[服务端执行日志](agent-execution-log.md)。
+`AGENT_CONTEXT_*` 控制上下文窗口和历史检索。模型看到的内容由 `ContextComposer` 按阶段裁剪（活动简历正文直接附带，其余工具大结果只给摘要和引用）。排查执行情况时可查看前端消息的过程面板和[服务端执行日志](agent-execution-log.md)。
 
 ## 6. API 文档
 

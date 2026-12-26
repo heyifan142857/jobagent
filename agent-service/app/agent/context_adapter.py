@@ -49,6 +49,14 @@ class ChatContextAdapter:
             del resolved["session_id"]
         if context.session_id is not None:
             resolved["session_id"] = context.session_id
+        if tool_name in {"search_external_jobs", "search_jobs"} and resolved.get("query"):
+            query = str(resolved["query"]).strip()
+            if len(query) <= 24:
+                from .session_target_role import clean_target_role_text, is_plausible_target_role
+
+                clean_q = clean_target_role_text(query)
+                if clean_q and is_plausible_target_role(clean_q):
+                    resolved["query"] = clean_q
         self._apply_list_limit(tool_name, resolved)
         return resolved
 

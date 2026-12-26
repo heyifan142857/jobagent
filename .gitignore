@@ -84,7 +84,11 @@ agent-service/.python-local/
 /docs/iter*
 /docs/demo-video.md
 /docs/*review.md
-/eval/
+/eval/*
+!/eval/public/
+/eval/public/*
+!/eval/public/cases.jsonl
+!/eval/public/corpus.json
 /example/*
 !/example/resume.txt
 !/example/resume-flawed-3-sloppy.md

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import re
+
 from .context import AgentContext
 
 _MATCH_RECALL_PHRASES: tuple[str, ...] = (
@@ -63,6 +65,26 @@ def user_message_requests_match_recall(message: str) -> bool:
         return False
     if any(phrase in raw for phrase in _MATCH_RECALL_PHRASES):
         return True
+    if (
+        re.search(r"(?:第\s*[一二三四五12345]\s*[个名条]?|首个)", raw)
+        and any(
+            m in raw
+            for m in (
+                "刚才",
+                "刚刚",
+                "刚",
+                "之前",
+                "上次",
+                "上面",
+                "这批",
+                "那批",
+                "列表",
+                "结果",
+            )
+        )
+        and not any(m in raw for m in ("重新", "再来一", "帮我匹配", "帮我搜", "再搜"))
+    ):
+        return True
     recall_context_markers = (
         "之前",
         "上次",
@@ -81,33 +103,59 @@ def user_message_requests_match_recall(message: str) -> bool:
         and any(q in raw for q in ("什么", "哪些", "多少", "几个", "怎么样", "如何"))
         and any(marker in raw for marker in recall_context_markers)
     ):
-        if not any(k in raw for k in ("帮我", "给我", "重新", "再匹配", "来一", "做一下", "做一次")):
+        if not any(
+            k in raw
+            for k in ("帮我", "给我", "重新", "再匹配", "来一", "做一下", "做一次")
+        ):
             return True
     return False
 
 
 def has_stored_match_report(context: AgentContext) -> bool:
-    wm = context.working_memory or {}
-    report = wm.get("lastMatchReport")
-    if isinstance(report, dict) and report.get("matches"):
-        return True
-    stored = context.get_tool_result("match_jobs")
-    return isinstance(stored, dict) and bool(stored.get("matches"))
+    return get_last_match_report(context) is not None
+
+
+def _search_result_report(context: AgentContext) -> dict[str, Any] | None:
+    for tool_name in ("search_external_jobs", "search_jobs"):
+        stored = context.get_tool_result(tool_name)
+        rows = []
+        if isinstance(stored, dict):
+            rows = stored.get("jobs") or stored.get("results") or []
+        elif isinstance(stored, list):
+            rows = stored
+        if isinstance(rows, list) and rows:
+            items = [_normalize_match_item(r) for r in rows if isinstance(r, dict)]
+            items = [m for m in items if m["title"]]
+            if items:
+                return {
+                    "matchCount": len(items),
+                    "matches": items[:15],
+                    "source": "search",
+                    "queryTool": tool_name,
+                }
+    return None
 
 
 def _normalize_match_item(item: dict[str, Any]) -> dict[str, Any]:
     snap = item.get("jobSnapshot") if isinstance(item.get("jobSnapshot"), dict) else {}
     job = item.get("job") if isinstance(item.get("job"), dict) else {}
-    title = snap.get("title") or job.get("title") or item.get("title") or _title_from_summary(item.get("summary"))
-    company = snap.get("company") or job.get("company") or ""
-    city = snap.get("city") or job.get("city") or ""
+    title = (
+        snap.get("title")
+        or job.get("title")
+        or item.get("title")
+        or _title_from_summary(item.get("summary"))
+    )
+    company = snap.get("company") or job.get("company") or item.get("company") or ""
+    city = snap.get("city") or job.get("city") or item.get("city") or ""
     return {
         "jobId": str(item.get("jobId") or item.get("job_id") or job.get("id") or ""),
         "title": str(title or "岗位").strip(),
         "company": str(company or "").strip(),
         "city": str(city or "").strip(),
-        "score": int(item.get("score") or 0),
-        "summary": str(item.get("summary") or "").strip(),
+        "score": (int(item["score"]) if item.get("score") is not None else None),
+        "summary": str(
+            item.get("summary") or item.get("description") or item.get("content") or ""
+        ).strip(),
         "jobRef": item.get("jobRef") if isinstance(item.get("jobRef"), dict) else None,
     }
 
@@ -130,14 +178,18 @@ def resolve_recall_match_index(message: str | None) -> int | None:
         return 2
     if any(k in msg for k in ("第二", "第2", "第 2", "第二个", "2个", "第二个岗位")):
         return 1
-    if any(k in msg for k in ("第一", "第1", "第 1", "第一个", "1个", "首个", "第一个岗位")):
+    if any(
+        k in msg for k in ("第一", "第1", "第 1", "第一个", "1个", "首个", "第一个岗位")
+    ):
         return 0
     if "第二" in msg and any(k in msg for k in ("换", "看", "就这个", "想")):
         return 1
     return None
 
 
-def maybe_apply_active_job_from_recall(context: AgentContext, message: str | None) -> int | None:
+def maybe_apply_active_job_from_recall(
+    context: AgentContext, message: str | None
+) -> int | None:
     """Switch working_memory.activeJobRef when user refers to Nth matched job."""
     idx = resolve_recall_match_index(message)
     if idx is None:
@@ -164,13 +216,18 @@ def set_last_match_report(context: AgentContext, result: Any) -> None:
     if not matches:
         return
     wm = dict(context.working_memory or {})
-    report_id = f"match:{context.session_id}" if context.session_id is not None else "match:current"
+    report_id = (
+        f"match:{context.session_id}"
+        if context.session_id is not None
+        else "match:current"
+    )
     wm["activeMatchReportId"] = report_id
     wm["lastMatchReport"] = {
         "reportId": report_id,
         "matchCount": len(matches),
         "matches": matches[:15],
-        "targetRole": (context.candidate or {}).get("targetRole") or wm.get("targetRole"),
+        "targetRole": (context.candidate or {}).get("targetRole")
+        or wm.get("targetRole"),
     }
     context.working_memory = wm
     context.refresh_working_memory()
@@ -181,6 +238,9 @@ def get_last_match_report(context: AgentContext) -> dict[str, Any] | None:
     report = wm.get("lastMatchReport")
     if isinstance(report, dict) and report.get("matches"):
         return report
+    search_report = _search_result_report(context)
+    if search_report:
+        return search_report
     stored = context.get_tool_result("match_jobs")
     if not isinstance(stored, dict):
         return None
@@ -203,7 +263,8 @@ def format_match_recall_reply(context: AgentContext, message: str | None = None)
         return "上次匹配没有返回岗位。你可以换关键词后说「重新匹配」再试一次。"
 
     msg = (message or "").strip()
-    lines: list[str] = [f"根据本会话**已有**的匹配结果（共 {n} 个，未重新检索）："]
+    label = "检索结果" if report.get("source") == "search" else "匹配结果"
+    lines: list[str] = [f"根据本会话**已有**的{label}（共 {n} 个，未重新检索）："]
 
     ordinal_idx = resolve_recall_match_index(msg)
     if ordinal_idx is not None and 0 <= ordinal_idx < len(matches):
@@ -221,11 +282,15 @@ def format_match_recall_reply(context: AgentContext, message: str | None = None)
             head += f" · {m['company']}"
         if m.get("city"):
             head += f" · {m['city']}"
-        lines.append(f"{head}（匹配分 {m.get('score', 0)}）")
+        if m.get("score") is not None:
+            head += f"（匹配分 {m['score']}）"
+        lines.append(head)
         if m.get("summary"):
             lines.append(f"   {m['summary'][:120]}")
 
     if n > len(focus):
-        lines.append(f"… 另有 {n - len(focus)} 个岗位在对话卡片中，需要可说「展开全部匹配结果」。")
+        lines.append(
+            f"… 另有 {n - len(focus)} 个岗位在对话卡片中，需要可说「展开全部匹配结果」。"
+        )
     lines.append("若要重新检索岗位，请明确说「重新匹配」或「换关键词再匹配」。")
     return "\n".join(lines)

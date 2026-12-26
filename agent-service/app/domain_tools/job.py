@@ -59,6 +59,7 @@ def _query_match_tokens(query_lower: str) -> set[str]:
         "前端", "后端", "全栈", "测试", "运维", "算法", "数据分析", "数据开发", "数据",
         "嵌入式", "移动端", "客户端", "产品经理", "android", "ios", "java", "python",
         "go", "golang", "react", "vue", "typescript", "javascript",
+        "机器学习", "深度学习", "大数据", "安全", "游戏", "云计算", "大模型", "nlp", "ui设计",
     ):
         if marker in q:
             tokens.add(marker)

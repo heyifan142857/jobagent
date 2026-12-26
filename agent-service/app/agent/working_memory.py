@@ -130,8 +130,10 @@ def apply_active_job_from_match(context: AgentContext, match: dict[str, Any]) ->
 
 def set_session_target_role(context: AgentContext, role: str) -> None:
     """Update session-scoped target role without mutating long-term user_profile."""
+    from .session_target_role import is_plausible_target_role
+
     role = role.strip()
-    if not role:
+    if not role or not is_plausible_target_role(role):
         return
     from ..job_search_cache import clear_search_cache
 

@@ -53,9 +53,9 @@ flowchart LR
 
 1. `workflows/chat.py` 通过 `services/context_factory.py` 加载会话、画像和当前简历，应用用户偏好并按需检索历史。
 2. 已确认的工具请求走 `run_confirmed_tool`。面试接续和直接响应可提前返回。普通对话交给 `MultiAgentOrchestrator`。
-3. `agent/intent_planner.py` 生成意图计划。`agent/multi_agent/execution_plan.py` 将任务转换为阶段，按依赖关系排序。没有工具需求时可以直接生成回复。
-4. `agent/multi_agent/orchestrator.py` 依次执行阶段，收集结果、来源、动作和警告。缺少可用前置结果的阶段会被跳过，其他独立阶段仍可执行。
-5. `agent/response_composer.py` 参与组织回复。会话保存使用版本校验，旧请求不能覆盖已更新的对话。画像写入有单独的确认和事务逻辑。
+3. `agent/intent_planner.py` 生成意图计划。LLM 计划解析（`_parse_llm_response`）时会清洗指向未知/被过滤任务、自引用或 `direct_reply` 任务的悬空依赖，避免整轮因依赖解析失败而拒绝执行。`agent/multi_agent/execution_plan.py` 将任务转换为阶段，按依赖关系排序，并对显式构造计划中的缺失依赖、自依赖、重复任务编号和循环依赖硬拒绝（抛出 `InvalidPlan`）。没有工具需求时可以直接生成回复。规则明确识别为岗位匹配（`job_match`）而 LLM 仅返回直接回复时，会回退采用规则查岗计划。
+4. `agent/multi_agent/orchestrator.py` 依次执行阶段，收集结果、来源、动作和警告。缺少可用前置结果的阶段会被跳过，其他独立阶段仍可执行。会话目标更新（`_apply_session_target_from_plan`）会在岗位回顾（`match_recall`）时跳过，并对 LLM `session_update.targetRole` 先做清洗与合理性校验；工作流参数中的 `target_role` 也会先清洗再写回工作记忆。
+5. `agent/response_composer.py` 参与组织回复（直接回复时可通过 `ContextComposer` 读取注入的活动简历正文）。会话保存使用版本校验，旧请求不能覆盖已更新的对话。画像写入有单独的确认和事务逻辑。
 
 ## 阶段、负责人和工具
 

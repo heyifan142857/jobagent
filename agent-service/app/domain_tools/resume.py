@@ -684,6 +684,8 @@ def _build_llm_resume_outline(text: str, candidate_profile: CandidateProfile, fa
             "必须把教育背景、实习经验、项目、技能分别提取。"
             "严禁把项目内容放进 internships。"
             "不要把“项目描述”“工作内容”等标签本身当成正文。"
+            "projects 的 name 只能是项目专有名称（如“图书借阅系统”），严禁使用“项目经历”、职责短句（如“负责测试”）或状态说明（如“只在本地运行”）充当项目名。"
+            "同一句话里的项目名、个人职责和运行状态属于同一个项目，应合并为一个项目的 bullets，不要拆成多个项目。"
             "如果原文缺失字段，返回空字符串或空数组。"
         ),
         human_message=(

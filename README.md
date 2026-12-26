@@ -14,6 +14,10 @@ JobAgent 是一个面向计算机相关专业学生的求职 Agent 应用，覆�
 - 外部岗位字段约定：[docs/conventions-external-jobs-profile-hints.md](docs/conventions-external-jobs-profile-hints.md)
 - [记忆管理、画像归属与清空范围](docs/memory-agent-implementation-guide.md)
 - [多 Agent 编排与执行阶段](docs/multi-agent-architecture.md)
+- [Agent 自动化评测与实验复现](docs/agent-evaluation.md)（离线回归、真实模型、独立裁判、实验对比、多轮生成诊断）
+  - [基线问题修复与优化前后对照](docs/agent-optimization-after-baseline.md)（P0/P1 根因修复、220 条真实模型对照、多轮诊断）
+  - [第二轮事实真实性修复与独立留出集评测](docs/agent-fact-grounding-and-holdout.md)（去样本过拟合、事实核验管线、150 条留出集 Pass³ 与 CI）
+  - [第三轮泛化修复、第二批盲测留出集与真实 BGE-M3 评测](docs/agent-round3-holdout-v2.md)（全新 150 条盲测 Pass³ 71.3%、220 达 214/220、BGE-M3 阈值检索）
 - [前端开发与测试](frontend/README.md)
 
 ## 功能概览
@@ -254,7 +258,14 @@ Python 服务通过 `langchain_openai.ChatOpenAI` 调用模型，因此支持 Op
 ```bash
 cd agent-service
 pytest -q
+
+# 评测平台离线回归（需在安装了 requirements-eval.lock 的评测环境中运行）
+python -m jobagent_eval validate
+pytest -q eval_tests
+python -m jobagent_eval run --id memory-001 --id retrieval-001 --strict
 ```
+
+真实模型评测与多轮生成模拟诊断见 [docs/agent-evaluation.md](docs/agent-evaluation.md)。
 
 ### 前端
 

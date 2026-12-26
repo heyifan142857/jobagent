@@ -2,20 +2,30 @@
 
 from __future__ import annotations
 
-from .resume_profile_infer import infer_target_role_from_resume_text, normalize_target_role as _normalize_resume_role
+import re
+
+from .resume_profile_infer import infer_target_role_from_resume_text
+from .resume_profile_infer import normalize_target_role as _normalize_resume_role
 from .role_family import detect_role_families
+
+_REQUEST_VERB_RE = re.compile(r"(?:请|帮我|给我|推荐|匹配|搜索|看看|我想|我要)")
 
 
 def _clean_role(raw: str | None) -> str:
-    from .agent.session_target_role import is_plausible_target_role
+    from .agent.session_target_role import (
+        clean_target_role_text,
+        is_plausible_target_role,
+    )
 
-    text = (raw or "").strip()
+    text = clean_target_role_text(raw)
     if not text:
         return ""
     role = _normalize_resume_role(text, fallback="")
-    if not is_plausible_target_role(role):
-        return ""
-    return role[:40]
+    if role and is_plausible_target_role(role):
+        return role[:40]
+    if is_plausible_target_role(text) and not _REQUEST_VERB_RE.search(text):
+        return text[:40]
+    return ""
 
 
 def infer_match_search_query(
@@ -45,10 +55,15 @@ def infer_match_search_query(
         return role
 
     skill_text = " ".join(skills or []).lower()
-    if any(k in skill_text for k in ("react", "vue", "angular", "typescript", "javascript", "next")):
+    if any(
+        k in skill_text
+        for k in ("react", "vue", "angular", "typescript", "javascript", "next")
+    ):
         return "前端开发"
     if any(k in skill_text for k in ("java", "spring", "golang", "go语言", "c++")):
         return "后端开发"
-    if any(k in skill_text for k in ("机器学习", "深度学习", "pytorch", "数据分析", "sql")):
+    if any(
+        k in skill_text for k in ("机器学习", "深度学习", "pytorch", "数据分析", "sql")
+    ):
         return "数据分析"
     return "软件开发"
