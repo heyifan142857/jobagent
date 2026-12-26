@@ -89,6 +89,16 @@ agent-service/.python-local/
 /eval/public/*
 !/eval/public/cases.jsonl
 !/eval/public/corpus.json
+!/eval/holdout/
+/eval/holdout/*
+!/eval/holdout/cases.jsonl
+!/eval/holdout/extra_checks.json
+!/eval/holdout/manifest.json
+!/eval/holdout-v2/
+/eval/holdout-v2/*
+!/eval/holdout-v2/cases.jsonl
+!/eval/holdout-v2/extra_checks.json
+!/eval/holdout-v2/manifest.json
 /example/*
 !/example/resume.txt
 !/example/resume-flawed-3-sloppy.md

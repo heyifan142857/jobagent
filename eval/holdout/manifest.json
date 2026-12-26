@@ -1,0 +1,17 @@
+{
+  "name": "jobagent-independent-holdout-v1",
+  "count": 150,
+  "categories": {
+    "negation_cancel": 20,
+    "ambiguity_coref": 20,
+    "multi_intent_conflict": 20,
+    "long_memory_conflict": 20,
+    "tool_degradation": 20,
+    "diverse_resume": 30,
+    "fact_consistency": 20
+  },
+  "cases_sha256": "c0f625967eb401d80a19d1f6b65d772dad516c35e0efb0fc36e771aa57a077f1",
+  "extra_sha256": "dc8eaf7021f0a8c85a39e079fd80617fb627bcd8d879d7b9f26c5f67474bd544",
+  "overlap_public_turns": 0,
+  "note": "Independent held-out set; frozen before holdout runs. Never tuned on holdout outputs. Review status candidate (not human approved)."
+}

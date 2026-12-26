@@ -69,6 +69,8 @@ class AgentContext:
     summary_message_count: int = 0
     # Layer P2 — transient cross-session retrieval hits (not persisted).
     retrieved_history_chunks: list[dict[str, Any]] = field(default_factory=list)
+    # Current-turn structured intent constraints (never persisted across turns).
+    intent_constraints: Any = field(default=None, init=False, repr=False)
 
     def refresh_working_memory(self) -> dict[str, Any]:
         return wm_helpers.refresh_working_memory(self)

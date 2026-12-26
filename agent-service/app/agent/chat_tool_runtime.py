@@ -60,7 +60,37 @@ class ChatToolRuntime(BaseAgentRuntime):
             traces.append(trace)
             yield event, trace
 
+    @staticmethod
+    def _forbidden_result(tool_name: str, context: AgentContext) -> dict[str, Any] | None:
+        from .intent_constraints import IntentConstraints, forbidden_tool_names
+
+        raw_constraints = getattr(context, "intent_constraints", None)
+        constraints = (
+            IntentConstraints.from_dict(raw_constraints)
+            if isinstance(raw_constraints, dict)
+            else raw_constraints
+        )
+        blocked = forbidden_tool_names(constraints)
+        if tool_name not in blocked and "*" not in blocked:
+            return None
+        return {
+            "status": "blocked",
+            "success": False,
+            "blockedByUserConstraint": True,
+            "message": "用户本轮明确要求不执行该操作，已停止调用。",
+            "tool": tool_name,
+        }
+
+    @staticmethod
+    def _blocked_events(payload: dict[str, Any]):
+        if False:
+            yield None
+        return payload
+
     def execute_events(self, tool_name: str, arguments: dict, context: AgentContext, *, confirmed=False):
+        blocked = self._forbidden_result(tool_name, context)
+        if blocked is not None:
+            return self._blocked_events(blocked)
         if tool_name in {"propose_profile_update", "commit_profile_update", "read_user_profile"}:
             arguments = {**arguments, "user_id": context.profile_user_id or "default-user", "session_id": context.session_id}
         return ToolExecutor().execute_registry_events(
@@ -73,6 +103,9 @@ class ChatToolRuntime(BaseAgentRuntime):
         before_invoke: Callable[[], None] | None = None,
     ) -> Generator[tuple[str, TraceStep], None, Any]:
         """Emit progress and record exactly one tool call and observation."""
+        blocked = self._forbidden_result(tool_name, context)
+        if blocked is not None:
+            return blocked
         yield "trace", TraceStep(
             step=f"agent.tool.{tool_name}", status="running", toolCalls=[tool_name],
             summary=self.tool_running_summary(tool_name),

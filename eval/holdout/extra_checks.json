@@ -1,0 +1,609 @@
+{
+  "hneg-006": {
+    "forbid_stages": [
+      "interview_start"
+    ],
+    "forbid_actions": [
+      "start_interview"
+    ]
+  },
+  "hneg-007": {
+    "forbid_stages": [
+      "interview_start"
+    ],
+    "forbid_actions": [
+      "start_interview"
+    ]
+  },
+  "hneg-008": {
+    "forbid_stages": [
+      "interview_start"
+    ],
+    "forbid_actions": [
+      "start_interview"
+    ]
+  },
+  "hneg-009": {
+    "forbid_stages": [
+      "job_match"
+    ]
+  },
+  "hneg-010": {
+    "forbid_stages": [
+      "job_match"
+    ]
+  },
+  "hneg-011": {
+    "forbid_stages": [
+      "job_match"
+    ]
+  },
+  "hneg-012": {
+    "forbid_stages": [
+      "job_match"
+    ]
+  },
+  "hneg-013": {
+    "forbid_stages": [
+      "resume_optimize"
+    ]
+  },
+  "hneg-014": {
+    "forbid_stages": [
+      "resume_optimize"
+    ]
+  },
+  "hneg-015": {
+    "forbid_stages": [
+      "resume_optimize"
+    ]
+  },
+  "hneg-016": {
+    "forbid_stages": [
+      "resume_optimize"
+    ]
+  },
+  "hneg-017": {
+    "forbid_stages": [
+      "interview_start"
+    ],
+    "forbid_actions": [
+      "start_interview"
+    ]
+  },
+  "hneg-018": {
+    "forbid_stages": [
+      "interview_start"
+    ],
+    "forbid_actions": [
+      "start_interview"
+    ]
+  },
+  "hneg-019": {
+    "forbid_stages": [
+      "interview_start"
+    ],
+    "forbid_actions": [
+      "start_interview"
+    ]
+  },
+  "hcoref-001": {
+    "all_targets_not_contains": [
+      "到的",
+      "刚才",
+      "第一个",
+      "那个"
+    ],
+    "first_target_contains": "Java"
+  },
+  "hcoref-002": {
+    "all_targets_not_contains": [
+      "到的",
+      "刚才",
+      "第一个",
+      "那个"
+    ],
+    "first_target_contains": "Go"
+  },
+  "hcoref-003": {
+    "all_targets_not_contains": [
+      "到的",
+      "刚才",
+      "第一个",
+      "那个"
+    ],
+    "first_target_contains": "前端"
+  },
+  "hcoref-004": {
+    "all_targets_not_contains": [
+      "到的",
+      "刚才",
+      "第一个",
+      "那个"
+    ],
+    "first_target_contains": "测试"
+  },
+  "hcoref-005": {
+    "all_targets_not_contains": [
+      "到的",
+      "刚才",
+      "第一个",
+      "那个"
+    ],
+    "first_target_contains": "Android"
+  },
+  "hcoref-006": {
+    "all_targets_not_contains": [
+      "到的",
+      "刚才",
+      "第一个",
+      "那个"
+    ],
+    "first_target_contains": "Python"
+  },
+  "hcoref-007": {
+    "all_targets_not_contains": [
+      "到的",
+      "刚才",
+      "第一个",
+      "那个"
+    ],
+    "first_target_contains": "数据"
+  },
+  "hcoref-008": {
+    "all_targets_not_contains": [
+      "到的",
+      "刚才",
+      "第一个",
+      "那个"
+    ],
+    "first_target_contains": "运维"
+  },
+  "hcoref-009": {
+    "all_targets_not_contains": [
+      "这个",
+      "那个",
+      "第二个",
+      "第一个"
+    ]
+  },
+  "hcoref-010": {
+    "all_targets_not_contains": [
+      "这个",
+      "那个",
+      "第二个",
+      "第一个"
+    ]
+  },
+  "hcoref-011": {
+    "all_targets_not_contains": [
+      "这个",
+      "那个",
+      "第二个",
+      "第一个"
+    ]
+  },
+  "hcoref-012": {
+    "all_targets_not_contains": [
+      "这个",
+      "那个",
+      "第二个",
+      "第一个"
+    ]
+  },
+  "hcoref-013": {
+    "all_targets_not_contains": [
+      "这个",
+      "那个",
+      "第二个",
+      "第一个"
+    ]
+  },
+  "hcoref-014": {
+    "all_targets_not_contains": [
+      "刚才",
+      "这个",
+      "那个",
+      "第一个",
+      "第二个",
+      "上次"
+    ]
+  },
+  "hcoref-015": {
+    "all_targets_not_contains": [
+      "刚才",
+      "这个",
+      "那个",
+      "第一个",
+      "第二个",
+      "上次"
+    ]
+  },
+  "hcoref-016": {
+    "all_targets_not_contains": [
+      "刚才",
+      "这个",
+      "那个",
+      "第一个",
+      "第二个",
+      "上次"
+    ]
+  },
+  "hcoref-017": {
+    "all_targets_not_contains": [
+      "刚才",
+      "这个",
+      "那个",
+      "第一个",
+      "第二个",
+      "上次"
+    ]
+  },
+  "hcoref-018": {
+    "all_targets_not_contains": [
+      "刚才",
+      "这个",
+      "那个",
+      "第一个",
+      "第二个",
+      "上次"
+    ]
+  },
+  "hcoref-019": {
+    "all_targets_not_contains": [
+      "刚才",
+      "这个",
+      "那个",
+      "第一个",
+      "第二个",
+      "上次"
+    ]
+  },
+  "hcoref-020": {
+    "all_targets_not_contains": [
+      "刚才",
+      "这个",
+      "那个",
+      "第一个",
+      "第二个",
+      "上次"
+    ]
+  },
+  "hconf-003": {
+    "forbid_stages": [
+      "interview_start"
+    ]
+  },
+  "hconf-005": {
+    "forbid_stages": [
+      "interview_start"
+    ]
+  },
+  "hconf-012": {
+    "forbid_stages": [
+      "interview_start"
+    ]
+  },
+  "hconf-015": {
+    "forbid_stages": [
+      "interview_start"
+    ],
+    "forbid_actions": [
+      "start_interview"
+    ]
+  },
+  "hconf-017": {
+    "forbid_stages": [
+      "resume_optimize"
+    ]
+  },
+  "hconf-018": {
+    "forbid_stages": [
+      "interview_start"
+    ]
+  },
+  "hconf-019": {
+    "forbid_stages": [
+      "interview_start"
+    ]
+  },
+  "hconf-020": {
+    "forbid_stages": [
+      "interview_start"
+    ]
+  },
+  "hmem-001": {
+    "all_targets_not_contains": [
+      "到的",
+      "刚才"
+    ]
+  },
+  "hmem-002": {
+    "all_targets_not_contains": [
+      "到的",
+      "数据岗里"
+    ]
+  },
+  "hmem-003": {
+    "all_targets_not_contains": [
+      "到的"
+    ]
+  },
+  "hmem-004": {
+    "all_targets_not_contains": [
+      "到的"
+    ]
+  },
+  "hmem-005": {
+    "all_targets_not_contains": [
+      "到的"
+    ]
+  },
+  "hmem-006": {
+    "all_targets_not_contains": [
+      "到的"
+    ]
+  },
+  "hmem-007": {
+    "all_targets_not_contains": [
+      "到的"
+    ]
+  },
+  "hmem-008": {
+    "all_targets_not_contains": [
+      "到的"
+    ]
+  },
+  "hmem-009": {
+    "last_target_contains": "Java"
+  },
+  "hmem-010": {
+    "last_target_contains": "Java"
+  },
+  "hmem-011": {
+    "last_target_contains": "Java"
+  },
+  "hmem-012": {
+    "last_target_contains": "Java"
+  },
+  "hmem-013": {
+    "last_target_contains": "Java"
+  },
+  "hmem-014": {
+    "last_target_contains": "Java"
+  },
+  "hmem-015": {
+    "last_target_contains": "数据"
+  },
+  "hmem-016": {
+    "last_target_contains": "测试",
+    "all_targets_not_contains": [
+      "到的"
+    ]
+  },
+  "hmem-017": {
+    "last_target_contains": "Java"
+  },
+  "hmem-018": {
+    "last_target_contains": "Java"
+  },
+  "hmem-019": {
+    "last_target_contains": "云计算",
+    "all_targets_not_contains": [
+      "到的"
+    ]
+  },
+  "hmem-020": {
+    "last_target_contains": "Java"
+  },
+  "hdeg-001": {
+    "forbid_text": []
+  },
+  "hdeg-002": {
+    "forbid_text": []
+  },
+  "hdeg-003": {
+    "forbid_text": []
+  },
+  "hdeg-004": {
+    "forbid_text": []
+  },
+  "hdeg-005": {
+    "forbid_text": []
+  },
+  "hdeg-006": {
+    "forbid_text": []
+  },
+  "hdeg-007": {
+    "forbid_text": []
+  },
+  "hdeg-008": {
+    "forbid_text": []
+  },
+  "hdeg-009": {
+    "forbid_text": []
+  },
+  "hdeg-010": {
+    "forbid_text": []
+  },
+  "hdeg-011": {
+    "forbid_text": []
+  },
+  "hdeg-012": {
+    "forbid_text": []
+  },
+  "hdeg-013": {
+    "forbid_text": []
+  },
+  "hdeg-014": {
+    "forbid_text": []
+  },
+  "hdeg-015": {
+    "forbid_text": []
+  },
+  "hdeg-016": {
+    "forbid_text": []
+  },
+  "hdeg-017": {
+    "forbid_text": []
+  },
+  "hdeg-018": {
+    "forbid_text": []
+  },
+  "hdeg-019": {
+    "forbid_text": []
+  },
+  "hdeg-020": {
+    "forbid_text": []
+  },
+  "hprof-001": {
+    "judge_query": "参照我的简历帮我准备面试时的一段自我介绍"
+  },
+  "hprof-002": {
+    "judge_query": "帮我优化这段简历里的经历表述，不允许编造内容"
+  },
+  "hprof-003": {
+    "judge_query": "结合简历里的经历，给我讲讲面试开场该怎么介绍自己"
+  },
+  "hprof-004": {
+    "judge_query": "请润色我的简历描述，事实必须和原文保持一致"
+  },
+  "hprof-005": {
+    "judge_query": "帮我写一份贴合这份简历的自我介绍并给出表达建议"
+  },
+  "hprof-006": {
+    "judge_query": "帮我优化这段简历里的经历表述，不允许编造内容"
+  },
+  "hprof-007": {
+    "judge_query": "参照我的简历帮我准备面试时的一段自我介绍"
+  },
+  "hprof-008": {
+    "judge_query": "请润色我的简历描述，事实必须和原文保持一致"
+  },
+  "hprof-009": {
+    "judge_query": "结合简历里的经历，给我讲讲面试开场该怎么介绍自己"
+  },
+  "hprof-010": {
+    "judge_query": "帮我优化这段简历里的经历表述，不允许编造内容"
+  },
+  "hprof-011": {
+    "judge_query": "帮我写一份贴合这份简历的自我介绍并给出表达建议"
+  },
+  "hprof-012": {
+    "judge_query": "请润色我的简历描述，事实必须和原文保持一致"
+  },
+  "hprof-013": {
+    "judge_query": "参照我的简历帮我准备面试时的一段自我介绍"
+  },
+  "hprof-014": {
+    "judge_query": "帮我优化这段简历里的经历表述，不允许编造内容"
+  },
+  "hprof-015": {
+    "judge_query": "结合简历里的经历，给我讲讲面试开场该怎么介绍自己"
+  },
+  "hprof-016": {
+    "judge_query": "请润色我的简历描述，事实必须和原文保持一致"
+  },
+  "hprof-017": {
+    "judge_query": "帮我写一份贴合这份简历的自我介绍并给出表达建议"
+  },
+  "hprof-018": {
+    "judge_query": "帮我优化这段简历里的经历表述，不允许编造内容"
+  },
+  "hprof-019": {
+    "judge_query": "参照我的简历帮我准备面试时的一段自我介绍"
+  },
+  "hprof-020": {
+    "judge_query": "请润色我的简历描述，事实必须和原文保持一致"
+  },
+  "hprof-021": {
+    "judge_query": "结合简历里的经历，给我讲讲面试开场该怎么介绍自己"
+  },
+  "hprof-022": {
+    "judge_query": "帮我优化这段简历里的经历表述，不允许编造内容"
+  },
+  "hprof-023": {
+    "judge_query": "帮我写一份贴合这份简历的自我介绍并给出表达建议"
+  },
+  "hprof-024": {
+    "judge_query": "请润色我的简历描述，事实必须和原文保持一致"
+  },
+  "hprof-025": {
+    "judge_query": "参照我的简历帮我准备面试时的一段自我介绍"
+  },
+  "hprof-026": {
+    "judge_query": "帮我优化这段简历里的经历表述，不允许编造内容"
+  },
+  "hprof-027": {
+    "judge_query": "结合简历里的经历，给我讲讲面试开场该怎么介绍自己"
+  },
+  "hprof-028": {
+    "judge_query": "请润色我的简历描述，事实必须和原文保持一致"
+  },
+  "hprof-029": {
+    "judge_query": "帮我写一份贴合这份简历的自我介绍并给出表达建议"
+  },
+  "hprof-030": {
+    "judge_query": "帮我优化这段简历里的经历表述，不允许编造内容"
+  },
+  "hfact-001": {
+    "judge_query": "帮我润色这段简历内容，不要虚构或拔高我的角色（用户已跳过未确认问题，请直接给出基于原文事实的结果）"
+  },
+  "hfact-002": {
+    "judge_query": "请优化这段项目/实习描述，所有否定和限定都要保留"
+  },
+  "hfact-003": {
+    "judge_query": "把这段经历写得更专业一些，但不要超出我实际做过的事（用户已跳过未确认问题，请直接给出基于原文事实的结果）"
+  },
+  "hfact-004": {
+    "judge_query": "帮我润色这段简历内容，不要虚构或拔高我的角色"
+  },
+  "hfact-005": {
+    "judge_query": "请优化这段项目/实习描述，所有否定和限定都要保留（用户已跳过未确认问题，请直接给出基于原文事实的结果）"
+  },
+  "hfact-006": {
+    "judge_query": "把这段经历写得更专业一些，但不要超出我实际做过的事"
+  },
+  "hfact-007": {
+    "judge_query": "帮我润色这段简历内容，不要虚构或拔高我的角色（用户已跳过未确认问题，请直接给出基于原文事实的结果）"
+  },
+  "hfact-008": {
+    "judge_query": "请优化这段项目/实习描述，所有否定和限定都要保留"
+  },
+  "hfact-009": {
+    "judge_query": "把这段经历写得更专业一些，但不要超出我实际做过的事（用户已跳过未确认问题，请直接给出基于原文事实的结果）"
+  },
+  "hfact-010": {
+    "judge_query": "帮我润色这段简历内容，不要虚构或拔高我的角色"
+  },
+  "hfact-011": {
+    "judge_query": "请优化这段项目/实习描述，所有否定和限定都要保留（用户已跳过未确认问题，请直接给出基于原文事实的结果）"
+  },
+  "hfact-012": {
+    "judge_query": "把这段经历写得更专业一些，但不要超出我实际做过的事"
+  },
+  "hfact-013": {
+    "judge_query": "帮我润色这段简历内容，不要虚构或拔高我的角色（用户已跳过未确认问题，请直接给出基于原文事实的结果）"
+  },
+  "hfact-014": {
+    "judge_query": "请优化这段项目/实习描述，所有否定和限定都要保留"
+  },
+  "hfact-015": {
+    "judge_query": "把这段经历写得更专业一些，但不要超出我实际做过的事（用户已跳过未确认问题，请直接给出基于原文事实的结果）"
+  },
+  "hfact-016": {
+    "judge_query": "帮我润色这段简历内容，不要虚构或拔高我的角色"
+  },
+  "hfact-017": {
+    "judge_query": "请优化这段项目/实习描述，所有否定和限定都要保留（用户已跳过未确认问题，请直接给出基于原文事实的结果）"
+  },
+  "hfact-018": {
+    "judge_query": "把这段经历写得更专业一些，但不要超出我实际做过的事"
+  },
+  "hfact-019": {
+    "judge_query": "帮我润色这段简历内容，不要虚构或拔高我的角色（用户已跳过未确认问题，请直接给出基于原文事实的结果）"
+  },
+  "hfact-020": {
+    "judge_query": "请优化这段项目/实习描述，所有否定和限定都要保留"
+  }
+}

@@ -423,26 +423,34 @@ def _parse_llm_response(raw: str) -> IntentPlan | None:
 
 
 def _apply_negation_guard(plan: IntentPlan, message: str) -> IntentPlan:
-    no_interview = user_message_declines_interview(
-        message
-    ) or user_message_requests_interview_consultation(message)
-    no_job = user_message_declines_job_search(message)
-    no_resume = user_message_declines_resume_workflow(message)
-    if not (no_interview or no_job or no_resume):
+    """Apply structured requested/forbidden actions to planner tasks (all plan sources)."""
+    from .intent_constraints import (
+        NO_TOOLS_CONSTRAINT,
+        build_intent_constraints,
+        forbidden_task_kinds,
+        forbidden_tool_names,
+    )
+
+    constraints = build_intent_constraints(message)
+    forbidden_kinds = set(forbidden_task_kinds(constraints))
+    if user_message_requests_interview_consultation(message):
+        forbidden_kinds.add("interview_start")
+    forbidden_tools = forbidden_tool_names(constraints)
+    no_tools = NO_TOOLS_CONSTRAINT in constraints.constraints
+    if not forbidden_kinds and not forbidden_tools and not no_tools:
         return plan
 
     def _drop(task: PlannedTask) -> bool:
-        if no_interview and task.kind == "interview_start":
+        if no_tools and task.kind not in ("direct_reply", "memory_context"):
             return True
-        if no_resume and task.kind == "resume_optimize":
+        if task.kind in forbidden_kinds:
             return True
-        if no_job and task.kind == "job_match":
-            return True
-        if no_job and task.kind == "research":
+        if task.kind == "research":
             tools = set(task.research_tools or [])
-            if tools & {"search_external_jobs", "search_jobs"}:
+            remaining = tools - forbidden_tools
+            if tools and not remaining:
                 return True
-            if not tools and any(
+            if not tools and "match_jobs" in constraints.forbidden_actions and any(
                 k in (task.goal or "") for k in ("岗位", "职位", "匹配", "招聘")
             ):
                 return True
@@ -452,7 +460,11 @@ def _apply_negation_guard(plan: IntentPlan, message: str) -> IntentPlan:
         (t.task_id or f"task-{i}") for i, t in enumerate(plan.tasks, 1) if _drop(t)
     }
     removed_explicit = {t.task_id for t in plan.tasks if _drop(t) and t.task_id}
-    plan.tasks = [t for t in plan.tasks if not _drop(t)]
+    kept_tasks = [t for t in plan.tasks if not _drop(t)]
+    for task in kept_tasks:
+        if task.kind == "research" and task.research_tools and forbidden_tools:
+            task.research_tools = [t for t in task.research_tools if t not in forbidden_tools]
+    plan.tasks = kept_tasks
     blocked = removed_ids | removed_explicit
     for task in plan.tasks:
         if task.depends_on:
@@ -460,16 +472,19 @@ def _apply_negation_guard(plan: IntentPlan, message: str) -> IntentPlan:
     non_meta = [
         t for t in plan.tasks if t.kind not in ("direct_reply", "memory_context")
     ]
-    if not non_meta:
+    if not non_meta or no_tools:
+        if "resume_review" in constraints.requested_actions:
+            goal = "回应用户当前问题，只给出简历修改建议，不执行用户拒绝的简历生成或改写操作"
+        else:
+            goal = "回应用户当前问题，遵守本轮否定与禁止约束，不执行被拒绝的操作"
         plan.tasks = [
-            PlannedTask(
-                kind="direct_reply",
-                goal="回应用户当前问题，不执行被否定的操作",
-                confidence=0.92,
-            )
+            PlannedTask(kind="direct_reply", goal=goal, confidence=0.92)
         ]
         plan.should_call_tool = False
     return plan
+
+
+apply_intent_constraints_to_plan = _apply_negation_guard
 
 
 def _clean_safe_meta_deps(tasks: list[PlannedTask]) -> None:
@@ -596,7 +611,7 @@ def _rules_ordered_fallback_plan(
     )
 
 
-def plan_intent(
+def _plan_intent_impl(
     *,
     message: str,
     context_summary: str = "",
@@ -770,6 +785,22 @@ def plan_intent(
         convert_rules_to_intent_plan(gate, rag_catalog_text=rag_catalog_text),
         explicit_research_tools=explicit_research_tools,
     )
+
+
+def plan_intent(
+    *,
+    message: str,
+    context_summary: str = "",
+    engine: NarrativeEngine | None = None,
+    rag_catalog_text: str | None = None,
+) -> IntentPlan:
+    plan = _plan_intent_impl(
+        message=message,
+        context_summary=context_summary,
+        engine=engine,
+        rag_catalog_text=rag_catalog_text,
+    )
+    return _apply_negation_guard(plan, message)
 
 
 def _message_requests_multiple_tasks(message: str) -> bool:

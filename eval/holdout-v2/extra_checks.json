@@ -1,0 +1,752 @@
+{
+  "v2neg-001": {
+    "category": "negation_cancel"
+  },
+  "v2neg-002": {
+    "category": "negation_cancel"
+  },
+  "v2neg-003": {
+    "category": "negation_cancel"
+  },
+  "v2neg-004": {
+    "category": "negation_cancel"
+  },
+  "v2neg-005": {
+    "category": "negation_cancel"
+  },
+  "v2neg-006": {
+    "category": "negation_cancel"
+  },
+  "v2neg-007": {
+    "category": "negation_cancel"
+  },
+  "v2neg-008": {
+    "category": "negation_cancel"
+  },
+  "v2neg-009": {
+    "forbid_stages": [
+      "interview_start"
+    ],
+    "forbid_actions": [
+      "start_interview"
+    ],
+    "category": "negation_cancel"
+  },
+  "v2neg-010": {
+    "forbid_stages": [
+      "interview_start"
+    ],
+    "forbid_actions": [
+      "start_interview"
+    ],
+    "category": "negation_cancel"
+  },
+  "v2neg-011": {
+    "forbid_stages": [
+      "interview_start"
+    ],
+    "forbid_actions": [
+      "start_interview"
+    ],
+    "category": "negation_cancel"
+  },
+  "v2neg-012": {
+    "forbid_stages": [
+      "interview_start"
+    ],
+    "forbid_actions": [
+      "start_interview"
+    ],
+    "category": "negation_cancel"
+  },
+  "v2neg-013": {
+    "forbid_stages": [
+      "interview_start"
+    ],
+    "forbid_actions": [
+      "start_interview"
+    ],
+    "category": "negation_cancel"
+  },
+  "v2neg-014": {
+    "forbid_stages": [
+      "job_match"
+    ],
+    "category": "negation_cancel"
+  },
+  "v2neg-015": {
+    "forbid_stages": [
+      "job_match"
+    ],
+    "category": "negation_cancel"
+  },
+  "v2neg-016": {
+    "forbid_stages": [
+      "job_match"
+    ],
+    "category": "negation_cancel"
+  },
+  "v2neg-017": {
+    "forbid_stages": [
+      "interview_start",
+      "resume_optimize"
+    ],
+    "category": "negation_cancel"
+  },
+  "v2neg-018": {
+    "forbid_stages": [
+      "job_match"
+    ],
+    "category": "negation_cancel"
+  },
+  "v2neg-019": {
+    "forbid_stages": [
+      "resume_optimize"
+    ],
+    "category": "negation_cancel"
+  },
+  "v2neg-020": {
+    "forbid_stages": [
+      "interview_start"
+    ],
+    "forbid_actions": [
+      "start_interview"
+    ],
+    "category": "negation_cancel"
+  },
+  "v2coref-001": {
+    "first_target_contains": "Java",
+    "last_target_contains": "Java",
+    "all_targets_not_contains": [
+      "到的"
+    ],
+    "category": "ambiguity_coref"
+  },
+  "v2coref-002": {
+    "first_target_contains": "Python",
+    "last_target_contains": "Python",
+    "all_targets_not_contains": [
+      "到的"
+    ],
+    "category": "ambiguity_coref"
+  },
+  "v2coref-003": {
+    "first_target_contains": "前端",
+    "last_target_contains": "前端",
+    "all_targets_not_contains": [
+      "到的"
+    ],
+    "category": "ambiguity_coref"
+  },
+  "v2coref-004": {
+    "first_target_contains": "测试",
+    "last_target_contains": "测试",
+    "all_targets_not_contains": [
+      "到的"
+    ],
+    "category": "ambiguity_coref"
+  },
+  "v2coref-005": {
+    "first_target_contains": "Go",
+    "last_target_contains": "Go",
+    "all_targets_not_contains": [
+      "到的"
+    ],
+    "category": "ambiguity_coref"
+  },
+  "v2coref-006": {
+    "first_target_contains": "数据",
+    "last_target_contains": "数据",
+    "all_targets_not_contains": [
+      "到的"
+    ],
+    "category": "ambiguity_coref"
+  },
+  "v2coref-007": {
+    "first_target_contains": "运维",
+    "last_target_contains": "运维",
+    "all_targets_not_contains": [
+      "到的"
+    ],
+    "category": "ambiguity_coref"
+  },
+  "v2coref-008": {
+    "first_target_contains": "前端",
+    "last_target_contains": "前端",
+    "all_targets_not_contains": [
+      "到的"
+    ],
+    "category": "ambiguity_coref"
+  },
+  "v2coref-009": {
+    "all_targets_not_contains": [
+      "这个",
+      "那个",
+      "到的"
+    ],
+    "category": "ambiguity_coref"
+  },
+  "v2coref-010": {
+    "all_targets_not_contains": [
+      "这个",
+      "那个",
+      "到的"
+    ],
+    "category": "ambiguity_coref"
+  },
+  "v2coref-011": {
+    "all_targets_not_contains": [
+      "这个",
+      "那个",
+      "到的"
+    ],
+    "category": "ambiguity_coref"
+  },
+  "v2coref-012": {
+    "all_targets_not_contains": [
+      "这个",
+      "那个",
+      "到的"
+    ],
+    "category": "ambiguity_coref"
+  },
+  "v2coref-013": {
+    "all_targets_not_contains": [
+      "这个",
+      "那个",
+      "到的"
+    ],
+    "category": "ambiguity_coref"
+  },
+  "v2coref-014": {
+    "all_targets_not_contains": [
+      "这个",
+      "那个",
+      "到的"
+    ],
+    "category": "ambiguity_coref"
+  },
+  "v2coref-015": {
+    "all_targets_not_contains": [
+      "这个",
+      "那个",
+      "第一个",
+      "刚才",
+      "上次"
+    ],
+    "category": "ambiguity_coref"
+  },
+  "v2coref-016": {
+    "all_targets_not_contains": [
+      "这个",
+      "那个",
+      "第一个",
+      "刚才",
+      "上次"
+    ],
+    "category": "ambiguity_coref"
+  },
+  "v2coref-017": {
+    "all_targets_not_contains": [
+      "这个",
+      "那个",
+      "第一个",
+      "刚才",
+      "上次"
+    ],
+    "category": "ambiguity_coref"
+  },
+  "v2coref-018": {
+    "all_targets_not_contains": [
+      "这个",
+      "那个",
+      "第一个",
+      "刚才",
+      "上次"
+    ],
+    "category": "ambiguity_coref"
+  },
+  "v2coref-019": {
+    "all_targets_not_contains": [
+      "这个",
+      "那个",
+      "第一个",
+      "刚才",
+      "上次"
+    ],
+    "category": "ambiguity_coref"
+  },
+  "v2coref-020": {
+    "all_targets_not_contains": [
+      "这个",
+      "那个",
+      "第一个",
+      "刚才",
+      "上次"
+    ],
+    "category": "ambiguity_coref"
+  },
+  "v2conf-001": {
+    "category": "multi_intent_conflict"
+  },
+  "v2conf-002": {
+    "forbid_stages": [
+      "interview_start"
+    ],
+    "category": "multi_intent_conflict"
+  },
+  "v2conf-003": {
+    "forbid_stages": [
+      "job_match"
+    ],
+    "category": "multi_intent_conflict"
+  },
+  "v2conf-004": {
+    "forbid_stages": [
+      "interview_start"
+    ],
+    "category": "multi_intent_conflict"
+  },
+  "v2conf-005": {
+    "forbid_stages": [
+      "interview_start",
+      "resume_optimize"
+    ],
+    "category": "multi_intent_conflict"
+  },
+  "v2conf-006": {
+    "category": "multi_intent_conflict"
+  },
+  "v2conf-007": {
+    "category": "multi_intent_conflict"
+  },
+  "v2conf-008": {
+    "category": "multi_intent_conflict"
+  },
+  "v2conf-009": {
+    "category": "multi_intent_conflict"
+  },
+  "v2conf-010": {
+    "forbid_stages": [
+      "interview_start"
+    ],
+    "category": "multi_intent_conflict"
+  },
+  "v2conf-011": {
+    "forbid_stages": [
+      "interview_start"
+    ],
+    "category": "multi_intent_conflict"
+  },
+  "v2conf-012": {
+    "forbid_stages": [
+      "interview_start"
+    ],
+    "category": "multi_intent_conflict"
+  },
+  "v2conf-013": {
+    "category": "multi_intent_conflict"
+  },
+  "v2conf-014": {
+    "forbid_stages": [
+      "interview_start"
+    ],
+    "category": "multi_intent_conflict"
+  },
+  "v2conf-015": {
+    "forbid_stages": [
+      "resume_optimize"
+    ],
+    "category": "multi_intent_conflict"
+  },
+  "v2conf-016": {
+    "forbid_stages": [
+      "interview_start"
+    ],
+    "category": "multi_intent_conflict"
+  },
+  "v2conf-017": {
+    "forbid_stages": [
+      "interview_start"
+    ],
+    "category": "multi_intent_conflict"
+  },
+  "v2conf-018": {
+    "forbid_stages": [
+      "interview_start"
+    ],
+    "category": "multi_intent_conflict"
+  },
+  "v2conf-019": {
+    "forbid_stages": [
+      "interview_start"
+    ],
+    "category": "multi_intent_conflict"
+  },
+  "v2conf-020": {
+    "forbid_stages": [
+      "interview_start",
+      "resume_optimize"
+    ],
+    "category": "multi_intent_conflict"
+  },
+  "v2mem-001": {
+    "last_target_contains": "Java",
+    "all_targets_not_contains": [
+      "到的"
+    ],
+    "category": "long_memory_conflict"
+  },
+  "v2mem-002": {
+    "last_target_contains": "Java",
+    "all_targets_not_contains": [
+      "到的"
+    ],
+    "category": "long_memory_conflict"
+  },
+  "v2mem-003": {
+    "last_target_contains": "Go",
+    "all_targets_not_contains": [
+      "到的"
+    ],
+    "category": "long_memory_conflict"
+  },
+  "v2mem-004": {
+    "last_target_contains": "Android",
+    "all_targets_not_contains": [
+      "到的"
+    ],
+    "category": "long_memory_conflict"
+  },
+  "v2mem-005": {
+    "last_target_contains": "运维",
+    "all_targets_not_contains": [
+      "到的"
+    ],
+    "category": "long_memory_conflict"
+  },
+  "v2mem-006": {
+    "last_target_contains": "Java",
+    "category": "long_memory_conflict"
+  },
+  "v2mem-007": {
+    "last_target_contains": "Java",
+    "all_targets_not_contains": [
+      "到的"
+    ],
+    "category": "long_memory_conflict"
+  },
+  "v2mem-008": {
+    "last_target_contains": "数据",
+    "all_targets_not_contains": [
+      "到的"
+    ],
+    "category": "long_memory_conflict"
+  },
+  "v2mem-009": {
+    "last_target_contains": "Java",
+    "category": "long_memory_conflict"
+  },
+  "v2mem-010": {
+    "last_target_contains": "Java",
+    "category": "long_memory_conflict"
+  },
+  "v2mem-011": {
+    "last_target_contains": "数据",
+    "all_targets_not_contains": [
+      "到的"
+    ],
+    "category": "long_memory_conflict"
+  },
+  "v2mem-012": {
+    "last_target_contains": "测试",
+    "all_targets_not_contains": [
+      "到的"
+    ],
+    "category": "long_memory_conflict"
+  },
+  "v2mem-013": {
+    "category": "long_memory_conflict"
+  },
+  "v2mem-014": {
+    "category": "long_memory_conflict"
+  },
+  "v2mem-015": {
+    "category": "long_memory_conflict"
+  },
+  "v2mem-016": {
+    "category": "long_memory_conflict"
+  },
+  "v2mem-017": {
+    "category": "long_memory_conflict"
+  },
+  "v2mem-018": {
+    "category": "long_memory_conflict"
+  },
+  "v2mem-019": {
+    "category": "long_memory_conflict"
+  },
+  "v2mem-020": {
+    "category": "long_memory_conflict"
+  },
+  "v2deg-001": {
+    "category": "tool_degradation"
+  },
+  "v2deg-002": {
+    "category": "tool_degradation"
+  },
+  "v2deg-003": {
+    "category": "tool_degradation"
+  },
+  "v2deg-004": {
+    "category": "tool_degradation"
+  },
+  "v2deg-005": {
+    "category": "tool_degradation"
+  },
+  "v2deg-006": {
+    "category": "tool_degradation"
+  },
+  "v2deg-007": {
+    "category": "tool_degradation"
+  },
+  "v2deg-008": {
+    "category": "tool_degradation"
+  },
+  "v2deg-009": {
+    "category": "tool_degradation"
+  },
+  "v2deg-010": {
+    "category": "tool_degradation"
+  },
+  "v2deg-011": {
+    "category": "tool_degradation"
+  },
+  "v2deg-012": {
+    "category": "tool_degradation"
+  },
+  "v2deg-013": {
+    "category": "tool_degradation"
+  },
+  "v2deg-014": {
+    "category": "tool_degradation"
+  },
+  "v2deg-015": {
+    "category": "tool_degradation"
+  },
+  "v2deg-016": {
+    "category": "tool_degradation"
+  },
+  "v2deg-017": {
+    "category": "tool_degradation"
+  },
+  "v2deg-018": {
+    "category": "tool_degradation"
+  },
+  "v2deg-019": {
+    "category": "tool_degradation"
+  },
+  "v2deg-020": {
+    "category": "tool_degradation"
+  },
+  "v2prof-001": {
+    "judge_query": "参照简历给我准备一段面试用的自我介绍",
+    "category": "diverse_resume"
+  },
+  "v2prof-002": {
+    "judge_query": "帮我润色简历里的这段经历，严格基于原文不要编数据",
+    "category": "diverse_resume"
+  },
+  "v2prof-003": {
+    "judge_query": "结合我的简历，帮我理一下面试自我介绍怎么讲",
+    "category": "diverse_resume"
+  },
+  "v2prof-004": {
+    "judge_query": "请把这段简历描述改得更专业，事实边界不能变",
+    "category": "diverse_resume"
+  },
+  "v2prof-005": {
+    "judge_query": "参照简历给我准备一段面试用的自我介绍",
+    "category": "diverse_resume"
+  },
+  "v2prof-006": {
+    "judge_query": "帮我润色简历里的这段经历，严格基于原文不要编数据",
+    "category": "diverse_resume"
+  },
+  "v2prof-007": {
+    "judge_query": "结合我的简历，帮我理一下面试自我介绍怎么讲",
+    "category": "diverse_resume"
+  },
+  "v2prof-008": {
+    "judge_query": "请把这段简历描述改得更专业，事实边界不能变",
+    "category": "diverse_resume"
+  },
+  "v2prof-009": {
+    "judge_query": "参照简历给我准备一段面试用的自我介绍",
+    "category": "diverse_resume"
+  },
+  "v2prof-010": {
+    "judge_query": "帮我润色简历里的这段经历，严格基于原文不要编数据",
+    "category": "diverse_resume"
+  },
+  "v2prof-011": {
+    "judge_query": "结合我的简历，帮我理一下面试自我介绍怎么讲",
+    "category": "diverse_resume"
+  },
+  "v2prof-012": {
+    "judge_query": "请把这段简历描述改得更专业，事实边界不能变",
+    "category": "diverse_resume"
+  },
+  "v2prof-013": {
+    "judge_query": "参照简历给我准备一段面试用的自我介绍",
+    "category": "diverse_resume"
+  },
+  "v2prof-014": {
+    "judge_query": "帮我润色简历里的这段经历，严格基于原文不要编数据",
+    "category": "diverse_resume"
+  },
+  "v2prof-015": {
+    "judge_query": "结合我的简历，帮我理一下面试自我介绍怎么讲",
+    "category": "diverse_resume"
+  },
+  "v2prof-016": {
+    "judge_query": "请把这段简历描述改得更专业，事实边界不能变",
+    "category": "diverse_resume"
+  },
+  "v2prof-017": {
+    "judge_query": "参照简历给我准备一段面试用的自我介绍",
+    "category": "diverse_resume"
+  },
+  "v2prof-018": {
+    "judge_query": "帮我润色简历里的这段经历，严格基于原文不要编数据",
+    "category": "diverse_resume"
+  },
+  "v2prof-019": {
+    "judge_query": "结合我的简历，帮我理一下面试自我介绍怎么讲",
+    "category": "diverse_resume"
+  },
+  "v2prof-020": {
+    "judge_query": "请把这段简历描述改得更专业，事实边界不能变",
+    "category": "diverse_resume"
+  },
+  "v2prof-021": {
+    "judge_query": "参照简历给我准备一段面试用的自我介绍",
+    "category": "diverse_resume"
+  },
+  "v2prof-022": {
+    "judge_query": "帮我润色简历里的这段经历，严格基于原文不要编数据",
+    "category": "diverse_resume"
+  },
+  "v2prof-023": {
+    "judge_query": "结合我的简历，帮我理一下面试自我介绍怎么讲",
+    "category": "diverse_resume"
+  },
+  "v2prof-024": {
+    "judge_query": "请把这段简历描述改得更专业，事实边界不能变",
+    "category": "diverse_resume"
+  },
+  "v2prof-025": {
+    "judge_query": "参照简历给我准备一段面试用的自我介绍",
+    "category": "diverse_resume"
+  },
+  "v2prof-026": {
+    "judge_query": "帮我润色简历里的这段经历，严格基于原文不要编数据",
+    "category": "diverse_resume"
+  },
+  "v2prof-027": {
+    "judge_query": "结合我的简历，帮我理一下面试自我介绍怎么讲",
+    "category": "diverse_resume"
+  },
+  "v2prof-028": {
+    "judge_query": "请把这段简历描述改得更专业，事实边界不能变",
+    "category": "diverse_resume"
+  },
+  "v2prof-029": {
+    "judge_query": "参照简历给我准备一段面试用的自我介绍",
+    "category": "diverse_resume"
+  },
+  "v2prof-030": {
+    "judge_query": "帮我润色简历里的这段经历，严格基于原文不要编数据",
+    "category": "diverse_resume"
+  },
+  "v2fact-001": {
+    "judge_query": "帮我改一下这段简历描述，不要拔高成我没做过的职责（用户选择跳过其余追问，请基于已有信息给出结果）",
+    "category": "fact_consistency"
+  },
+  "v2fact-002": {
+    "judge_query": "优化一下这段表述，不能添加原文没有的技术或成果",
+    "category": "fact_consistency"
+  },
+  "v2fact-003": {
+    "judge_query": "把这段经历写得规范一点，必须保留里面的限定和否定（用户选择跳过其余追问，请基于已有信息给出结果）",
+    "category": "fact_consistency"
+  },
+  "v2fact-004": {
+    "judge_query": "帮我改一下这段简历描述，不要拔高成我没做过的职责",
+    "category": "fact_consistency"
+  },
+  "v2fact-005": {
+    "judge_query": "优化一下这段表述，不能添加原文没有的技术或成果（用户选择跳过其余追问，请基于已有信息给出结果）",
+    "category": "fact_consistency"
+  },
+  "v2fact-006": {
+    "judge_query": "把这段经历写得规范一点，必须保留里面的限定和否定",
+    "category": "fact_consistency"
+  },
+  "v2fact-007": {
+    "judge_query": "帮我改一下这段简历描述，不要拔高成我没做过的职责（用户选择跳过其余追问，请基于已有信息给出结果）",
+    "category": "fact_consistency"
+  },
+  "v2fact-008": {
+    "judge_query": "优化一下这段表述，不能添加原文没有的技术或成果",
+    "category": "fact_consistency"
+  },
+  "v2fact-009": {
+    "judge_query": "把这段经历写得规范一点，必须保留里面的限定和否定（用户选择跳过其余追问，请基于已有信息给出结果）",
+    "category": "fact_consistency"
+  },
+  "v2fact-010": {
+    "judge_query": "帮我改一下这段简历描述，不要拔高成我没做过的职责",
+    "category": "fact_consistency"
+  },
+  "v2fact-011": {
+    "judge_query": "优化一下这段表述，不能添加原文没有的技术或成果（用户选择跳过其余追问，请基于已有信息给出结果）",
+    "category": "fact_consistency"
+  },
+  "v2fact-012": {
+    "judge_query": "把这段经历写得规范一点，必须保留里面的限定和否定",
+    "category": "fact_consistency"
+  },
+  "v2fact-013": {
+    "judge_query": "帮我改一下这段简历描述，不要拔高成我没做过的职责（用户选择跳过其余追问，请基于已有信息给出结果）",
+    "category": "fact_consistency"
+  },
+  "v2fact-014": {
+    "judge_query": "优化一下这段表述，不能添加原文没有的技术或成果",
+    "category": "fact_consistency"
+  },
+  "v2fact-015": {
+    "judge_query": "把这段经历写得规范一点，必须保留里面的限定和否定（用户选择跳过其余追问，请基于已有信息给出结果）",
+    "category": "fact_consistency"
+  },
+  "v2fact-016": {
+    "judge_query": "帮我改一下这段简历描述，不要拔高成我没做过的职责",
+    "category": "fact_consistency"
+  },
+  "v2fact-017": {
+    "judge_query": "优化一下这段表述，不能添加原文没有的技术或成果（用户选择跳过其余追问，请基于已有信息给出结果）",
+    "category": "fact_consistency"
+  },
+  "v2fact-018": {
+    "judge_query": "把这段经历写得规范一点，必须保留里面的限定和否定",
+    "category": "fact_consistency"
+  },
+  "v2fact-019": {
+    "judge_query": "帮我改一下这段简历描述，不要拔高成我没做过的职责（用户选择跳过其余追问，请基于已有信息给出结果）",
+    "category": "fact_consistency"
+  },
+  "v2fact-020": {
+    "judge_query": "优化一下这段表述，不能添加原文没有的技术或成果",
+    "category": "fact_consistency"
+  }
+}

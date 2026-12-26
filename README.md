@@ -277,6 +277,19 @@ python -m jobagent_eval run --id memory-001 --id retrieval-001 --strict
 
 真实模型评测与多轮生成模拟诊断见 [docs/agent-evaluation.md](docs/agent-evaluation.md)。
 
+### 留出集复现（已纳入 Git）
+
+`eval/public/`、`eval/holdout/`、`eval/holdout-v2/` 的用例、`extra_checks.json` 与冻结哈希 `manifest.json` 均已入库（`eval/runs/` 运行产物继续忽略），克隆仓库后可直接复现。注意留出集 `manifest.json` 中保留原始 `candidate` / AI 审核标记，未冒充人工终审。
+
+```bash
+# 独立留出集 v1（150 条，默认重复 3 次统计 Pass^3，自动校验冻结 SHA-256）
+python scripts/run_holdout_eval.py   --cases eval/holdout/cases.jsonl   --extra eval/holdout/extra_checks.json   --repeats 3 --out eval/runs/holdout-v1-repro
+
+# 第二批独立留出集 v2
+python scripts/run_holdout_eval.py   --cases eval/holdout-v2/cases.jsonl   --extra eval/holdout-v2/extra_checks.json   --repeats 3 --out eval/runs/holdout-v2-repro
+```
+
+
 ### 前端
 
 ```bash

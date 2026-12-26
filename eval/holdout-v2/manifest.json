@@ -1,0 +1,18 @@
+{
+  "name": "jobagent-independent-holdout-v2",
+  "count": 150,
+  "categories": {
+    "negation_cancel": 20,
+    "ambiguity_coref": 20,
+    "multi_intent_conflict": 20,
+    "long_memory_conflict": 20,
+    "tool_degradation": 20,
+    "diverse_resume": 30,
+    "fact_consistency": 20
+  },
+  "cases_sha256": "5411a90e28b59f52cd267f45bd1e0b183177d80e9c725b1d3fcc62870c6d931d",
+  "extra_sha256": "95d5a9cffd9076d8fbbf1052099b3a269ba72efdbe5b048f81c2067d56e6c872",
+  "overlap_public_turns": 0,
+  "overlap_v1_turns": 0,
+  "note": "Second independent holdout set; authored after holdout-v1 exposure but BEFORE any v2 runs, frozen with SHA-256 before first run. Zero turn overlap with public 220 and holdout-v1. Labels self-checked."
+}

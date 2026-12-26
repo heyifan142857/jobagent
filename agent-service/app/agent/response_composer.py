@@ -80,6 +80,11 @@ class ResponseComposer:
                 "篇幅贴合用户场景要求；缺失的个人信息用少量【】占位，原文信息有限时也可先基于已有事实写连贯示范，"
                 "再用简短建议说明可补充哪些真实信息。提醒不要虚构数据时用抽象原则表述，不要举具体数字例子。"
             )
+        from .intent_constraints import constraints_prompt_note
+
+        note = constraints_prompt_note(getattr(context, "intent_constraints", None))
+        if note:
+            instruction = f"{instruction}\n{note}"
         if instructions:
             instruction = f"{instruction}\n{instructions}"
         params = dict(

@@ -56,45 +56,23 @@ _SPECIALIST_TOOLS: dict[str, frozenset[str]] = {
 
 def _strip_negated_workflow_actions(
     actions: list[Any] | None, message: str
-) -> list[Any] | None:
-    if actions is None:
-        return None
-    from ..intent_gate import (
-        user_message_declines_interview,
-        user_message_requests_interview_consultation,
-        user_message_declines_job_search,
-        user_message_declines_resume_workflow,
+) -> list[Any]:
+    from ..intent_constraints import (
+        ACTION_UI_TYPES,
+        build_intent_constraints,
+        filter_actions_by_constraints,
     )
+    from ..intent_gate import user_message_requests_interview_consultation
 
-    blocked: set[str] = set()
-    if user_message_declines_interview(
-        message
-    ) or user_message_requests_interview_consultation(message):
-        blocked |= {
-            "start_interview",
-            "handoff_interview",
-            "confirm_tool:start_interview",
-        }
-    if user_message_declines_job_search(message):
-        blocked |= {
-            "match_jobs",
-            "search_jobs",
-            "search_external_jobs",
-            "handoff_match",
-            "confirm_tool:match_jobs",
-        }
-    if user_message_declines_resume_workflow(message):
-        blocked |= {"generate_resume", "handoff_resume", "confirm_tool:generate_resume"}
-    if not blocked:
-        return actions
-    out = []
-    for a in actions:
-        at = getattr(a, "action_type", None) or (
-            a.get("actionType") if isinstance(a, dict) else None
-        )
-        if at not in blocked:
-            out.append(a)
-    return out
+    constraints = build_intent_constraints(message)
+    filtered = filter_actions_by_constraints(actions or [], constraints)
+    if user_message_requests_interview_consultation(message):
+        blocked = set(ACTION_UI_TYPES["start_interview"])
+        filtered = [
+            a for a in filtered
+            if str(getattr(a, "action_type", None) or (a.get("actionType") if isinstance(a, dict) else "")) not in blocked
+        ]
+    return filtered
 
 
 class MultiAgentOrchestrator:
@@ -161,6 +139,9 @@ class MultiAgentOrchestrator:
     def _execute_plan(
         self, context: AgentContext, message: str
     ) -> Iterator[tuple[str, TraceStep | ChatResponse | str]]:
+        from ..intent_constraints import build_intent_constraints
+
+        context.intent_constraints = build_intent_constraints(message)
         warnings = list(self.engine.warnings())
 
         if context.logger is None:
@@ -186,6 +167,9 @@ class MultiAgentOrchestrator:
             engine=self.engine,
             rag_catalog_text=rag_catalog_text,
         )
+        from ..intent_planner import apply_intent_constraints_to_plan
+
+        intent_plan = apply_intent_constraints_to_plan(intent_plan, message)
         plan_warnings = list(getattr(intent_plan, "warnings", None) or [])
         try:
             stages = build_execution_plan(intent_plan)

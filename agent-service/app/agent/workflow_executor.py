@@ -73,6 +73,35 @@ class WorkflowExecutor:
         message: str = "",
         goal: str = "",
     ) -> Iterator[tuple[str, TraceStep | ChatResponse | str]]:
+        from .intent_constraints import (
+            build_intent_constraints,
+            constraints_prompt_note,
+            forbidden_tool_names,
+        )
+        from ..models import ChatResponse as _ChatResponse
+
+        constraints = getattr(context, "intent_constraints", None)
+        if constraints is None:
+            constraints = build_intent_constraints(message)
+            context.intent_constraints = constraints
+        blocked_tools = forbidden_tool_names(constraints)
+        if tool_name in blocked_tools or "*" in blocked_tools:
+            reply = "好的，已按你的要求取消/不执行这一步操作。需要继续时直接告诉我即可。"
+            step = TraceStep(
+                step=f"agent.workflow.{tool_name}",
+                status="skipped",
+                summary=reply,
+                metadata={"blockedByUserConstraint": True, "tool": tool_name},
+            )
+            yield "trace", step
+            yield "result", _ChatResponse(
+                sessionId=context.session_id, message=reply, actions=[], warnings=[]
+            )
+            return
+        note = constraints_prompt_note(constraints)
+        if note and constraints.constraints:
+            goal = f"{goal or ''}\n{note}".strip()
+
         if tool_name not in WORKFLOW_TOOL_NAMES:
             yield (
                 "result",

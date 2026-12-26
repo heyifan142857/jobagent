@@ -170,7 +170,18 @@ def _session_events(
     orchestrator = MultiAgentOrchestrator(engine=engine, registry=registry)
     interview_bridge = get_interview_chat_bridge()
 
+    from ..agent.intent_constraints import (
+        build_intent_constraints,
+        filter_actions_by_constraints,
+    )
+
     context = _load_or_create_context(request)
+    context.intent_constraints = build_intent_constraints(request.message)
+    if (
+        "start_interview" in context.intent_constraints.forbidden_actions
+        and (context.pending_tool_confirmation or {}).get("tool") == "start_interview"
+    ):
+        context.pending_tool_confirmation = None
     context.logger = execution.log
     _apply_chat_preferences(context, request)
     yield "trace", _memory_context_trace(context)
@@ -194,6 +205,7 @@ def _session_events(
             _save_context(context)
             execution.phase = "deliver"
             direct.session_id = context.session_id
+            direct.actions = filter_actions_by_constraints(direct.actions, context.intent_constraints)
             logger.info("workflow.chat.interview session=%s", context.session_id)
             yield from _iter_direct_chat_response_events(engine, direct)
             return
@@ -201,6 +213,7 @@ def _session_events(
 
     for event, payload in events:
         if event == "result" and isinstance(payload, ChatResponse):
+            payload.actions = filter_actions_by_constraints(payload.actions, context.intent_constraints)
             execution.phase = "save"
             _save_context(context)
             execution.phase = "deliver"

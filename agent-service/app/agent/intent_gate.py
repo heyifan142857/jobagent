@@ -516,33 +516,24 @@ def user_message_declines_job_search(message: str) -> bool:
 
 
 def user_message_declines_resume_workflow(message: str) -> bool:
-    """Return True when user explicitly declines rewriting/generating resume."""
-    raw = intent_text(message)
-    if not raw:
+    """Return True when user forbids generating/modifying the resume this turn.
+
+    Negating a constraint (e.g. "不要虚构数据帮我改简历") does not count as declining.
+    """
+    from .intent_constraints import build_intent_constraints
+
+    if not (message or "").strip():
         return False
-    if "简历" not in raw:
-        return False
-    if re.search(
-        r"(?:不要|不用|先不|暂不|暂时不|先别|别|无需|不需要)[^，。；;]{0,7}简历", raw
-    ):
-        return True
-    if re.search(r"简历[^，。；;]{0,6}(?:保持原样|先不改|别改|先不动)", raw):
-        return True
-    return False
+    return "generate_resume" in build_intent_constraints(message).forbidden_actions
 
 
 def user_message_declines_interview(message: str) -> bool:
     """Return True when the user explicitly declines, cancels or defers an interview start."""
-    raw = intent_text(message)
-    if not raw:
+    from .intent_constraints import build_intent_constraints
+
+    if not (message or "").strip():
         return False
-    patterns = (
-        r"(?:不要|不用|不想|先不|暂不|暂时不|先别|别|无需|不需要|不打算|不准备|不允许|不准|禁止)(?:再|去|进行|开始|启动|进入|做|参加|模拟|练习|急着|着急)*\s*(?:模拟(?![器题卷])|面试)",
-        r"(?:取消|停止|终止|放弃)(?:这次|本次|本场|这场|本轮|当前)?\s*(?:模拟)?面试",
-        r"面试\s*(?:先放|暂缓|先不|取消|算了|免了)",
-        r"面试[^，。；;]{0,4}(?:之后|以后|稍后)[^，。；;]{0,4}再说",
-    )
-    return any(re.search(p, raw) for p in patterns)
+    return "start_interview" in build_intent_constraints(message).forbidden_actions
 
 
 def user_message_requests_interview_consultation(message: str) -> bool:

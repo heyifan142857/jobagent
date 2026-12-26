@@ -167,3 +167,42 @@ python scripts/run_holdout_eval.py \
 
 python scripts/eval_real_embedding_retrieval.py --out eval/runs/real-embedding-bge
 ```
+
+---
+
+## 附：结构化意图约束（IntentConstraints）与留出集入库（2026-12-26）
+
+### 1. 为什么改成结构化约束
+
+原先 `intent_gate.py` 用邻近正则判断“是否否定简历/面试”，边际收益已很低，出现两类典型误判：
+
+- 否定词与目标间隔插入副词/语序前置时漏判：`简历暂时别生成新版本，把建议告诉我就行`、`不允许现在启动面试，除非我后面明确确认`、`撤销这次模拟面试的安排`。
+- 否定宾语不是动作本身时误判：`不要虚构数据帮我改简历` 把“虚构数据”当“改简历”的宾语，`user_message_declines_resume_workflow` 返回 True，阻断本应执行的简历修改。
+
+### 2. 结构化格式
+
+`app/agent/intent_constraints.py` 提供 `build_intent_constraints(message)` / `extract_intent_constraints(message)`，返回 `IntentConstraints`（`to_dict()` 输出 camelCase）：
+
+- `requestedActions`：如 `generate_resume`、`resume_review`、`start_interview`、`match_jobs`。
+- `forbiddenActions`：本轮明确拒绝/取消/暂停/条件暂缓的动作（如 `generate_resume`、`start_interview`）。
+- `constraints`：方式约束文本，如 `["禁止虚构数据", "仅使用已有事实"]`、仅给建议、后续明确确认后才启动等。
+
+解析按分句和否定词作用域工作（而非固定句模板）：先把“不要虚构/编造/杜撰数据”等**方式约束片段**剥离出来计入 `constraints`，再在剩余分句中判断动作是否被否定，同时覆盖主题后置否定（`简历暂时别生成…`、`面试环节这次不要`）、取消/撤销词、暂停/结束话题及 `除非…` 未来条件句。作用域**仅限当前轮**：`AgentContext.intent_constraints` 为 `init=False` 瞬态字段，不写入 `context_json`，下一轮根据新消息重新计算。
+
+### 3. 三阶段共同校验
+
+1. **规划器阶段**：`intent_planner._apply_negation_guard`（并导出 `apply_intent_constraints_to_plan`）在 `plan_intent` 包装层和 `orchestrator._execute_plan` 对所有来源（规则、LLM、降级、复合修补）计划按 `forbiddenActions` 删除对应任务类型（`resume_optimize` / `interview_start` / `job_match` 及冲突 `research_tools`），清理依赖引用；只剩非执行任务时降级为不调用工具的 `direct_reply`（只给建议目标）。
+2. **工具执行器阶段**：`ChatToolRuntime.run_tool`（含子类 `ConfirmedToolRuntime`）与 `execute_events`、以及 `WorkflowExecutor.run`（覆盖直接产出 `start_interview` 确认卡片的特殊分支）在执行前检查禁止工具集合，命中则直接返回阻断结果，不调用 `ToolExecutor`，不记录工具调用。
+3. **前端操作生成阶段**：`orchestrator._strip_negated_workflow_actions`（含 `_compose_reply` 默认建议按钮）和 `workflows/chat.py` 最终交付出口（含面试桥 direct 回复）统一经 `filter_actions_by_constraints` 过滤 `actionType`（含 `confirm_tool:*` 与 `handoff_*`）；若用户撤销面试启动，同时清除未消费的 `pending_tool_confirmation`。`constraints` 文本也注入 `ResponseComposer` 提示约束回复内容不越界。
+
+### 4. 验证结果
+
+- 原 3 条连挂 3 次的样本（`v2neg-019`、`v2neg-011`、`v2neg-020`）用真实 DeepSeek（agent=deepseek-flash）各跑 3 次：**3/3 全部 Pass³**。
+- 两个留出集全部 40 条否定与取消用例（v1 20 + v2 20）合并跑 3 次真实模型：**120/120 次通过（trial pass rate 1.0），Pass³ = 100%（40/40）**，记录保存在未入库的 `eval/runs/neg-all-check-final/`。对比上一轮 v2 盲测否定类 Pass³ 为 80%（16/20）。
+- 自定义句真实 API 验证：`不要虚构数据帮我改简历。` 产出 `requestedActions=["generate_resume"]`、`forbiddenActions=[]`，正常调用 `generate_resume` 并只做保守同义改写；`只给我修改建议，不要直接生成简历。` 产出 `requestedActions=["resume_review"]`、`forbiddenActions=["generate_resume"]`，零工具调用并直接输出针对性修改建议。
+- 新增 `tests/test_intent_constraints.py` 单元测试覆盖 JSON 结构、规划/工具执行/动作三阶段拦截与跨轮不残留；后端全量单测 **980 passed**，评测器测试 **23 passed**。
+
+### 5. 留出集纳入 Git 版本管理
+
+`.gitignore` 对 `eval/holdout/` 与 `eval/holdout-v2/` 采用白名单，仅保留 `cases.jsonl`、`extra_checks.json`、`manifest.json` 入库，`eval/runs/` 继续忽略。文件字节保持冻结原样，`run_holdout_eval.py` 的 SHA-256 校验可直接通过。`manifest.json` 中保留原 `candidate` 审核状态说明，不标作人工终审。
+
