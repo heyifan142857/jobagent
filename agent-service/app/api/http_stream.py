@@ -3,6 +3,7 @@ from typing import Any, Callable, Iterator
 
 from fastapi.responses import StreamingResponse
 
+from ..logging_config import public_error_message
 from ..streaming import delta_event, error_event, result_event, trace_event
 
 logger = logging.getLogger(__name__)
@@ -27,6 +28,6 @@ def stream(iterator: Iterator[tuple[str, Any]], mapper: Callable[[Any], Any]) ->
                     yield result_event(mapper(payload))
         except Exception as exc:  # pragma: no cover - defensive API boundary
             logger.exception("api.stream.error message=%s", exc)
-            yield error_event(str(exc))
+            yield error_event(public_error_message(exc))
 
     return StreamingResponse(generate(), media_type="application/x-ndjson")

@@ -1,12 +1,52 @@
 from __future__ import annotations
 
 import logging
+import re
 import sys
 from contextvars import ContextVar
 from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
 
 from .config import get_settings
+
+
+
+
+_REDACT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?i)(postgres(?:ql)?(?:\+\w+)?://[^:/@\s]+:)[^@\s]+(@)"), r"\1***\2"),
+    (re.compile(r"eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}"), "[REDACTED_JWT]"),
+    (re.compile(r"(?i)(authorization\s*[:=]\s*(?:bearer\s+)?)[^\s,;]+"), r"\1[REDACTED]"),
+    (re.compile(r'(?i)("(?:password|password_hash|oldPassword|newPassword)"\s*:\s*")[^"]*(")'), r"\1***\2"),
+    (re.compile(r"(?i)(password\s*=\s*)[^\s&]+"), r"\1***"),
+    (re.compile(r"(?<![\d])(1[3-9]\d)\d{4}(\d{4})(?![\d])"), r"\1****\2"),
+    (re.compile(r"(?<![\w])([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*(@[A-Za-z0-9.-]+\.[A-Za-z]{2,})(?![\w])"), r"\1***\2"),
+    (re.compile(r"(?<![\d])(\d{6})\d{8}(\d{3}[\dXx])(?![\d])"), r"\1********\2"),
+)
+
+
+def redact_sensitive(text: str) -> str:
+    out = str(text or "")
+    for pattern, repl in _REDACT_PATTERNS:
+        out = pattern.sub(repl, out)
+    return out
+
+
+class RedactingFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        return redact_sensitive(super().format(record))
+
+
+def public_error_message(exception: Exception) -> str:
+    module = type(exception).__module__ or ""
+    name = type(exception).__name__
+    if module.startswith("sqlalchemy") or module.startswith("psycopg") or name in {
+        "ProgrammingError", "IntegrityError", "OperationalError", "DataError", "InternalError",
+    }:
+        return "服务暂时不可用，请稍后重试"
+    message = redact_sensitive(str(exception or "请求处理失败")).strip()
+    if not message or "select " in message.lower() and " from " in message.lower():
+        return "请求处理失败，请稍后重试"
+    return message[:300]
 
 
 request_id_var: ContextVar[str] = ContextVar("request_id", default="no-request")
@@ -29,7 +69,7 @@ def setup_logging() -> Path:
         return log_dir
 
     level = getattr(logging, settings.log_level.upper(), logging.DEBUG)
-    formatter = logging.Formatter(
+    formatter = RedactingFormatter(
         "%(asctime)s %(levelname)-5s [%(process)d] [%(threadName)s] "
         "[%(request_id)s] %(name)s - %(message)s"
     )

@@ -1,8 +1,8 @@
 # 多用户数据隔离与 Docker PostgreSQL 迁移方案
 
-> 状态：待评审（尚未开始实施）
+> 状态：已实施完成（最终落地架构与操作细节见 [multi-user-postgresql.md](./multi-user-postgresql.md)）
 > 前置基线：`c6e415b`（Agent 事实约束、意图鲁棒性与多轮评测，已提交）
-> 目标：让 JobAgent 具备可公网部署的多账号隔离能力，并将持久化存储从 SQLite 迁移到 Docker 中的 PostgreSQL（含 pgvector）。
+> 目标：让 JobAgent 具备多账号数据隔离能力，并将持久化存储从 SQLite 迁移到 Docker 中的 PostgreSQL（含 pgvector）。
 
 ## 1. 现状与风险核实（代码证据）
 
@@ -79,10 +79,10 @@
 - `.env.example` 与 `agent-service/.env.example`
   - `DATABASE_URL=postgresql+psycopg://jobagent_app:<app_password>@localhost:15432/jobagent`
   - `DATABASE_MIGRATION_URL=postgresql+psycopg://jobagent_owner:<owner_password>@localhost:15432/jobagent`（仅 Alembic 使用）
-  - `AUTH_JWT_SECRET=<random-32+-bytes>`（缺省开发随机生成并打印告警，生产缺失时拒绝启动）、`AUTH_ACCESS_TOKEN_TTL_MINUTES=120`、`AUTH_COOKIE_SECURE=false`（HTTPS 公网环境设 `true`）。
-  - `AUTH_REGISTRATION_MODE=open`（`open` / `invite` / `closed`）、`AUTH_INVITE_CODE=`。
+  - `AUTH_JWT_SECRET=<random-32+-bytes>`（缺省开发随机生成并打印告警，生产缺失时拒绝启动）、`AUTH_ACCESS_TOKEN_TTL_MINUTES=120`、`AUTH_COOKIE_SECURE=false`。
+  - 注册策略为开放注册（演示项目，不引入邀请码/公网开关）。
   - `LLM_DAILY_CALL_QUOTA=300`、`LLM_DAILY_TOKEN_QUOTA=1500000`（按账号，可在用户表覆盖）。
-  - `ENABLE_LEGACY_AGENT_ROUTES=true`（本地兼容；公网部署建议设 `false` 直接关闭 `/agent/*` 裸接口）。
+  - `ENABLE_LEGACY_AGENT_ROUTES=true`（开启时 `/agent/*` 同样强制 JWT 鉴权）。
 - Docker 权限：当前账号 `azote` 不在 `docker` 组。方案实施时优先请用户执行一次 `sudo usermod -aG docker azote` 并重新登录，或使用 `sudo docker compose ...` 启动；CI 环境原生有 Docker 权限。
 
 ### 3.2 应用连接与事务管理
@@ -132,7 +132,7 @@ CREATE POLICY conversation_session_owner ON conversation_session
 
 新建 `app/api/routes/auth.py`，挂载在 `/api/auth`：
 
-- `POST /api/auth/register`：用户名（3–32 位规范化小写）+ 密码（最少 8 字符，检查 bcrypt 72 字节上限）+ 可选邀请码；按 `AUTH_REGISTRATION_MODE` 放行。返回用户摘要并种下 Cookie。
+- `POST /api/auth/register`：用户名（3–32 位规范化小写）+ 密码（最少 8 字符，检查 bcrypt 72 字节上限）+ 可选昵称；开放注册。返回用户摘要并种下 Cookie。
 - `POST /api/auth/login`：校验 bcrypt，签发 JWT（HS256，claims：`sub`=user UUID、`tv`=token_version、`exp`、`iat`），写 `HttpOnly; SameSite=Lax; Path=/` Cookie（生产 HTTPS 开 `Secure`）。
 - `POST /api/auth/logout`：清 Cookie（对携带有效 JWT 的请求可同步 `token_version + 1`，或提供 `POST /api/auth/logout-all` 强制吊销所有设备）。默认普通 logout 清 Cookie 即可；`logout-all` 递增 `token_version`。
 - `POST /api/auth/password`（改密）：校验旧密码，`token_version + 1` 并签发新 Cookie。
@@ -160,7 +160,7 @@ CREATE POLICY conversation_session_owner ON conversation_session
   - 收到 401（除 `/auth/login` 外）触发全局未登录回调，跳转登录页并保留当前路径 `redirect` 参数。
 - 新增 `AuthContext` 与路由守卫：
   - 应用启动先调 `/api/auth/me` 恢复登录态，loading 期间显示占位骨架，避免闪现空数据。
-  - 新增 `LoginPage`（登录 / 注册切换，支持邀请码输入）与顶部/设置页用户菜单（显示用户名、退出登录）。
+  - 新增 `LoginPage`（登录 / 注册切换）与顶部/设置页用户菜单（显示用户名、退出登录）。
   - 不把 token 写进 `localStorage`；切换账号或退出后清空 `chatContext`、简历缓存、查询缓存等前端内存状态，防止同浏览器 A 退出后 B 看到 A 的缓存页面。
 
 ## 6. 逐资源隔离改造要点
@@ -216,7 +216,7 @@ CREATE POLICY conversation_session_owner ON conversation_session
 ### 6.5 上传任务归属
 
 - `upload_tasks.py` 每条任务记录增加 `owner_id`；创建任务时写入 `current_user.id`，`upload_status(upload_task_id, current_user)` 校验 `row["owner_id"] == current_user.id`，不符返回 404。
-- 同时记录任务过期时间（如 1 小时 TTL），清理过期内存任务，避免公网长时间运行撑大内存。
+- 同时记录任务过期时间（如 1 小时 TTL），清理过期内存任务，避免内存无限增长。
 
 ## 7. 模型调用配额与限流
 
@@ -306,7 +306,7 @@ CREATE POLICY conversation_session_owner ON conversation_session
 - 文档更新：
   - `README.md`：快速启动改为 `docker compose up -d postgres` + `alembic upgrade head` + 启动后端前端，新增默认账号/注册说明与环境变量表。
   - `docs/project-docs.md`：更新存储架构（PostgreSQL + RLS + Alembic）、认证流程与多用户隔离说明。
-  - 新增 `docs/auth-and-data-isolation.md`（或合并到本方案最终实施记录）：架构图、角色权限表、RLS 策略说明、公网部署 checklist（`AUTH_COOKIE_SECURE=true`、强随机 `AUTH_JWT_SECRET`、`AUTH_REGISTRATION_MODE=invite`、`ENABLE_LEGACY_AGENT_ROUTES=false`、反向代理 HTTPS）。
+  - 新增 `docs/auth-and-data-isolation.md`（或合并到本方案最终实施记录）：架构图、角色权限表、RLS 策略说明、运行与排错说明见 `docs/multi-user-postgresql.md`。
 
 ## 11. 分阶段实施顺序与每阶段验收
 
@@ -338,18 +338,17 @@ CREATE POLICY conversation_session_owner ON conversation_session
 6. **Phase 5 — 全量回归、CI、真实双账号 E2E 与文档收尾**
    - GitHub Actions 加 PG service；后端全量 pytest（连 Docker PG）、评测器测试、Ruff、前端测试与生产构建全绿。
    - 本地起真实后端/前端，用两个账号在浏览器或脚本做端到端交叉访问验证（会话、简历上传/生成、面试、记忆审核、RAG、设置开关），验证 220 条离线回归在鉴权模式下可正常执行。
-   - 更新 `README.md`、`docs/project-docs.md`、公网部署 checklist；提交最终 commit。
+   - 更新 `README.md` 与 `docs/multi-user-postgresql.md`；提交最终 commit。
 
-## 12. 已按默认值敲定的细节（如有异议开工前指出即可）
+## 12. 最终实施结果（与计划细节的差异说明）
 
-1. **不改本机原生 PostgreSQL**：继续监听 5432 原样运行；Docker PG 对外用 `15432`。
-2. **公网部署防刷默认**：仓库默认注册策略本地 `open`，但文档与 `.env.example` 的公网配置示例默认 `invite`（邀请码模式），避免演示站被路人批量注册消耗 API 额度；普通用户默认每日 300 次 LLM 调用配额。
-3. **不自动迁移旧 SQLite 数据**：提供显式脚本归并到指定账号；本机现有的两个 `.db` 文件不删除，保留备份。
-4. **RLS 随业务代码一起落地**：不仅靠代码 review 保证 `WHERE user_id`，用数据库兜底防线作为面试时可展示的工程亮点。
-5. **单进程内存态限制**：`upload_tasks` 与部分流式任务状态在进程内存中，公网部署第一版固定 uvicorn `--workers 1`（多用户并发由线程/异步与 PG 连接池承担），并在文档注明后续水平扩容需外置到 Redis/DB。
+实际代码已按本方案落地，以下为实现时确定的具体细节：
 
-## 13. 待确认项（确认后即可从 Phase 0 开工）
-
-- 默认方案是否按上述 5 项默认细节执行？特别是：
-  - 公网演示采用**邀请码注册**而非完全开放注册；
-  - Docker 命令权限：开工时需要你在终端执行一次 `sudo docker compose up -d` 或配置 `docker` 用户组（我这边无法免密 `sudo`）。
+1. **Docker PostgreSQL**：`pgvector/pgvector:pg16` 容器 `jobagent-postgres` 映射宿主 `15432`（不触碰本机原生 5432 PG），命名卷持久化；`docker/postgres/init/01-init.sh` + `docker/postgres/app_grants.sql` 创建 `vector`、`citext` 扩展与 `jobagent_app`（`NOSUPERUSER NOBYPASSRLS`）角色和默认表/序列授权。
+2. **账号与归属字段类型**：`users.id` 为 UUID；各业务表的 `user_id` 统一为 `TEXT NOT NULL`（兼容登录账号 UUID 字符串以及本地/测试画像子键），API 边界一律写入当前登录账号 `str(current_user.id)`。
+3. **双保险隔离**：Store 所有用户相关方法默认读取显式 `user_id` 或请求上下文 `request_user_id_var` 过滤 SQL；事务内设置事务级 `SET LOCAL app.user_id`。RLS 策略同时识别 `app.bypass_rls`（仅供 Store 内部不带请求身份的画像子键嵌套读写使用，外层按 `WHERE user_id = ?` 约束）。未设置任何 GUC 直连 `jobagent_app` 查询受 RLS 表返回 0 行。
+4. **身份统一**：已登录账号的画像与记忆统一以账号 UUID 为 `user_id`（`load_memory_snapshot` 仅在非 `default-user` 账号模式下启用此行为），简历姓名不再决定跨账号记忆归属；会话 context 中持久化 `account_user_id`，后台线程也能找回所属账号。线程池统一使用 `ContextThreadPoolExecutor` 复制 `contextvars`。
+5. **认证**：`bcrypt`（cost 12）+ `PyJWT` HS256，HttpOnly Cookie 为主、`Authorization: Bearer` 同时支持；`users.token_version` 用于改密和 `logout-all` 吊销；开放注册，无邀请码逻辑。`SameSite=Lax` Cookie 配合 Cookie 来源 Origin 校验防 CSRF。
+6. **配额**：默认每账号每日 1000 次模型调用、5,000,000 Token 上限（可在 `.env` 或 `users.daily_*_quota` 列覆盖，`-1` 或管理员角色豁免），超出返回 HTTP 429 且不发起 LLM 请求；`user_llm_usage` 按天记录实际用量。
+7. **测试与自举**：`app/db_migrate.py` 提供幂等建库/授权/Alembic 迁移；`tests/conftest.py` 自动在 `jobagent_test` 库建表并用 `UNLOGGED` + 事务 `DELETE` 快速隔离每个用例，默认注入默认测试用户依赖覆盖，新隔离测试通过清除覆盖走真实 JWT。`eval_tests` 在 `jobagent_eval` 库运行，每次 trial 使用独立随机账号 UUID 并在结束清理该账号全部行。
+8. **周边脚本**：`clear_memory_db.py`、`inspect_memory_state.py` 已改为 PG 版本；新增 `migrate_sqlite_to_pg.py` 可将历史 SQLite 数据显式导入到指定账号下（默认 dry-run）。

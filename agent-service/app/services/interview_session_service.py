@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import logging
 import threading
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Any
@@ -15,6 +14,7 @@ from fastapi import HTTPException
 from ..agent.control import parse_json_object
 from ..config import get_settings
 from ..backend_store import get_backend_store
+from ..db import ContextThreadPoolExecutor
 from ..llm import NarrativeEngine, render_result
 from ..models import CandidateProfile, InterviewReplyApiPayload, InterviewRequest, InterviewTurn, InterviewStartApiPayload
 from ..tools import pick_interview_questions
@@ -29,8 +29,8 @@ from ..workflows.interview.workflow import DEFAULT_INTERVIEW_ROUNDS, interview_t
 
 logger = logging.getLogger(__name__)
 
-_SCORER_EXECUTOR = ThreadPoolExecutor(max_workers=6, thread_name_prefix="interview-bg-score")
-_AUX_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="interview-aux")
+_SCORER_EXECUTOR = ContextThreadPoolExecutor(max_workers=6, thread_name_prefix="interview-bg-score")
+_AUX_EXECUTOR = ContextThreadPoolExecutor(max_workers=2, thread_name_prefix="interview-aux")
 _META_LOCK = threading.Lock()
 _LOCKS_GUARD = threading.Lock()
 _SESSION_LOCKS: dict[int, threading.Lock] = {}
@@ -944,7 +944,7 @@ def finalize_interview_session(
             to_score.append(g)
 
     if to_score:
-        with ThreadPoolExecutor(max_workers=min(6, len(to_score)), thread_name_prefix="interview-final-score") as pool:
+        with ContextThreadPoolExecutor(max_workers=min(6, len(to_score)), thread_name_prefix="interview-final-score") as pool:
             futures = [
                 pool.submit(_compute_turn_eval, session_id, g["cand_idx"], g["q"], g["a"], require_in_progress=False)
                 for g in to_score

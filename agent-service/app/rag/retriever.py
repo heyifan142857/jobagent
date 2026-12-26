@@ -5,7 +5,7 @@ from typing import Any
 
 from ..config import Settings, get_settings
 from .embeddings import EmbeddingConfigurationError, SiliconFlowEmbeddingProvider
-from .management import is_rag_collection_enabled, list_enabled_rag_collections
+from .management import is_rag_collection_enabled, list_enabled_rag_collections, physical_collection_name
 from .store import ChromaKnowledgeStore
 from .types import EmbeddingProvider, KnowledgeHit
 
@@ -116,10 +116,11 @@ def search_knowledge(query: str, collection: str | None = None, top_k: int | Non
             }
     try:
         retriever = KnowledgeRetriever(settings)
+        physical_collections = [physical_collection_name(c, settings=settings) for c in collections]
         if requested_collection:
-            hits = retriever.search(query, collection=requested_collection, top_k=top_k)
+            hits = retriever.search(query, collection=physical_collections[0], top_k=top_k)
         else:
-            hits = retriever.search_many(query, collections=collections, top_k=top_k)
+            hits = retriever.search_many(query, collections=physical_collections, top_k=top_k)
     except EmbeddingConfigurationError as exc:
         return {
             "error": str(exc),

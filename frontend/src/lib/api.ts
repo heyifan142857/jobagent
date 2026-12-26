@@ -54,6 +54,46 @@ type StreamPayload<T> = {
   message?: string;
 };
 
+export type AuthUser = {
+  id: string;
+  username: string;
+  displayName: string;
+  role: string;
+};
+
+export async function fetchCurrentUser(): Promise<AuthUser> {
+  const response = await apiFetch(`${API_BASE}/api/auth/me`, { timeoutMs: 15_000 });
+  const payload = await handleResponse<{ user: AuthUser }>(response);
+  return payload.user;
+}
+
+export async function loginAccount(username: string, password: string): Promise<AuthUser> {
+  const response = await apiFetch(`${API_BASE}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+    timeoutMs: 15_000,
+  });
+  const payload = await handleResponse<{ user: AuthUser }>(response);
+  return payload.user;
+}
+
+export async function registerAccount(username: string, password: string, displayName?: string): Promise<AuthUser> {
+  const response = await apiFetch(`${API_BASE}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password, displayName: displayName || undefined }),
+    timeoutMs: 15_000,
+  });
+  const payload = await handleResponse<{ user: AuthUser }>(response);
+  return payload.user;
+}
+
+export async function logoutAccount(): Promise<void> {
+  const response = await apiFetch(`${API_BASE}/api/auth/logout`, { method: 'POST', timeoutMs: 15_000 });
+  await handleResponse<{ ok: boolean }>(response);
+}
+
 export function isAbortError(error: unknown): boolean {
   return (
     typeof error === 'object' &&
@@ -90,7 +130,21 @@ async function apiFetch(input: RequestInfo | URL, init?: GuardedRequestInit): Pr
   }
 
   try {
-    return await fetch(input, { ...requestInit, signal: controller.signal });
+    const response = await fetch(input, {
+      ...requestInit,
+      credentials: 'include',
+      signal: controller.signal,
+    });
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (
+      response.status === 401 &&
+      !url.includes('/api/auth/login') &&
+      !url.includes('/api/auth/register') &&
+      !url.includes('/api/auth/me')
+    ) {
+      window.dispatchEvent(new CustomEvent('jobagent:unauthorized'));
+    }
+    return response;
   } catch (error) {
     if (callerSignal?.aborted) {
       throw isAbortError(error) ? error : createAbortError();

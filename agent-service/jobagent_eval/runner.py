@@ -12,6 +12,16 @@ def trial(c, mode="offline", stream=False, timeout=90, **limits):
     env = {
         k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "WINDIR") if k in os.environ
     }
+    env["DATABASE_URL"] = os.environ.get(
+        "JOBAGENT_EVAL_DATABASE_URL",
+        "postgresql+psycopg://jobagent_app:jobagent_app_pw@127.0.0.1:15432/jobagent_eval",
+    )
+    env["DATABASE_ADMIN_URL"] = os.environ.get(
+        "JOBAGENT_EVAL_DATABASE_ADMIN_URL",
+        "postgresql+psycopg://jobagent_owner:jobagent_owner_pw@127.0.0.1:15432/jobagent_eval",
+    )
+    if mode == "offline":
+        env["LLM_API_KEY"] = ""
     if mode != "offline":
         for k in ["BASE_URL", "API_KEY", "MODEL"]:
             env["LLM_" + k] = os.environ["EVAL_AGENT_" + k]

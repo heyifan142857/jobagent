@@ -6,45 +6,40 @@ from typing import Any
 from urllib.parse import quote
 
 from docx import Document
-from fastapi import BackgroundTasks, Body, File, Form, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, Body, Depends, File, Form, HTTPException, Request, UploadFile
+
+from .auth.deps import get_current_user
+from .auth.security import CurrentUser
 from fastapi.responses import Response, StreamingResponse
 from pypdf import PdfReader
 
 from .api.resume_export import UnsupportedGlyph, render_docx, render_pdf
 from .target_role_normalize import normalize_resume_heading, normalize_resume_title
 from .backend_store import get_backend_store
+from .config import get_settings
 from .data_store import get_data_store
 from .job_identity import PROVIDER_LOCAL
 from .resume_profile_infer import normalize_target_role as _normalize_target_role
 from .profile_update_quality import (
     build_memory_summary_structured,
     build_stable_memory_summary,
-    clean_skills,
-    create_pending_from_suggestion,
-    estimate_name_confidence,
-    estimate_role_confidence,
     infer_resolved_weak_points,
     is_actionable_weak_point,
-    is_valid_name,
     merge_interview_weak_point_items,
     normalize_weak_points,
-    ProfileUpdateSuggestion,
     render_memory_summary,
     resolve_or_improve_weak_point_items,
     summary_changed_significantly,
 )
 from .rate_limit import create_limiter
 from .models import (
-    CandidateInput,
     CandidateProfile,
     ChatRequest,
     ExportResumeApiPayload,
     FullCycleApiPayload,
     InterviewEarlyExitApiPayload,
     InterviewReplyApiPayload,
-    InterviewRequest,
     InterviewStartApiPayload,
-    InterviewTurn,
     JobDescriptionAnalysis,
     MatchApiPayload,
     MatchRequest,
@@ -96,7 +91,6 @@ def _profile_memory_trace(stage: str, summary: str, payload: dict[str, Any] | No
             **({"payload": payload} if payload is not None else {}),
         }
     ]
-from .workflows.interview import DEFAULT_INTERVIEW_ROUNDS, interview_target_rounds_from_plan_summary, iter_interview_events, run_interview
 from .workflows.matching import iter_match_events, run_match
 from .llm import NarrativeEngine
 from .workflows.resume import (
@@ -185,21 +179,35 @@ def list_rag_collections() -> dict[str, Any]:
     return {"collections": list_managed_rag_collections()}
 
 
-def update_rag_collection(collection_name: str, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
-    from .rag.management import set_rag_collection_enabled, update_rag_collection_metadata
+def update_rag_collection(
+    collection_name: str,
+    payload: dict[str, Any] = Body(...),
+    user: CurrentUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    from .rag.management import (
+        is_public_collection,
+        set_rag_collection_enabled,
+        update_rag_collection_metadata,
+    )
 
     if not any(key in payload for key in ("enabled", "description", "topics")):
         raise HTTPException(status_code=400, detail="enabled, description, or topics is required")
+    role = user.role if isinstance(user, CurrentUser) else "user"
+    uid = user.id if isinstance(user, CurrentUser) else None
+    settings = get_settings()
     try:
         collection = None
         if "description" in payload or "topics" in payload:
+            if is_public_collection(collection_name, settings) and role != "admin":
+                raise HTTPException(status_code=403, detail="公共知识库元数据仅管理员可修改")
             collection = update_rag_collection_metadata(
                 collection_name,
                 description=payload.get("description") if "description" in payload else None,
                 topics=payload.get("topics") if "topics" in payload else None,
+                user_id=uid,
             )
         if "enabled" in payload:
-            collection = set_rag_collection_enabled(collection_name, bool(payload["enabled"]))
+            collection = set_rag_collection_enabled(collection_name, bool(payload["enabled"]), user_id=uid)
     except KeyError:
         raise HTTPException(status_code=404, detail=f"Unknown RAG collection: {collection_name}") from None
     if collection is None:
@@ -207,11 +215,18 @@ def update_rag_collection(collection_name: str, payload: dict[str, Any] = Body(.
     return {"collection": collection}
 
 
-def delete_rag_collection_route(collection_name: str) -> dict[str, Any]:
-    from .rag.management import delete_rag_collection
+def delete_rag_collection_route(
+    collection_name: str,
+    user: CurrentUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    from .rag.management import delete_rag_collection, is_public_collection
 
+    role = user.role if isinstance(user, CurrentUser) else "user"
+    uid = user.id if isinstance(user, CurrentUser) else None
+    if is_public_collection(collection_name, get_settings()) and role != "admin":
+        raise HTTPException(status_code=403, detail="公共知识库仅管理员可删除")
     try:
-        result = delete_rag_collection(collection_name)
+        result = delete_rag_collection(collection_name, user_id=uid)
     except KeyError:
         raise HTTPException(status_code=404, detail=f"Unknown RAG collection: {collection_name}") from None
     return {"collection": result}
@@ -228,7 +243,11 @@ def get_rag_import(task_id: str) -> dict[str, Any]:
     return {"task": task}
 
 
-async def create_rag_import(request: Request, background_tasks: BackgroundTasks) -> dict[str, Any]:
+async def create_rag_import(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    user: CurrentUser = Depends(get_current_user),
+) -> dict[str, Any]:
     from .rag.imports import (
         MAX_IMPORT_FILE_BYTES,
         ImportFile,
@@ -294,11 +313,21 @@ async def create_rag_import(request: Request, background_tasks: BackgroundTasks)
         source_type = "url"
         total_items = len(urls)
 
+    from .rag.management import is_public_collection, physical_collection_name
+
+    role = user.role if isinstance(user, CurrentUser) else "user"
+    uid = user.id if isinstance(user, CurrentUser) else None
+    settings = get_settings()
+    if is_public_collection(collection_name, settings) and role != "admin":
+        raise HTTPException(status_code=403, detail="公共知识库仅管理员可导入或重建")
+
+    physical_name = physical_collection_name(collection_name, user_id=uid, settings=settings)
     try:
         task = create_rag_import_task(
             collection_name=collection_name,
             source_type=source_type,
             total_items=total_items,
+            user_id=uid,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -306,13 +335,15 @@ async def create_rag_import(request: Request, background_tasks: BackgroundTasks)
     background_tasks.add_task(
         run_rag_import_task,
         task_id=task["taskId"],
-        collection_name=collection_name,
+        collection_name=physical_name,
         source_type=source_type,
         files=files,
         urls=urls,
         description=description,
         topics=topics,
         rebuild=rebuild,
+        user_id=uid,
+        logical_collection_name=collection_name,
     )
     return {"task": task}
 
@@ -1076,7 +1107,9 @@ def _load_or_create_agent_context(session_id: int | None, *, create_if_missing: 
 
 def _memory_owner(session_id: int | None) -> str:
     if session_id is None:
-        return "default-user"
+        from .db import request_user_id_var
+
+        return request_user_id_var.get() or "default-user"
     snapshot = get_backend_store().load_memory_snapshot(session_id=session_id)
     if not snapshot["conversation"]:
         raise HTTPException(status_code=404, detail="会话不存在")

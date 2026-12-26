@@ -9,7 +9,7 @@ from .tools.catalog import list_agent_tool_specs
 DEFAULT_USER_ID = "default-user"
 
 
-def list_managed_agent_tools(user_id: str = DEFAULT_USER_ID) -> list[dict[str, Any]]:
+def list_managed_agent_tools(user_id: str | None = None) -> list[dict[str, Any]]:
     config = get_backend_store().get_agent_tool_config(user_id=user_id)
     tools = []
     for spec in list_agent_tool_specs():
@@ -29,7 +29,7 @@ def list_managed_agent_tools(user_id: str = DEFAULT_USER_ID) -> list[dict[str, A
     return tools
 
 
-def enabled_agent_tool_names(user_id: str = DEFAULT_USER_ID) -> set[str]:
+def enabled_agent_tool_names(user_id: str | None = None) -> set[str]:
     return {
         tool["name"]
         for tool in list_managed_agent_tools(user_id)
@@ -37,7 +37,7 @@ def enabled_agent_tool_names(user_id: str = DEFAULT_USER_ID) -> set[str]:
     }
 
 
-def set_agent_tool_enabled(tool_name: str, enabled: bool, user_id: str = DEFAULT_USER_ID) -> dict[str, Any]:
+def set_agent_tool_enabled(tool_name: str, enabled: bool, user_id: str | None = None) -> dict[str, Any]:
     known = {spec.name for spec in list_agent_tool_specs()}
     if tool_name not in known:
         raise KeyError(tool_name)

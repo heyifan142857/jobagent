@@ -24,6 +24,25 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = Field(default=45.0, alias="LLM_TIMEOUT_SECONDS")
     llm_max_retries: int = Field(default=1, alias="LLM_MAX_RETRIES")
     data_dir: str = Field(default="../data", alias="JOBAGENT_DATA_DIR")
+    database_url: str = Field(
+        default="postgresql+psycopg://jobagent_app:jobagent_app_pw@127.0.0.1:15432/jobagent",
+        alias="DATABASE_URL",
+    )
+    database_admin_url: str = Field(
+        default="postgresql+psycopg://jobagent_owner:jobagent_owner_pw@127.0.0.1:15432/jobagent",
+        alias="DATABASE_ADMIN_URL",
+    )
+    auth_jwt_secret: str = Field(
+        default="jobagent-local-dev-secret-change-me-0123456789",
+        alias="AUTH_JWT_SECRET",
+    )
+    auth_jwt_algorithm: str = Field(default="HS256", alias="AUTH_JWT_ALGORITHM")
+    auth_access_token_ttl_minutes: int = Field(default=720, alias="AUTH_ACCESS_TOKEN_TTL_MINUTES")
+    auth_cookie_name: str = Field(default="jobagent_token", alias="AUTH_COOKIE_NAME")
+    auth_cookie_secure: bool = Field(default=False, alias="AUTH_COOKIE_SECURE")
+    enable_legacy_agent_routes: bool = Field(default=True, alias="ENABLE_LEGACY_AGENT_ROUTES")
+    llm_daily_call_quota: int = Field(default=1000, alias="LLM_DAILY_CALL_QUOTA")
+    llm_daily_token_quota: int = Field(default=5_000_000, alias="LLM_DAILY_TOKEN_QUOTA")
     log_dir: str = Field(default=str(Path(__file__).resolve().parents[1] / "logs"), alias="JOBAGENT_AGENT_LOG_DIR")
     log_level: str = Field(default="INFO", alias="JOBAGENT_LOG_LEVEL")
     log_backup_count: int = Field(default=14, alias="JOBAGENT_LOG_BACKUP_COUNT")
@@ -187,6 +206,9 @@ class Settings(BaseSettings):
         "siliconflow_api_key",
         "github_token",
         "gh_token",
+        "database_url",
+        "database_admin_url",
+        "auth_jwt_secret",
     }
 
     def to_safe_dict(self) -> dict[str, object]:

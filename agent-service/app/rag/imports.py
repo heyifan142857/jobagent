@@ -65,6 +65,7 @@ def create_rag_import_task(
     source_type: str,
     total_items: int,
     backend_store: BackendStore | None = None,
+    user_id: str | None = None,
 ) -> dict[str, Any]:
     store = backend_store or get_backend_store()
     return store.create_rag_import_task(
@@ -72,6 +73,7 @@ def create_rag_import_task(
         collection_name=validate_collection_name(collection_name),
         source_type=source_type,
         total_items=total_items,
+        user_id=user_id,
     )
 
 
@@ -90,10 +92,14 @@ def run_rag_import_task(
     rag_store: ChromaKnowledgeStore | None = None,
     embedding_provider: SiliconFlowEmbeddingProvider | None = None,
     webpage_fetcher: Callable[..., dict[str, Any]] = fetch_webpage,
-    user_id: str = DEFAULT_USER_ID,
+    user_id: str | None = None,
+    logical_collection_name: str | None = None,
 ) -> dict[str, Any] | None:
     settings = settings or get_settings()
     backend = backend_store or get_backend_store()
+    logical_name = logical_collection_name or collection_name
+    from ..db import request_user_id_var
+    user_id = user_id or request_user_id_var.get() or DEFAULT_USER_ID
     collection_name = validate_collection_name(collection_name)
     topics = normalize_topics(topics or [])
     documents: list[SourceDocument] = []
@@ -159,7 +165,7 @@ def run_rag_import_task(
         }
         if hasattr(store, "set_collection_metadata"):
             store.set_collection_metadata(collection_name, collection_metadata)
-        backend.set_rag_collection_enabled(collection_name=collection_name, enabled=True, user_id=user_id)
+        backend.set_rag_collection_enabled(collection_name=logical_name, enabled=True, user_id=user_id)
         return backend.update_rag_import_task(
             task_id,
             status="succeeded",

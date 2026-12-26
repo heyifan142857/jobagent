@@ -599,17 +599,15 @@ def test_accept_pending_profile_update_writes_audit_event(temp_store) -> None:
         confidence=0.85,
         session_id=10,
     )
-    before_count = store._connect().execute(
-        "select count(*) from user_profile_event"
-    ).fetchone()[0]
+    with store._connect() as connection:
+        before_count = connection.execute("select count(*) as c from user_profile_event").fetchone()["c"]
 
     result = store.accept_pending_profile_update(update_id["id"])
     assert result is not None
     assert result["status"] == "accepted"
 
-    after_count = store._connect().execute(
-        "select count(*) from user_profile_event"
-    ).fetchone()[0]
+    with store._connect() as connection:
+        after_count = connection.execute("select count(*) as c from user_profile_event").fetchone()["c"]
     assert after_count > before_count
 
 

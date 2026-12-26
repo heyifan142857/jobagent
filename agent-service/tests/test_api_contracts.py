@@ -121,19 +121,27 @@ def test_delete_all_conversations(client, tmp_path, monkeypatch):
 
 
 def test_delete_all_rolls_back_related_updates(tmp_path, monkeypatch):
-    import sqlite3
+    from sqlalchemy.exc import SQLAlchemyError
     from types import SimpleNamespace
     from app import backend_store
 
     monkeypatch.setattr(backend_store, "get_settings", lambda: SimpleNamespace(log_dir=tmp_path / "logs"))
     store = backend_store.BackendStore()
     session_id = store.create_conversation({})
-    with store._connect() as db:
+    with store._connect_admin() as db:
         db.execute("insert into resume_asset(session_id) values (?)", (session_id,))
+        db.execute("""create or replace function fail_delete_fn() returns trigger as $fn$
+                      begin raise exception 'failed delete'; end;
+                      $fn$ language plpgsql""")
         db.execute("""create trigger fail_delete before delete on conversation_session
-                      begin select raise(abort, 'failed delete'); end""")
-    with pytest.raises(sqlite3.IntegrityError, match="failed delete"):
-        store.delete_all_conversations()
-    assert store.get_conversation(session_id)
-    with store._connect() as db:
-        assert db.execute("select session_id from resume_asset").fetchone()[0] == session_id
+                      for each row execute function fail_delete_fn()""")
+    try:
+        with pytest.raises(SQLAlchemyError, match="failed delete"):
+            store.delete_all_conversations()
+        assert store.get_conversation(session_id)
+        with store._connect() as db:
+            assert db.execute("select session_id from resume_asset").fetchone()[0] == session_id
+    finally:
+        with store._connect_admin() as db:
+            db.execute("drop trigger if exists fail_delete on conversation_session")
+            db.execute("drop function if exists fail_delete_fn()")

@@ -3,7 +3,7 @@
 # clear_user_data.sh — 清理 JobAgent 所有本地用户数据
 #
 # 删除内容：
-#   1. SQLite 数据库中的聊天记录、简历、用户画像、匹配报告、面试记录等
+#   1. PostgreSQL 数据库中的账号、聊天记录、简历、用户画像、匹配报告、面试记录等
 #   2. ChromaDB 向量数据库（RAG 知识库缓存）
 #   3. 所有日志文件（含 agent-execution.jsonl 中的 PII 数据）
 #   4. 内存中的草稿会话（重启后端）
@@ -26,7 +26,8 @@ NC='\033[0m' # No Color
 
 # ---------- 路径配置 ----------
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-DB_PATH="${PROJECT_DIR}/agent-service/jobagent-python.db"
+PG_DSN="${DATABASE_ADMIN_URL:-postgresql+psycopg://jobagent_owner:jobagent_owner_pw@127.0.0.1:15432/jobagent}"
+PG_DSN="${PG_DSN/postgresql+psycopg:/postgresql:}"
 CHROMA_DIR="${PROJECT_DIR}/agent-service/rag/chroma"
 LOG_DIR="${PROJECT_DIR}/agent-service/logs"
 MEMORY_DIR="${HOME}/.claude/projects/-home-azote-Codes-JobAgent/memory"
@@ -76,46 +77,27 @@ echo ""
 echo -e "${CYAN}━━━ [1/5] SQLite 数据库 ━━━${NC}"
 echo "  存储: 聊天记录、简历、用户画像、匹配报告、面试记录、工具调用日志"
 
-if [ ! -f "$DB_PATH" ]; then
-    echo -e "     ${YELLOW}⏭️  数据库文件不存在，跳过${NC}"
-elif confirm "SQLite 数据库（聊天记录 + 简历 + 画像 + 匹配 + 面试 + 日志）"; then
-    DB_SIZE=$(du -h "$DB_PATH" | cut -f1)
-    echo "     数据库: $DB_PATH (${DB_SIZE})"
+if confirm "PostgreSQL 数据库（聊天记录 + 简历 + 画像 + 匹配 + 面试 + 账号）"; then
+    echo "     目标数据库: ${PG_DSN##*@}"
 
     SQL_COMMANDS=$(cat <<'SQL'
-DELETE FROM interview_turn;
-DELETE FROM interview_session;
-DELETE FROM match_report;
-DELETE FROM resume_asset;
-DELETE FROM candidate_profile;
-DELETE FROM user_profile_event;
-DELETE FROM user_portrait;
-DELETE FROM user_profile;
-DELETE FROM tool_call_log;
-DELETE FROM conversation_session;
-DELETE FROM rag_collection_config;
-DELETE FROM rag_import_task;
-DELETE FROM agent_tool_config;
+TRUNCATE interview_turn, interview_session, match_report, resume_asset, candidate_profile,
+         user_profile_event, user_portrait, user_profile, tool_call_log, conversation_session,
+         rag_collection_config, rag_import_task, agent_tool_config, user_memory_config,
+         pending_profile_update, memory_note, memory_history_boundary, user_llm_usage,
+         users RESTART IDENTITY CASCADE;
 SQL
     )
 
     if $DRY_RUN; then
-        echo -e "     ${YELLOW}[干跑]${NC} 将要清空 13 张用户数据表"
-        echo "     表清单: interview_turn, interview_session, match_report,"
-        echo "             resume_asset, candidate_profile, user_profile_event,"
-        echo "             user_portrait, user_profile, tool_call_log,"
-        echo "             conversation_session, rag_collection_config,"
-        echo "             rag_import_task, agent_tool_config"
+        echo -e "     ${YELLOW}[干跑]${NC} 将清空 PG 用户数据表与 users 账号表"
     else
         echo -n "     清空数据表... "
-        sqlite3 "$DB_PATH" <<< "$SQL_COMMANDS"
-        echo -e "${GREEN}✅ 完成${NC}"
-        echo -n "     收缩数据库文件... "
-        sqlite3 "$DB_PATH" "VACUUM;"
+        psql "$PG_DSN" -v ON_ERROR_STOP=1 -q -c "$SQL_COMMANDS"
         echo -e "${GREEN}✅ 完成${NC}"
     fi
 else
-    echo -e "     ${YELLOW}⏭️  跳过${NC}"
+    echo -e "     ${YELLOW}⏭️  跳过数据库清理${NC}"
 fi
 
 # ============================================================

@@ -10,13 +10,13 @@ JobAgent 是一个面向求职场景的 LLM Agent 应用。用户可以在对话
 Frontend: React / Vite
 Backend: Python / FastAPI
 Agent: Python library inside FastAPI process
-Storage: SQLite + local JSON data + ChromaDB (RAG)
+Storage: PostgreSQL 16 (Docker, Alembic, RLS) + local JSON data + ChromaDB (RAG)
 ```
 
 前端请求通过 FastAPI 进入对话编排或直接调用工作流。
 
 ```text
-frontend -> agent-service FastAPI -> MultiAgentOrchestrator / workflows / SQLite
+frontend -> JWT auth -> agent-service FastAPI -> MultiAgentOrchestrator / workflows / PostgreSQL
 ```
 
 ## 2. 模块说明
@@ -44,7 +44,7 @@ frontend -> agent-service FastAPI -> MultiAgentOrchestrator / workflows / SQLite
 - `frontend/src/lib/chatContext.tsx`
 - `frontend/src/components/TraceTimeline.tsx`
 
-Chat 页面只保留前端展示所需的轻量状态。会话状态由后端恢复，已确认的长期画像以 SQLite 中的 `user_profile` 为准。
+Chat 页面只保留前端展示所需的轻量状态。会话状态由后端恢复，已确认的长期画像以 PostgreSQL 中的 `user_profile`（按登录账号 `user_id` 隔离）为准。
 
 ### 2.2 FastAPI 后端模块
 
@@ -52,7 +52,7 @@ Chat 页面只保留前端展示所需的轻量状态。会话状态由后端恢
 | --- | --- |
 | `agent-service/app/main.py` | FastAPI 应用入口，注册 CORS、日志、异常处理、`/agent/*` 和 `/api/*` 路由。 |
 | `agent-service/app/backend_api.py` | 前端兼容 API 层，提供 `/api/*` 业务接口。 |
-| `agent-service/app/backend_store.py` | SQLite 持久化层。 |
+| `agent-service/app/backend_store.py` | PostgreSQL 持久化层（按 `user_id` 过滤并配合 RLS）。 |
 | `agent-service/app/models.py` | Agent 工作流请求/响应模型。 |
 | `agent-service/app/data_store.py` | 本地岗位与面试模板数据读取。 |
 | `agent-service/app/llm.py` | LLM 调用封装与 fallback。 |
@@ -106,7 +106,7 @@ Chat 页面只保留前端展示所需的轻量状态。会话状态由后端恢
 }
 ```
 
-Agent 根据 sessionId 从 SQLite 恢复上下文。
+Agent 根据当前登录账号与 sessionId 从 PostgreSQL 恢复上下文。
 
 ## 4. 工具注册
 
@@ -277,7 +277,7 @@ Agent 根据 sessionId 从 SQLite 恢复上下文。
 
 ## 7. 持久化
 
-SQLite 由 `backend_store.py` 管理，数据库位于日志目录的父目录。候选人、简历、面试、匹配报告及会话分别保存。对话恢复会读取 `conversation_session.context_json` 和当前绑定的画像。会话写入使用版本校验，画像批量编辑与确认使用事务。
+PostgreSQL 运行在 Docker 容器 `jobagent-postgres`（宿主端口 `15432`），表结构由 Alembic 管理。候选人、简历、面试、匹配报告及会话分别保存，用户表均带 `user_id` 并启用 `FORCE ROW LEVEL SECURITY`。所有 `/api/*` 业务接口要求 JWT 登录（HttpOnly Cookie 或 Bearer），会话、简历、面试、画像记忆、工具开关和私有知识库按登录账号隔离。对话恢复会读取 `conversation_session.context_json` 和当前账号的画像；会话写入使用 `chat_revision` 乐观锁与条件更新，画像批量编辑与确认使用事务。完整说明见 [multi-user-postgresql.md](multi-user-postgresql.md)。
 
 画像表、记忆条目和清空边界见[记忆数据说明](memory-agent-implementation-guide.md)。知识库检索使用单独的 [RAG 存储](rag-service.md)。
 

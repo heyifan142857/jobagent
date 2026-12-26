@@ -37,7 +37,7 @@ JobAgent 是一个面向计算机相关专业学生的求职 Agent 应用，覆�
 | 层级 | 技术 |
 | --- | --- |
 | Frontend | React 19, Vite, TypeScript, Tailwind CSS, Radix UI, Vitest |
-| Backend / Agent | Python 3.10, FastAPI, Pydantic 2, LangChain/LangGraph, SQLite, ChromaDB |
+| Backend / Agent | Python 3.10, FastAPI, Pydantic 2, LangChain/LangGraph, PostgreSQL 16 (Docker + Alembic + RLS), JWT, ChromaDB |
 | LLM | OpenAI-compatible Chat API |
 | Embeddings | SiliconFlow (BAAI/bge-m3) |
 | Speech | 讯飞语音听写（流式版） |
@@ -47,7 +47,7 @@ JobAgent 是一个面向计算机相关专业学生的求职 Agent 应用，覆�
 
 ```text
 frontend/        React + Vite 前端
-agent-service/   FastAPI 后端、Agent runtime、Multi-Agent 编排、SQLite + ChromaDB 持久化
+agent-service/   FastAPI 后端、Agent runtime、Multi-Agent 编排、PostgreSQL + ChromaDB 持久化
 data/            本地岗位数据与面试模板
 docs/            项目架构、接口与模块开发说明
 scripts/         辅助脚本
@@ -63,14 +63,15 @@ React frontend
       → workflows/chat.py（会话恢复与聊天调度）
           → MultiAgentOrchestrator（意图计划与依赖排序）
           → 记忆、检索、匹配、简历、面试与回复阶段
-      → backend_store.py（SQLite 持久化）
+      → backend_store.py（PostgreSQL 持久化，用户级隔离 + RLS）
       → ChromaDB（RAG 向量检索）
 ```
 
 FastAPI 同时提供：
 
-- `/api/*`：前端使用的业务接口。
-- `/agent/*`：Agent 工作流接口，保留用于测试和直接调用。
+- `/api/auth/*`：注册、登录、退出与当前用户信息；除登录注册外，所有业务接口都要求 JWT（HttpOnly Cookie 或 `Authorization: Bearer`）。
+- `/api/*`：前端业务接口，全部按登录账号做行级数据隔离。
+- `/agent/*`：Agent 工作流直连接口，同样需要 JWT 登录，可用 `ENABLE_LEGACY_AGENT_ROUTES=false` 关闭。
 
 Agent 侧维护四层上下文：短期对话 → 工作记忆（current task, activeJobRef, activeResume）→ 会话摘要（session_summary + 滑动窗口压缩）→ 长期档案（user_profile，受跨会话共享开关控制）。前端聊天请求只需传递当前消息和 `sessionId`。
 
@@ -125,24 +126,32 @@ Agent 侧维护四层上下文：短期对话 → 工作记忆（current task, a
 Windows PowerShell：
 
 ```powershell
+# 先在仓库根目录执行 docker compose up -d postgres
 cd agent-service
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 python -m playwright install chromium
+python -m alembic -c alembic.ini upgrade head
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 macOS / Linux：
 
 ```bash
+# 仓库根目录先启动 Docker PostgreSQL（pgvector/pgvector:pg16，宿主端口 15432）
+docker compose up -d postgres
+
 cd agent-service
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 python -m playwright install chromium
+python -m alembic -c alembic.ini upgrade head
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
+
+数据库在 Docker 容器中运行于宿主 `15432` 端口（不占用本机原生 PG 的 `5432`），初始化 SQL 会自动启用 `pgvector`、`citext` 扩展并创建运行角色 `jobagent_app`（`NOBYPASSRLS`）。启动后打开前端会跳转到 `/login`，注册第一个账号即可使用；各账号的会话、简历、面试、画像记忆、工具开关和私有知识库相互隔离。数据库与认证配置见 `agent-service/.env.example` 和 [多用户与 PostgreSQL 隔离说明](docs/multi-user-postgresql.md)。
 
 网页抓取工具默认对 JavaScript 动态页面启用浏览器渲染；如果跳过 `playwright install chromium`，动态页面可能只能抓到空内容。完整说明见 [联网搜索与网页抓取配置](docs/web-search-service.md)。
 
@@ -247,7 +256,7 @@ Python 服务通过 `langchain_openai.ChatOpenAI` 调用模型，因此支持 Op
 | 知识库管理 | `GET /api/rag/collections`、`PATCH/DELETE /api/rag/collections/{collection_name}`、`GET/POST /api/rag/imports`、`GET /api/rag/imports/{task_id}` |
 | 工具管理 | `GET /api/tools/agent`、`PATCH /api/tools/agent/{tool_name}` |
 
-管理指定画像时，记忆接口需携带聊天会话查询参数 `?sessionId=...`。默认配置不按会话区分。详见[记忆接口示例](docs/memory-agent-implementation-guide.md)。
+记忆接口统一以当前登录账号身份读写。可选携带 `?sessionId=...` 指定本账号下的某个会话上下文，若会话不属于当前账号会返回 404。详见[多用户与 PostgreSQL 隔离说明](docs/multi-user-postgresql.md)。
 
 流式接口返回 `application/x-ndjson`。
 
@@ -256,10 +265,11 @@ Python 服务通过 `langchain_openai.ChatOpenAI` 调用模型，因此支持 Op
 ### 后端
 
 ```bash
+# 业务与多用户隔离单元测试（自动连接并初始化 15432 上的 jobagent_test 库，离线不调用 LLM）
 cd agent-service
-pytest -q
+pytest -q tests
 
-# 评测平台离线回归（需在安装了 requirements-eval.lock 的评测环境中运行）
+# 评测平台离线回归（需在安装了 requirements-eval.lock 的评测环境中运行，自动初始化 jobagent_eval 库）
 python -m jobagent_eval validate
 pytest -q eval_tests
 python -m jobagent_eval run --id memory-001 --id retrieval-001 --strict

@@ -7,7 +7,6 @@ import time
 import uuid
 import unicodedata
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from .resume_quality import audit_draft, review_source
@@ -49,6 +48,7 @@ from ..tools import (
     search_external_jobs,
 )
 from ..workflow_tool_audit import invoke_tool_logged
+from ..db import ContextThreadPoolExecutor
 
 logger = logging.getLogger(__name__)
 
@@ -1681,7 +1681,7 @@ def _build_optimized_resume_with_sections(
 
     # ── Parallel block: render summary, internships, projects, skills ──
     # Education is heuristic-only (no LLM), run inline.
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ContextThreadPoolExecutor(max_workers=4) as pool:
         f_summary = pool.submit(
             _render_summary, _child_engine(), request, structured, jd
         )

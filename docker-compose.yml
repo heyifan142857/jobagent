@@ -1,0 +1,24 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: jobagent-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-jobagent}
+      POSTGRES_USER: ${POSTGRES_USER:-jobagent_owner}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-jobagent_owner_pw}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-jobagent_app_pw}
+    ports:
+      - "${POSTGRES_PORT:-15432}:5432"
+    volumes:
+      - jobagent_pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro,Z
+      - ./docker/postgres:/docker/postgres:ro,Z
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-jobagent_owner} -d ${POSTGRES_DB:-jobagent}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  jobagent_pgdata:

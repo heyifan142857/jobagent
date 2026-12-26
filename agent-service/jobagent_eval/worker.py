@@ -14,9 +14,18 @@ from .schema import DATA, ROOT
 
 
 def isolate(mode):
-    from app.config import Settings
+    from app.config import Settings, get_settings
 
     Settings.model_config["env_file"] = None
+    os.environ.setdefault(
+        "DATABASE_URL",
+        "postgresql+psycopg://jobagent_app:jobagent_app_pw@127.0.0.1:15432/jobagent_eval",
+    )
+    os.environ.setdefault(
+        "DATABASE_ADMIN_URL",
+        "postgresql+psycopg://jobagent_owner:jobagent_owner_pw@127.0.0.1:15432/jobagent_eval",
+    )
+    get_settings.cache_clear()
     os.environ.update(
         JOBAGENT_AGENT_LOG_DIR=str(Path.cwd() / "logs"),
         JOBAGENT_DATA_DIR=str(ROOT / "data"),
@@ -29,7 +38,9 @@ def isolate(mode):
         hosts.add(urlsplit(os.environ["LLM_BASE_URL"]).hostname)
     if mode == "online":
         hosts.add(urlsplit(os.environ["EXTERNAL_JOBS_SEARCH_URL"]).hostname)
-    allowed = {r[4][0] for h in hosts if h for r in socket.getaddrinfo(h, None)}
+    local_names = {"localhost", "127.0.0.1", "::1"}
+    local_ips = {"127.0.0.1", "::1"}
+    allowed = {r[4][0] for h in hosts if h for r in socket.getaddrinfo(h, None)} | local_ips
 
     def guard(event, args):
         if (
@@ -38,10 +49,34 @@ def isolate(mode):
             and args[1][0] not in allowed
         ):
             raise PermissionError("network blocked")
-        if event == "socket.getaddrinfo" and args[0] not in hosts | allowed:
+        if event == "socket.getaddrinfo" and args[0] not in hosts | allowed | local_names:
             raise PermissionError("DNS blocked")
 
     sys.addaudithook(guard)
+
+
+def _cleanup_trial_rows(user_id: str) -> None:
+    from sqlalchemy import text
+
+    from app.db import get_admin_engine
+
+    tables = (
+        "interview_turn", "interview_session", "match_report", "resume_asset",
+        "conversation_session", "candidate_profile", "user_portrait",
+        "memory_history_boundary", "memory_note", "user_profile",
+        "user_profile_event", "tool_call_log", "agent_tool_config",
+        "user_memory_config", "pending_profile_update", "rag_collection_config",
+        "rag_import_task", "user_llm_usage",
+    )
+    try:
+        engine = get_admin_engine(os.environ["DATABASE_ADMIN_URL"])
+        with engine.begin() as conn:
+            for table in tables:
+                conn.execute(text(f"DELETE FROM {table} WHERE user_id = :uid"), {"uid": user_id})
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).warning("eval trial cleanup failed for %s", user_id)
 
 
 def retrieve(query):
@@ -97,9 +132,12 @@ def visible_resume(payload):
 
 async def chat(case, stream):
     import asyncio
+    from uuid import uuid4
 
     import httpx
 
+    from app.auth.deps import get_current_user, make_current_user_override
+    from app.auth.security import CurrentUser
     from app.main import app
 
     # Bound ASGI loop wake-up latency on hosts without socketpair notifications.
@@ -112,13 +150,24 @@ async def chat(case, stream):
     from app.agent.multi_agent.orchestrator import MultiAgentOrchestrator
     from app.backend_store import get_backend_store
 
+    run_user_id = str(uuid4())
+    eval_user = CurrentUser(
+        id=run_user_id,
+        username="eval_runner",
+        display_name="eval_runner",
+        role="user",
+        token_version=1,
+        daily_llm_call_quota=-1,
+        daily_token_quota=-1,
+    )
     store = get_backend_store()
-    if store.db_path.parent != Path.cwd():
+    if "jobagent_eval" not in store.database_url:
         raise RuntimeError("unexpected evaluation database")
+    app.dependency_overrides[get_current_user] = make_current_user_override(eval_user)
     roles = [case["role"]] if case["role"] else []
     for name in case.get("disabled", []):
-        store.set_agent_tool_enabled(tool_name=name, enabled=False)
-    store.save_user_profile({"careerGoals": {"targetRoles": roles}})
+        store.set_agent_tool_enabled(tool_name=name, enabled=False, user_id=run_user_id)
+    store.save_user_profile({"careerGoals": {"targetRoles": roles}}, user_id=run_user_id)
     calls, stages, turns = [], [], []
     execute = ChatToolRuntime.execute_events
     collect = MultiAgentOrchestrator._collect_stage
@@ -155,63 +204,67 @@ async def chat(case, stream):
         entry["status"] = result.status
         return result
 
-    with (
-        patch.object(ChatToolRuntime, "execute_events", capture),
-        patch.object(MultiAgentOrchestrator, "_collect_stage", stage),
-    ):
-        async with httpx.AsyncClient(
+    try:
+        with (
+            patch.object(ChatToolRuntime, "execute_events", capture),
+            patch.object(MultiAgentOrchestrator, "_collect_stage", stage),
+        ):
+            async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://testserver"
-        ) as client:
-            sid = None
-            for i, message in enumerate(case["turns"]):
-                if case["fresh_last"] and i == len(case["turns"]) - 1:
-                    sid = None
-                body = {
-                    "message": message,
-                    "sessionId": sid,
-                    "resumeText": case["resume"] if i == 0 and case["resume"] else None,
-                }
-                zone = timezone(timedelta(hours=8))
-                clock_start = datetime.now(zone)
-                response = await client.post(
-                    "/api/chat" + ("/stream" if stream else ""), json=body
-                )
-                response.raise_for_status()
-                if stream:
-                    data = [json.loads(line) for line in response.text.splitlines()]
-                    payload = data[-1]["result"]
-                else:
-                    payload = response.json()
-                sid = payload["sessionId"]
-                ctx = store.get_conversation(sid)["context"]
-                matches = (payload.get("match") or {}).get("matches") or []
-                turns.append(
-                    {
-                        "clock": [
-                            clock_start.isoformat(),
-                            datetime.now(zone).isoformat(),
-                        ],
-                        "text": payload["message"],
-                        "resume_card": visible_resume(payload)
-                        if case["suite"] == "generation"
-                        else None,
-                        "action": bool(payload["actions"]),
-                        "match": bool(matches),
-                        "first_title": (matches[0].get("job") or {}).get("title")
-                        if matches
-                        else None,
-                        "action_types": [
-                            x.get("actionType") for x in payload["actions"]
-                        ],
-                        "resume": bool(payload["resume"]),
-                        "target": ctx.get("working_memory", {}).get("targetRole", ""),
-                        "roles": store.read_user_profile()["careerGoals"][
-                            "targetRoles"
-                        ],
-                        "warnings": payload.get("warnings", []),
+                ) as client:
+                sid = None
+                for i, message in enumerate(case["turns"]):
+                    if case["fresh_last"] and i == len(case["turns"]) - 1:
+                        sid = None
+                    body = {
+                        "message": message,
+                        "sessionId": sid,
+                        "resumeText": case["resume"] if i == 0 and case["resume"] else None,
                     }
-                )
-    heartbeat.cancel()
+                    zone = timezone(timedelta(hours=8))
+                    clock_start = datetime.now(zone)
+                    response = await client.post(
+                        "/api/chat" + ("/stream" if stream else ""), json=body
+                    )
+                    response.raise_for_status()
+                    if stream:
+                        data = [json.loads(line) for line in response.text.splitlines()]
+                        payload = data[-1]["result"]
+                    else:
+                        payload = response.json()
+                    sid = payload["sessionId"]
+                    ctx = store.get_conversation(sid, user_id=run_user_id)["context"]
+                    matches = (payload.get("match") or {}).get("matches") or []
+                    turns.append(
+                        {
+                            "clock": [
+                                clock_start.isoformat(),
+                                datetime.now(zone).isoformat(),
+                            ],
+                            "text": payload["message"],
+                            "resume_card": visible_resume(payload)
+                            if case["suite"] == "generation"
+                            else None,
+                            "action": bool(payload["actions"]),
+                            "match": bool(matches),
+                            "first_title": (matches[0].get("job") or {}).get("title")
+                            if matches
+                            else None,
+                            "action_types": [
+                                x.get("actionType") for x in payload["actions"]
+                            ],
+                            "resume": bool(payload["resume"]),
+                            "target": ctx.get("working_memory", {}).get("targetRole", ""),
+                            "roles": store.read_user_profile(user_id=run_user_id)["careerGoals"][
+                                "targetRoles"
+                            ],
+                            "warnings": payload.get("warnings", []),
+                        }
+                    )
+    finally:
+        heartbeat.cancel()
+        app.dependency_overrides.pop(get_current_user, None)
+        _cleanup_trial_rows(run_user_id)
     return {"turns": turns, "calls": calls, "stages": stages}
 
 

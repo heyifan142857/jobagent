@@ -34,16 +34,30 @@ wait_for_http() {
 trap cleanup EXIT
 
 cd "$AGENT_DIR"
-"$PYTHON_BIN" -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip >/dev/null
-python -m pip install -r requirements.txt >/dev/null
+if [ ! -x .venv/bin/python ]; then
+  "$PYTHON_BIN" -m venv .venv
+  source .venv/bin/activate
+  python -m pip install --upgrade pip >/dev/null
+  python -m pip install -r requirements.txt >/dev/null
+else
+  source .venv/bin/activate
+fi
+
+export DATABASE_URL="${DATABASE_URL:-postgresql+psycopg://jobagent_app:jobagent_app_pw@127.0.0.1:15432/jobagent}"
+export DATABASE_ADMIN_URL="${DATABASE_ADMIN_URL:-postgresql+psycopg://jobagent_owner:jobagent_owner_pw@127.0.0.1:15432/jobagent}"
+python -m alembic -c alembic.ini upgrade head >/dev/null
+
 python -m uvicorn app.main:app --host 127.0.0.1 --port "$SMOKE_PORT" >"$TMP_DIR/agent.log" 2>&1 &
 AGENT_PID=$!
 
 wait_for_http "http://127.0.0.1:$SMOKE_PORT/health" 60
-wait_for_http "http://127.0.0.1:$SMOKE_PORT/api/workflows/overview" 60
-curl -fsS "http://127.0.0.1:$SMOKE_PORT/api/jobs/search?q=python" >/dev/null
+
+SMOKE_USER="smoke_$(date +%s)_$RANDOM"
+curl -fsS -c "$TMP_DIR/cookies.txt" -X POST "http://127.0.0.1:$SMOKE_PORT/api/auth/register" \
+  -H 'Content-Type: application/json' \
+  -d "{\"username\":\"$SMOKE_USER\",\"password\":\"SmokePass123!\"}" >/dev/null
+curl -fsS -b "$TMP_DIR/cookies.txt" "http://127.0.0.1:$SMOKE_PORT/api/workflows/overview" >/dev/null
+curl -fsS -b "$TMP_DIR/cookies.txt" "http://127.0.0.1:$SMOKE_PORT/api/jobs/search?q=python" >/dev/null
 
 echo
 echo "Smoke test passed."

@@ -8,6 +8,7 @@ from urllib.parse import urlparse, urlunparse
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from .config import get_settings
+from .quota import check_llm_quota, record_llm_usage
 
 
 def _redact_url_credentials(url: str | None) -> str:
@@ -34,6 +35,27 @@ except Exception:  # pragma: no cover
     ChatOpenAI = None
 
 logger = logging.getLogger(__name__)
+
+
+def _extract_usage_tokens(response, *, fallback_input: str = "", fallback_output_chars: int = 0) -> tuple[int, int]:
+    usage = getattr(response, "usage_metadata", None) if response is not None else None
+    if isinstance(usage, dict) and (usage.get("input_tokens") is not None or usage.get("output_tokens") is not None):
+        return int(usage.get("input_tokens") or 0), int(usage.get("output_tokens") or 0)
+    meta = getattr(response, "response_metadata", None) if response is not None else None
+    token_usage = (meta or {}).get("token_usage") if isinstance(meta, dict) else None
+    if isinstance(token_usage, dict) and token_usage.get("prompt_tokens") is not None:
+        return int(token_usage.get("prompt_tokens") or 0), int(token_usage.get("completion_tokens") or 0)
+    est_in = max(1, len(fallback_input or "") // 4) if fallback_input else 0
+    est_out = max(1, int(fallback_output_chars) // 4) if fallback_output_chars else 0
+    return est_in, est_out
+
+
+def _record_response_usage(uid: str | None, messages: list, response, content: str) -> None:
+    if uid is None:
+        return
+    raw_in = "".join(str(getattr(m, "content", "")) for m in messages)
+    pt, ct = _extract_usage_tokens(response, fallback_input=raw_in, fallback_output_chars=len(content or ""))
+    record_llm_usage(uid, pt, ct)
 
 
 @dataclass(frozen=True)
@@ -212,9 +234,11 @@ class NarrativeEngine:
             SystemMessage(content=system_message),
             HumanMessage(content=human_message),
         ]
+        uid, _, _ = check_llm_quota()
         try:
             logger.debug("llm.render.start systemChars=%s humanChars=%s", len(system_message), len(human_message))
             response = self._llm.invoke(messages)
+            _record_response_usage(uid, messages, response, self._serialize_content(getattr(response, "content", "") or ""))
             content = self._serialize_content(response.content)
             if self._consecutive_failures > 0:
                 prev = self._consecutive_failures
@@ -248,15 +272,21 @@ class NarrativeEngine:
             SystemMessage(content=system_message),
             HumanMessage(content=human_message),
         ]
+        uid, _, _ = check_llm_quota()
         emitted_chars = 0
+        final_chunk = None
         try:
             logger.debug("llm.render_stream.start systemChars=%s humanChars=%s", len(system_message), len(human_message))
             for chunk in self._llm.stream(messages):
+                final_chunk = chunk
                 content = self._serialize_stream_content(getattr(chunk, "content", ""))
                 if not content:
                     continue
                 emitted_chars += len(content)
                 yield content
+            if uid is not None:
+                pt, ct = _extract_usage_tokens(final_chunk, fallback_input=system_message + human_message, fallback_output_chars=emitted_chars)
+                record_llm_usage(uid, pt, ct)
             if self._consecutive_failures > 0:
                 prev = self._consecutive_failures
                 self._consecutive_failures = 0

@@ -1,74 +1,54 @@
 from __future__ import annotations
 
 import argparse
-import sqlite3
-from pathlib import Path
+import os
+
+import psycopg
 
 TABLES = [
-    "tool_call_log",
+    "memory_note",
+    "memory_history_boundary",
+    "pending_profile_update",
     "user_profile_event",
     "user_profile",
     "user_portrait",
-    "resume_asset",
-    "conversation_session",
-    "interview_turn",
-    "interview_session",
-    "match_report",
-    "candidate_profile",
+    "tool_call_log",
+    "agent_tool_config",
+    "user_memory_config",
 ]
 
 
-def _connect(db_path: Path) -> sqlite3.Connection:
-    connection = sqlite3.connect(db_path)
-    connection.row_factory = sqlite3.Row
-    return connection
-
-
-def clear_tables(db_path: Path) -> None:
-    with _connect(db_path) as connection:
-        for table in TABLES:
-            try:
-                connection.execute(f"delete from {table}")
-            except sqlite3.OperationalError:
-                continue
-        connection.commit()
-
-
-def drop_database_file(db_path: Path) -> None:
-    if db_path.exists():
-        db_path.unlink()
-    for suffix in ("-wal", "-shm"):
-        sidecar = Path(str(db_path) + suffix)
-        if sidecar.exists():
-            sidecar.unlink()
+def _dsn() -> str:
+    url = os.environ.get(
+        "DATABASE_ADMIN_URL",
+        "postgresql+psycopg://jobagent_owner:jobagent_owner_pw@127.0.0.1:15432/jobagent",
+    )
+    return url.replace("postgresql+psycopg://", "postgresql://", 1)
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Clear JobAgent SQLite database data.")
-    parser.add_argument("--db", type=Path, default=Path("agent-service") / "jobagent-python.db", help="SQLite database path.")
-    parser.add_argument("--drop-file", action="store_true", help="Delete the database file instead of truncating tables.")
+    parser = argparse.ArgumentParser(description="Clear JobAgent PostgreSQL memory/profile tables.")
+    parser.add_argument("--dsn", default=None, help="PostgreSQL DSN (defaults to DATABASE_ADMIN_URL).")
+    parser.add_argument("--user-id", default=None, help="Only clear memory rows belonging to one user_id.")
     parser.add_argument("--yes", action="store_true", help="Skip confirmation prompt.")
     args = parser.parse_args()
 
-    db_path = args.db.resolve()
-    if not db_path.exists():
-        print(f"Database not found: {db_path}")
-        return 1
-
-    print(f"Target database: {db_path}")
+    dsn = args.dsn or _dsn()
+    scope = f"user_id = {args.user_id}" if args.user_id else "ALL users"
+    print(f"Target DSN: {dsn.split('@')[-1]} | scope: {scope}")
     if not args.yes:
-        answer = input("This will erase data. Type YES to continue: ").strip()
+        answer = input("This will erase memory data. Type YES to continue: ").strip()
         if answer != "YES":
             print("Cancelled.")
             return 0
 
-    if args.drop_file:
-        drop_database_file(db_path)
-        print("Database file deleted.")
-    else:
-        clear_tables(db_path)
-        print("Database tables cleared.")
-
+    with psycopg.connect(dsn) as conn, conn.transaction():
+        for table in TABLES:
+            if args.user_id:
+                conn.execute(f"DELETE FROM {table} WHERE user_id = %s", (args.user_id,))
+            else:
+                conn.execute(f"TRUNCATE {table} RESTART IDENTITY CASCADE")
+    print("Database memory tables cleared.")
     return 0
 
 
