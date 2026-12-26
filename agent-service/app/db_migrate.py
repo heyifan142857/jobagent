@@ -48,7 +48,7 @@ def ensure_pg_ready(admin_database_url: str, app_password: str) -> None:
             conn.exec_driver_sql(
                 f"DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'jobagent_app') THEN "
                 f"CREATE ROLE jobagent_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD {escaped_pw}; "
-                f"ELSE ALTER ROLE jobagent_app LOGIN PASSWORD {escaped_pw}; END IF; END $$;"
+                "END IF; END $$;"
             )
     finally:
         engine.dispose()

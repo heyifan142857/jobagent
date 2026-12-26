@@ -103,7 +103,7 @@ def test_delete_all_conversations(client, tmp_path, monkeypatch):
     monkeypatch.setattr(backend_store, "_store", store)
     ids = [store.create_conversation({}) for _ in range(35)]
     store.archive_conversation(ids[0])
-    with store._connect() as db:
+    with store._connect("default-user") as db:
         db.execute("update conversation_session set pinned_at = current_timestamp where id = ?", (ids[1],))
         db.execute("insert into user_portrait(session_id) values (?)", (ids[0],))
         db.execute("insert into resume_asset(session_id) values (?)", (ids[0],))
@@ -112,7 +112,7 @@ def test_delete_all_conversations(client, tmp_path, monkeypatch):
     assert client.delete("/api/chat/sessions").json() == {"deletedCount": 35}
     assert store.list_conversations(include_archived=True) == []
     assert client.delete("/api/chat/sessions").json() == {"deletedCount": 0}
-    with store._connect() as db:
+    with store._connect("default-user") as db:
         assert db.execute("select count(*) from user_portrait").fetchone()[0] == 0
         assert db.execute("select session_id from resume_asset").fetchone()[0] is None
         assert [tuple(r) for r in db.execute("select conversation_session_id,status from interview_session order by id")] == [
@@ -139,7 +139,7 @@ def test_delete_all_rolls_back_related_updates(tmp_path, monkeypatch):
         with pytest.raises(SQLAlchemyError, match="failed delete"):
             store.delete_all_conversations()
         assert store.get_conversation(session_id)
-        with store._connect() as db:
+        with store._connect("default-user") as db:
             assert db.execute("select session_id from resume_asset").fetchone()[0] == session_id
     finally:
         with store._connect_admin() as db:

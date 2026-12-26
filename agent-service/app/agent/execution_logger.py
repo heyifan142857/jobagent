@@ -63,10 +63,21 @@ class AgentExecutionLogger:
             data=data,
         )
         self._buffer.append(entry)
+        # Keep raw values in the per-request buffer only. Persist diagnostics by allowlist.
+        allowed = {"tool", "status", "phase", "activeStage", "failureCode", "stageStatus",
+                   "durationMs", "lockWaitMs", "total_steps", "success", "stageId", "sessionId"}
+        from ..logging_config import redact_sensitive
+
+        data = {
+            key: redact_sensitive(value) if isinstance(value, str) else value
+            for key, value in data.items()
+            if key in allowed and isinstance(value, (str, int, float, bool))
+        }
+        entry = ExecutionLogEntry(entry.timestamp, redact_sensitive(self.task_id), stage, data)
         # 同时输出到标准日志，便于开发期查看
         logger.debug(
             "agent.execution task_id=%s stage=%s data=%s",
-            self.task_id,
+            entry.task_id,
             stage,
             json.dumps(data, ensure_ascii=False, default=str),
         )

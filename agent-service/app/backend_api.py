@@ -874,7 +874,7 @@ def _apply_interview_profile_updates(
         return []
     store = get_backend_store()
     profile_write_enabled = store.is_profile_write_enabled()
-    user_id = "default-user"
+    user_id = _memory_owner(None)
     if conversation_session_id:
         snapshot = store.load_memory_snapshot(session_id=conversation_session_id)
         if not snapshot["conversation"] or not snapshot["profileWriteEnabled"]:

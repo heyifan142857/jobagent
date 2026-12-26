@@ -68,20 +68,22 @@ Alembic 配置位于 `agent-service/alembic/`，连接串取 `DATABASE_ADMIN_URL
 3. **批量删除只影响自己**：`DELETE /api/chat/sessions` 和 `DELETE /api/resumes` 只清理当前账号的行和关联关系；关联子操作在同一事务内按 `user_id` 约束。
 4. **记忆接口去 sessionId 越权**：`_memory_owner(session_id)` 只查询当前用户可见的会话，别人 `sessionId` 返回 404；无 `sessionId` 时使用当前登录账号 UUID。
 5. **画像与跨会话记忆绑定账号 UUID**：`load_memory_snapshot` 在真实账号（非 `default-user`）下直接以账号 UUID 作为 `userProfile.userId` 与记忆归属键，同名简历不会跨账号共享画像；`conversation_session.user_id` 和 context 中的 `account_user_id` 供后台流程找回所属账号。
-6. **PostgreSQL RLS**：18 张用户表开启 `ENABLE` 与 `FORCE ROW LEVEL SECURITY`。策略允许条件为事务内 `app.bypass_rls = 'true'` 或 `user_id = app.user_id`。Store 每次开启事务都会通过 `set_config(..., true)` 设置这两个 GUC；直接用 `jobagent_app` 连库而不设置 GUC 时查询结果为 0 行、写入被策略拒绝。
-   - 画像子键类表在 `default-user` 本地模式下行 `user_id` 是姓名子键，Store 对这类嵌套画像操作显式使用 `bypass=True` 事务标记（支持嵌套恢复原 GUC），SQL 仍严格带 `WHERE user_id = :profile_key`；真实登录账号模式下画像 `user_id` 本身就是账号 UUID。
+6. **PostgreSQL RLS**。迁移 `0002_strict_rls` 将 18 张表的读写策略统一为 `user_id = NULLIF(current_setting('app.user_id', true), '')`。普通事务缺失归属或与请求账号冲突时抛出 `PermissionError`。事务结束后连接池可安全复用，旧的 `app.bypass_rls` 标记不再授予访问权。维护连接只能从请求之外显式开启。
+   - RLS 防止遗漏行过滤条件。应用负责验证登录身份并绑定事务，数据库信任服务设置的用户 ID。业务账号凭据只供服务使用。
+   - 本地历史数据以 `person:*` 保存个人画像，以 `default-user` 保存会话。清空旧档案时，在同一事务内按这两个键分别处理画像和会话，按档案标识筛选缓存。真实登录账号始终使用账号 UUID。
 7. **密码/令牌撤销**：改密或 `POST /api/auth/logout-all` 会使 `token_version + 1`，所有旧 JWT 立即 401；普通 `POST /api/auth/logout` 清除浏览器 Cookie。
 
 ## 6. RAG 与上传隔离
 
 - **公共知识库**：`settings.rag_default_collection`（默认 `creference`）为共享只读库，所有登录用户可读、可按自己的配置开关；只有 `role == 'admin'` 才能导入/重建、修改元数据或删除它（普通用户调用返回 403）。
 - **用户私有知识库**：真实登录账号导入的非公共 collection，物理 Chroma 名称为 `u_<user_uuid_hex>__<逻辑名>`；列表只返回公共库和自己前缀的私有库，对外接口展示逻辑名。开关配置以逻辑名存 `(user_id, collection_name)`。`search_knowledge` 查询前将逻辑名映射回物理名，后台导入任务显式携带 `user_id` 和逻辑名。
-- **上传任务查询**：`upload_tasks` 记录任务 `owner_id`（默认取请求 contextvar），`GET /api/resumes/upload-status/{task_id}` 校验当前用户匹配，非本人任务返回 404；任务超过 2 小时自动清理。无账号 `user_id` 的 legacy 非登录模式仍按原行为读取（在线接口已全部强制登录）。
+- **上传任务查询**：`upload_tasks` 记录任务 `owner_id`（默认取请求 contextvar），`GET /api/resumes/upload-status/{task_id}` 校验当前用户匹配，非本人任务返回 404；任务超过 2 小时自动清理。缺少所有者或查询人身份时拒绝读取。
 
 ## 7. 模型配额与日志脱敏
 
-- **按账号配额**：所有 LLM 请求汇聚在 `NarrativeEngine.render` / `render_stream`。调用前 `check_llm_quota()` 查询 `users` 配额（默认取 `LLM_DAILY_CALL_QUOTA=1000`、`LLM_DAILY_TOKEN_QUOTA=5000000`，用户列非空时优先，`-1` 或 `admin` 角色豁免阻断），达上限抛 `LlmQuotaExceeded`（HTTP 429）且**不会调用模型**。
-- 调用后 `record_llm_usage()` 读取 `usage_metadata`（缺失时按字符数估算）原子累加到 `user_llm_usage(user_id, usage_date)`；计量异常只记告警不影响正常回答。评测器使用不入库 `users` 的临时 UUID 账号，不受默认配额干扰。
+- **按账号配额**。普通与流式请求均先调用 `reserve_llm_call()`。PostgreSQL 对同一用户和日期的 UPSERT 串行计数，超额事务回滚并抛出 `LlmQuotaExceeded`。预占完成后释放数据库连接，再发起模型请求。用户配置优先，未配置时使用全局默认值。管理员与额度为 -1 的项目免于限制。
+- **结算语义**。调用在首次响应前失败时返还次数，已收到响应的请求保留次数。流式中断按已收到的用量结算，缺失时按字符估算。同一预占对象重复结算只生效一次，跨日结算归入预占日。进程异常退出时未结算的预占仍计入当日次数。Token 阈值依据已结算用量判断，已在执行的请求可能使实际消耗超出阈值。
+- **执行日志**。Agent 的 JSONL 文件与调试日志只保留允许的诊断字段，省略用户输入、模型回复、工具参数和记忆正文。请求内存缓冲保留原有接口，历史文件不会自动改写。
 - **日志脱敏**：`RedactingFormatter` 对最终日志行（含异常栈）统一正则脱敏手机号、邮箱、JWT、`Authorization`、密码字段、数据库 URL 密码和身份证长号。
 - **错误响应收敛**：业务 `ProfileConflict` 等原有异常映射不变；SQLAlchemy `IntegrityError` → 409 通用文案、`OperationalError` → 503 通用文案、未捕获异常 → 500 通用文案，不再暴露 SQL、文件路径或内部提示词；NDJSON 流式错误事件同样经 `public_error_message` 过滤。
 - 默认配额未限制未认证 `default-user` 本地调用（因为接口本身要求登录）；如需给特定用户调整额度，更新 `users.daily_llm_call_quota` 或在 `.env` 调整全局默认。
@@ -124,3 +126,26 @@ Alembic 配置位于 `agent-service/alembic/`，连接串取 `DATABASE_ADMIN_URL
 | `LLM_DAILY_CALL_QUOTA` | `1000` | 每账号默认每日 LLM 调用次数（`-1` 不限） |
 | `LLM_DAILY_TOKEN_QUOTA` | `5000000` | 每账号默认每日 Token 总量（`-1` 不限） |
 | `ENABLE_LEGACY_AGENT_ROUTES` | `true` | `/agent/*` 直连接口开关，开启时同样要求 JWT |
+
+
+## 本地双用户验收
+
+在仓库根目录运行以下命令，使用默认 Docker 开发配置和已安装后端依赖的 Python 环境。
+
+```bash
+docker compose up -d postgres
+agent-service/.venv/bin/python scripts/demo_isolation.py
+```
+
+脚本新建随机命名的 `jobagent_demo_<uuid>`，执行 Alembic 迁移和测试，正常结束或测试失败时删除本次创建的数据库。结果保存在 `agent-service/logs/isolation-demo.xml`。强制终止进程可能留下临时库。开发库与评测库均不参与演示。
+
+| 演示场景 | 预期结果 |
+| --- | --- |
+| 两个 JWT 账号各自创建会话、简历和面试 | 跨账号访问失败，批量删除只影响发起人 |
+| 同一数据库连接和工作线程先后处理 A、B | 无残留身份，缺少归属或嵌套换人时拒绝执行 |
+| 两个账号的私有库都叫 private | 知识库目录、召回片段和画像只包含本账号标记 |
+| 剩一次额度，首个请求阻塞时再提交四次 | 只有首次请求进入模型，其他请求被拒绝 |
+| 失败、半途关闭流、重复结算 | 首次响应前失败返还次数，中断保留用量，无重复记账 |
+| 写入合成简历和手机号 | 执行日志保留工具名，省略敏感内容 |
+
+验收使用真实 PostgreSQL、FastAPI 测试客户端、模拟模型和模拟向量检索结果。独立运行后端全量测试使用 `jobagent_test`，会清理该测试库。评测框架回归使用 `jobagent_eval` 和 `requirements-eval.lock`，不依赖生产模型密钥。

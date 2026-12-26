@@ -16,7 +16,7 @@ from ..config import Settings, get_settings
 from ..web_fetch import fetch_webpage
 from .chunking import chunk_documents
 from .embeddings import SiliconFlowEmbeddingProvider
-from .management import DEFAULT_USER_ID
+from .management import owner_scope, physical_collection_name
 from .store import ChromaKnowledgeStore
 from .types import SourceDocument
 
@@ -97,10 +97,12 @@ def run_rag_import_task(
 ) -> dict[str, Any] | None:
     settings = settings or get_settings()
     backend = backend_store or get_backend_store()
-    logical_name = logical_collection_name or collection_name
-    from ..db import request_user_id_var
-    user_id = user_id or request_user_id_var.get() or DEFAULT_USER_ID
-    collection_name = validate_collection_name(collection_name)
+    user_id = owner_scope(user_id)
+    logical_name = validate_collection_name(logical_collection_name or collection_name)
+    expected = physical_collection_name(logical_name, user_id, settings=settings)
+    if logical_collection_name is not None and collection_name != expected:
+        raise PermissionError("Collection does not match import owner")
+    collection_name = expected
     topics = normalize_topics(topics or [])
     documents: list[SourceDocument] = []
     processed_items = 0
@@ -110,14 +112,16 @@ def run_rag_import_task(
         if not (settings.siliconflow_api_key or "").strip():
             raise RuntimeError("SILICONFLOW_API_KEY is not configured. Configure it before importing a RAG database.")
 
-        backend.update_rag_import_task(task_id, status="running", error="")
+        task = backend.update_rag_import_task(task_id, user_id=user_id, status="running", error="")
+        if task is None:
+            return None
 
         if source_type == "upload":
             for item in files or []:
                 documents.append(_source_document_from_file(item, collection_name=collection_name))
                 processed_items += 1
                 backend.update_rag_import_task(
-                    task_id,
+                    task_id, user_id=user_id,
                     processed_items=processed_items,
                     document_count=len(documents),
                 )
@@ -126,7 +130,7 @@ def run_rag_import_task(
                 documents.append(_source_document_from_url(url, collection_name=collection_name, fetcher=webpage_fetcher, settings=settings))
                 processed_items += 1
                 backend.update_rag_import_task(
-                    task_id,
+                    task_id, user_id=user_id,
                     processed_items=processed_items,
                     document_count=len(documents),
                 )
@@ -154,7 +158,7 @@ def run_rag_import_task(
             batch = chunks[start:start + batch_size]
             embeddings = provider.embed_texts([chunk.text for chunk in batch])
             chunk_count += store.upsert_chunks(collection_name, batch, embeddings, batch_size=batch_size)
-            backend.update_rag_import_task(task_id, chunk_count=chunk_count)
+            backend.update_rag_import_task(task_id, user_id=user_id, chunk_count=chunk_count)
 
         collection_metadata = {
             "kind": "jobagent_rag",
@@ -167,7 +171,7 @@ def run_rag_import_task(
             store.set_collection_metadata(collection_name, collection_metadata)
         backend.set_rag_collection_enabled(collection_name=logical_name, enabled=True, user_id=user_id)
         return backend.update_rag_import_task(
-            task_id,
+            task_id, user_id=user_id,
             status="succeeded",
             processed_items=processed_items,
             document_count=len(documents),
@@ -176,7 +180,7 @@ def run_rag_import_task(
         )
     except Exception as exc:
         return backend.update_rag_import_task(
-            task_id,
+            task_id, user_id=user_id,
             status="failed",
             processed_items=processed_items,
             document_count=len(documents),

@@ -71,16 +71,26 @@ def session_scope(
     admin: bool = False,
 ) -> Iterator[Any]:
     """Open a short transaction bound to one user for RLS (`SET LOCAL app.user_id`)."""
+    if admin:
+        if request_user_id_var.get() is not None or engine is not None or user_id is not None:
+            raise PermissionError("Maintenance requires a separate admin connection")
+    else:
+        require_owner(user_id)
     eng = engine or (get_admin_engine() if admin else get_engine())
-    with eng.connect() as conn:
-        with conn.begin():
-            effective_uid = "" if user_id is None else str(user_id)
-            bypass = "true" if (admin or user_id is None) else "false"
-            conn.execute(
-                text("select set_config('app.user_id', :uid, true), set_config('app.bypass_rls', :bypass, true)"),
-                {"uid": effective_uid, "bypass": bypass},
-            )
-            yield conn
+    with eng.begin() as conn:
+        conn.execute(
+            text("select set_config('app.user_id', :uid, true)"),
+            {"uid": str(user_id or "")},
+        )
+        yield conn
+
+
+def require_owner(user_id: str | None) -> None:
+    current = request_user_id_var.get()
+    if not user_id or not str(user_id).strip():
+        raise PermissionError("Missing transaction owner")
+    if current and current != DEFAULT_LOCAL_USER_ID and str(user_id) != current:
+        raise PermissionError("Transaction owner differs from authenticated user")
 
 
 def close_engines() -> None:

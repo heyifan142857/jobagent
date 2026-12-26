@@ -1,5 +1,6 @@
 import os
 import socket
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -46,6 +47,15 @@ def pg_test_schema_setup():
     from app.db_migrate import ensure_pg_ready
 
     admin_url = os.environ["DATABASE_ADMIN_URL"]
+    from sqlalchemy.engine import make_url
+
+    db = make_url(admin_url).database or ""
+    if db != "jobagent_test" and not re.fullmatch(r"jobagent_demo_[0-9a-f]{32}", db):
+        raise RuntimeError("Tests require an isolated database")
+    for key in ("DATABASE_ADMIN_URL", "DATABASE_URL"):
+        url = make_url(os.environ[key])
+        if url.database != db or url.host != "127.0.0.1" or url.port != 15432 or url.query:
+            raise RuntimeError("Tests require matching local test database URLs")
     ensure_pg_ready(admin_url, "jobagent_app_pw")
     engine = get_admin_engine(admin_url)
     with engine.begin() as conn:
@@ -57,11 +67,6 @@ def pg_test_schema_setup():
 
 @pytest.fixture(autouse=True)
 def pg_clean_database(monkeypatch, pg_test_schema_setup):
-    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://jobagent_app:jobagent_app_pw@127.0.0.1:15432/jobagent_test")
-    monkeypatch.setenv(
-        "DATABASE_ADMIN_URL",
-        "postgresql+psycopg://jobagent_owner:jobagent_owner_pw@127.0.0.1:15432/jobagent_test",
-    )
     from app import backend_store
     from app.config import get_settings
     from app.db import get_admin_engine

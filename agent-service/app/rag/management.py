@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from ..backend_store import get_backend_store
@@ -8,12 +9,15 @@ from .store import ChromaKnowledgeStore
 
 
 DEFAULT_USER_ID = "default-user"
+_PRIVATE_PREFIX = re.compile(r"^u_[0-9a-f]{32}__")
 
 
 def owner_scope(user_id: str | None = None) -> str:
-    from ..db import request_user_id_var
+    from ..db import request_user_id_var, require_owner
 
-    return str(user_id) if user_id is not None else (request_user_id_var.get() or DEFAULT_USER_ID)
+    owner = str(user_id) if user_id is not None else (request_user_id_var.get() or DEFAULT_USER_ID)
+    require_owner(owner)
+    return owner
 
 
 def owner_token(owner: str) -> str:
@@ -35,6 +39,8 @@ def physical_collection_name(logical_name: str, user_id: str | None = None, *, s
     settings = settings or get_settings()
     owner = owner_scope(user_id)
     logical_name = str(logical_name or "").strip()
+    if owner == DEFAULT_USER_ID and _PRIVATE_PREFIX.match(logical_name):
+        raise PermissionError("Reserved private collection namespace")
     if is_public_collection(logical_name, settings) or owner == DEFAULT_USER_ID:
         return logical_name
     return f"u_{owner_token(owner)}__{logical_name}"
@@ -57,7 +63,10 @@ def list_managed_rag_collections(
     knowledge_store = store or ChromaKnowledgeStore(settings)
     collections = knowledge_store.list_collections()
     if owner == DEFAULT_USER_ID:
-        return [_collection_info(item, config, settings) for item in collections]
+        return [
+            _collection_info(item, config, settings) for item in collections
+            if not _PRIVATE_PREFIX.match(str(item.get("name") or ""))
+        ]
     prefix = f"u_{owner_token(owner)}__"
     out: list[dict[str, Any]] = []
     for item in collections:

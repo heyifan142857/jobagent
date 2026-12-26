@@ -48,13 +48,11 @@ def complete_upload_task(
 
 def get_upload_task(task_id: str, *, user_id: str | None = None) -> dict[str, Any] | None:
     with _lock:
-        if task_id in _owners:
-            owner = _owners[task_id]
-            if owner is not None and user_id is not None and owner != str(user_id):
-                return None
-            if time.time() - float((_tasks.get(task_id) or {}).get("updatedAt") or 0) > 7200:
-                _tasks.pop(task_id, None)
-                _owners.pop(task_id, None)
-                return None
+        if not user_id or _owners.get(task_id) != str(user_id):
+            return None
+        if time.time() - float((_tasks.get(task_id) or {}).get("updatedAt") or 0) > 7200:
+            _tasks.pop(task_id, None)
+            _owners.pop(task_id, None)
+            return None
         row = _tasks.get(task_id)
         return dict(row) if row else None

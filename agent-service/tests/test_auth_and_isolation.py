@@ -206,8 +206,10 @@ def test_rls_blocks_cross_user_and_unset_context():
             {"u": uid_b},
         )
 
-    dsn = "host=127.0.0.1 port=15432 user=jobagent_app password=jobagent_app_pw dbname=jobagent_test"
-    with psycopg.connect(dsn) as conn:
+    from app.db import get_engine
+
+    with get_engine().connect() as pooled:
+        conn = pooled.connection.driver_connection
         with conn.transaction():
             # No app.user_id set -> strict 0 rows under RLS
             assert conn.execute("select count(*) from conversation_session").fetchone()[0] == 0

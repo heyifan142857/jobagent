@@ -10,8 +10,6 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import text
-
 from .config import Settings, get_settings
 from .db import get_engine, request_user_id_var
 from .store_sql import RowProxy, StoreConnection, load_json
@@ -45,85 +43,46 @@ class BackendStore:
         self._local = threading.local()
 
     @contextmanager
-    def _tx(self, user_id: str | None = None, *, bypass: bool = False):
-        active: Any = getattr(self._local, "conn", None)
+    def _tx(self, user_id: str | None = None):
+        from .db import require_owner, session_scope
+
+        require_owner(user_id)
+        active = getattr(self._local, "conn", None)
         if active is not None:
-            prev_bypass = None
-            if bypass:
-                prev_bypass = active.execute(text("select current_setting('app.bypass_rls', true)")).scalar()
-                active.execute(text("select set_config('app.bypass_rls', 'true', true)"))
-            try:
-                yield StoreConnection(active)
-            finally:
-                if bypass:
-                    active.execute(
-                        text("select set_config('app.bypass_rls', :val, true)"),
-                        {"val": prev_bypass if prev_bypass is not None else "false"},
-                    )
+            if self._local.user_id != user_id:
+                raise PermissionError("Cannot change owner within a transaction")
+            yield StoreConnection(active)
             return
-        conn = self._engine.connect()
-        tx = conn.begin()
-        try:
-            uid = str(user_id) if user_id is not None else ""
-            bypass_val = "true" if (bypass or user_id is None) else "false"
-            conn.execute(
-                text("select set_config('app.user_id', :uid, true), set_config('app.bypass_rls', :bypass, true)"),
-                {"uid": uid, "bypass": bypass_val},
-            )
+        with session_scope(user_id, engine=self._engine) as conn:
             self._local.conn = conn
             self._local.user_id = user_id
-            yield StoreConnection(conn)
-            tx.commit()
-        except Exception:
-            if tx.is_active:
-                tx.rollback()
-            raise
-        finally:
-            self._local.conn = None
-            self._local.user_id = None
-            conn.close()
+            try:
+                yield StoreConnection(conn)
+            finally:
+                self._local.conn = None
+                self._local.user_id = None
 
     def _connect(self, user_id: str | None = None):
         return self._tx(user_id)
 
+    @contextmanager
     def _connect_admin(self):
-        from .db import get_admin_engine
+        from .db import session_scope
 
-        @contextmanager
-        def _run():
-            conn = get_admin_engine().connect()
-            tx = conn.begin()
-            try:
-                conn.execute(text("select set_config('app.bypass_rls', 'true', true)"))
-                yield StoreConnection(conn)
-                tx.commit()
-            except Exception:
-                if tx.is_active:
-                    tx.rollback()
-                raise
-            finally:
-                conn.close()
+        with session_scope(admin=True) as conn:
+            yield StoreConnection(conn)
 
-        return _run()
-
-    def chat_transaction(self, session_id: int | None, revision: int | None, *, user_id: str | None = None, bypass: bool = False):
+    def chat_transaction(self, session_id: int | None, revision: int | None, *, user_id: str | None = None):
         user_id = self._scope_uid(user_id)
         @contextmanager
         def _run():
-            with self._tx(user_id=user_id if session_id is not None else None, bypass=bypass or session_id is None) as db:
+            with self._tx(user_id) as db:
                 if session_id is not None:
-                    if user_id is not None:
-                        changed = db.execute(
-                            "update conversation_session set chat_revision = chat_revision + 1 "
-                            "where id = ? and user_id = ? and chat_revision = ?",
-                            (session_id, str(user_id), revision),
-                        )
-                    else:
-                        changed = db.execute(
-                            "update conversation_session set chat_revision = chat_revision + 1 "
-                            "where id = ? and chat_revision = ?",
-                            (session_id, revision),
-                        )
+                    changed = db.execute(
+                        "update conversation_session set chat_revision = chat_revision + 1 "
+                        "where id = ? and user_id = ? and chat_revision = ?",
+                        (session_id, user_id, revision),
+                    )
                     if changed.rowcount != 1:
                         raise ConversationConflict()
                 yield db
@@ -180,11 +139,8 @@ class BackendStore:
             return str(user_id)
         return request_user_id_var.get() or DEFAULT_USER_ID
 
-    def _scope_uid(self, user_id: str | None) -> str | None:
-        """Resolve scope for by-ID lookups: explicit arg > request context user > None (unscoped internal)."""
-        if user_id is not None:
-            return str(user_id)
-        return request_user_id_var.get()
+    def _scope_uid(self, user_id: str | None) -> str:
+        return self._request_uid(user_id)
 
     # ── per-user feature toggles ──────────────────────────────────────
 
@@ -500,7 +456,7 @@ class BackendStore:
         duration_ms: int,
         max_json_chars: int = 48000,
     ) -> None:
-        uid = str(user_id or DEFAULT_USER_ID)
+        uid = self._request_uid(user_id)
 
         def dumps_trunc(obj: Any) -> str | None:
             if obj is None:
@@ -1028,7 +984,7 @@ class BackendStore:
         uid = str(user_id)
         context_payload = dict(context)
         if uid != DEFAULT_USER_ID:
-            context_payload.setdefault("account_user_id", uid)
+            context_payload["account_user_id"] = uid
         summary = self._conversation_summary(context_payload)
         with self._tx(uid) as connection:
             row = connection.execute(
@@ -1449,7 +1405,7 @@ class BackendStore:
         return [trace]
 
     def memory_notes(self, user_id: str) -> list[dict[str, Any]]:
-        with self._tx(bypass=True) as db:
+        with self._tx(user_id) as db:
             rows = db.execute(
                 """select id, content, expires_at as expiresAt, updated_at as updatedAt
                    from memory_note where user_id = ? and
@@ -1467,7 +1423,7 @@ class BackendStore:
         expires_at: int | None,
     ) -> None:
         now = int(datetime.now(timezone.utc).timestamp())
-        with self._tx(bypass=True) as db:
+        with self._tx(user_id) as db:
             db.execute("delete from memory_note where user_id=? and expires_at<=?", (str(user_id), now))
             if note_id is None and content:
                 db.execute(
@@ -1486,7 +1442,7 @@ class BackendStore:
                 raise ProfileConflict("记忆已失效，请刷新后重试")
 
     def history_boundary(self, user_id: str) -> tuple[int, int]:
-        with self._tx(bypass=True) as db:
+        with self._tx(user_id) as db:
             row = db.execute(
                 "select conversation_id, interview_id from memory_history_boundary where user_id=?",
                 (str(user_id),),
@@ -1496,26 +1452,28 @@ class BackendStore:
     def clear_long_term_memory(self, user_id: str, *, owner_user_id: str | None = None) -> None:
         """Keep original chats, files, interviews, identity bindings and preferences."""
         uid = str(user_id)
-        with self.chat_transaction(None, None, user_id=owner_user_id) as db:
-            db.execute(
-                """insert into memory_history_boundary(user_id,conversation_id,interview_id)
-                   values (?, (select coalesce(max(id),0) from conversation_session),
-                              (select coalesce(max(id),0) from interview_session))
-                   on conflict(user_id) do update set conversation_id = excluded.conversation_id, interview_id = excluded.interview_id""",
-                (uid,),
-            )
+        legacy = uid.startswith("person:") and request_user_id_var.get() in (None, DEFAULT_USER_ID)
+        if owner_user_id is not None and owner_user_id != uid and not (legacy and owner_user_id == DEFAULT_USER_ID):
+            raise PermissionError("Invalid memory owner")
+        with self.chat_transaction(None, None, user_id=uid) as db:
             for table in ("memory_note", "pending_profile_update", "user_profile_event", "user_profile"):
                 db.execute(f"delete from {table} where user_id=?", (uid,))
             from .profile_identity import resolve_profile_user_id
 
-            conv_sql = "select id, user_id, context_json from conversation_session"
-            conv_params: tuple[Any, ...] = ()
-            if owner_user_id is not None:
-                conv_sql += " where user_id = ?"
-                conv_params = (str(owner_user_id),)
-            for row in db.execute(conv_sql, conv_params).fetchall():
+            # Legacy local profiles own notes under person:* but share local chat storage.
+            if legacy:
+                db.execute("select set_config('app.user_id', ?, true)", (DEFAULT_USER_ID,))
+            chat_owner = DEFAULT_USER_ID if legacy else uid
+            limits = db.execute(
+                "select (select coalesce(max(id),0) from conversation_session where user_id=?) as last_chat, "
+                "(select coalesce(max(id),0) from interview_session where user_id=?)",
+                (chat_owner, chat_owner),
+            ).fetchone()
+            for row in db.execute(
+                "select id, context_json from conversation_session where user_id=?", (chat_owner,)
+            ).fetchall():
                 ctx = load_json(row["context_json"], {}) or {}
-                belongs = str(row["user_id"]) == uid if owner_user_id is not None else (
+                belongs = chat_owner != DEFAULT_USER_ID or (
                     resolve_profile_user_id(context=ctx, candidate=ctx.get("candidate")) == uid
                 )
                 if not belongs:
@@ -1524,7 +1482,7 @@ class BackendStore:
                 ctx.pop("profile_summary", None)
                 ctx.pop("retrieved_history_chunks", None)
                 ctx.pop("portrait", None)
-                db.execute("delete from user_portrait where session_id=? and user_id=?", (row["id"], uid))
+                db.execute("delete from user_portrait where session_id=? and user_id=?", (row["id"], chat_owner))
                 if cached_profile and not (ctx.get("active_resume_asset_id") or ctx.get("resume_text") or
                                            (ctx.get("active_artifacts") or {}).get("resume")):
                     candidate = ctx.get("candidate") or {}
@@ -1546,11 +1504,20 @@ class BackendStore:
                     (json.dumps(ctx, ensure_ascii=False), row["id"]),
                 )
 
+            if legacy:
+                db.execute("select set_config('app.user_id', ?, true)", (uid,))
+            db.execute(
+                """insert into memory_history_boundary(user_id,conversation_id,interview_id)
+                   values (?, ?, ?) on conflict(user_id) do update set
+                   conversation_id = excluded.conversation_id, interview_id = excluded.interview_id""",
+                (uid, limits[0], limits[1]),
+            )
+
     def read_user_profile(self, user_id: str | None = None) -> dict[str, Any]:
         user_id = self._request_uid(user_id)
         uid = str(user_id)
         profile = self._default_user_profile(uid)
-        with self._tx(bypass=True) as connection:
+        with self._tx(user_id) as connection:
             row = connection.execute("select profile_json from user_profile where user_id = ?", (uid,)).fetchone()
         if row is not None:
             loaded = load_json(row["profile_json"])
@@ -1564,7 +1531,7 @@ class BackendStore:
         uid = str(user_id)
         normalized = self._merge_profile(self._default_user_profile(uid), profile)
         normalized["userId"] = uid
-        with self._tx(bypass=True) as connection:
+        with self._tx(user_id) as connection:
             connection.execute(
                 """
                 insert into user_profile(user_id, profile_json, updated_at)
@@ -1642,7 +1609,7 @@ class BackendStore:
             "confidence": confidence,
             "status": "pending",
         }
-        with self._tx(bypass=True) as connection:
+        with self._tx(user_id) as connection:
             row = connection.execute(
                 """
                 insert into pending_profile_update(
@@ -1697,7 +1664,7 @@ class BackendStore:
         if path:
             clauses.append("path = ?")
             params.append(path)
-        with self._tx(bypass=True) as connection:
+        with self._tx(user_id) as connection:
             row = connection.execute(
                 f"select * from pending_profile_update where {' and '.join(clauses)} order by id desc limit 1",
                 tuple(params),
@@ -1716,7 +1683,7 @@ class BackendStore:
         if source_type:
             clauses.append("source_type = ?")
             params.append(source_type)
-        with self._tx(bypass=True) as connection:
+        with self._tx(user_id) as connection:
             rows = connection.execute(
                 f"select * from pending_profile_update where {' and '.join(clauses)} order by id desc",
                 tuple(params),
@@ -1726,7 +1693,7 @@ class BackendStore:
     def accept_pending_profile_update(self, update_id: int, *, user_id: str | None = None) -> dict[str, Any] | None:
         user_id = self._request_uid(user_id)
         uid = str(user_id)
-        with self.chat_transaction(None, None, bypass=True) as connection:
+        with self.chat_transaction(None, None, user_id=user_id) as connection:
             row = connection.execute(
                 "select * from pending_profile_update where id = ? and user_id = ? for update",
                 (update_id, uid),
@@ -1760,7 +1727,7 @@ class BackendStore:
 
     def reject_pending_profile_update(self, update_id: int, *, user_id: str | None = None) -> dict[str, Any] | None:
         user_id = self._request_uid(user_id)
-        with self._tx(bypass=True) as connection:
+        with self._tx(user_id) as connection:
             changed = connection.execute(
                 """
                 update pending_profile_update
@@ -1775,7 +1742,7 @@ class BackendStore:
 
     def get_pending_profile_update(self, update_id: int, *, user_id: str | None = None) -> dict[str, Any] | None:
         user_id = self._request_uid(user_id)
-        with self._tx(bypass=True) as connection:
+        with self._tx(user_id) as connection:
             row = connection.execute(
                 "select * from pending_profile_update where id = ? and user_id = ?",
                 (update_id, str(user_id)),
@@ -1785,7 +1752,7 @@ class BackendStore:
     def list_user_profile_events(self, *, user_id: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
         user_id = self._request_uid(user_id)
         bounded_limit = max(1, min(200, int(limit or 50)))
-        with self._tx(bypass=True) as connection:
+        with self._tx(user_id) as connection:
             rows = connection.execute(
                 "select * from user_profile_event where user_id = ? order by id desc limit ?",
                 (str(user_id), bounded_limit),
@@ -1812,7 +1779,7 @@ class BackendStore:
     def edit_profile_fields(self, user_id: str, changes: list[dict[str, Any]], session_id: int | None) -> dict[str, Any]:
         if not changes or len(changes) > len(self._ALLOWED_PROFILE_PATHS):
             raise ValueError("请提交有效的画像字段")
-        with self.chat_transaction(None, None, bypass=True):
+        with self.chat_transaction(None, None, user_id=user_id):
             profile = self.read_user_profile(user_id)
             seen = set()
             events = []
@@ -1849,7 +1816,7 @@ class BackendStore:
             return {"profile": profile, "events": events}
 
     def commit_profile_update(self, **kwargs: Any) -> dict[str, Any]:
-        with self.chat_transaction(None, None, bypass=True):
+        with self.chat_transaction(None, None, user_id=kwargs.get("user_id")):
             return self._commit_profile_update(**kwargs)
 
     def commit_profile_update_if_changed(
@@ -1866,7 +1833,7 @@ class BackendStore:
         tool_call_id: str | None = None,
     ) -> dict[str, Any]:
         user_id = self._request_uid(user_id)
-        with self.chat_transaction(None, None, bypass=True):
+        with self.chat_transaction(None, None, user_id=user_id):
             current = self.read_user_profile(user_id)
             old_value = current
             for key in path.split("."):
@@ -1900,7 +1867,7 @@ class BackendStore:
         if path:
             clauses.append("path = ?")
             params.append(path)
-        with self._tx(bypass=True) as connection:
+        with self._tx(user_id) as connection:
             row = connection.execute(
                 f"select 1 from user_profile_event where {' and '.join(clauses)} limit 1",
                 tuple(params),
@@ -1972,7 +1939,7 @@ class BackendStore:
             session_id=session_id,
             tool_call_id=tool_call_id,
         )
-        with self._tx(bypass=True) as connection:
+        with self._tx(user_id) as connection:
             connection.execute(
                 """
                 insert into user_profile_event(

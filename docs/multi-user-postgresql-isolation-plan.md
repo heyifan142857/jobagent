@@ -346,7 +346,7 @@ CREATE POLICY conversation_session_owner ON conversation_session
 
 1. **Docker PostgreSQL**：`pgvector/pgvector:pg16` 容器 `jobagent-postgres` 映射宿主 `15432`（不触碰本机原生 5432 PG），命名卷持久化；`docker/postgres/init/01-init.sh` + `docker/postgres/app_grants.sql` 创建 `vector`、`citext` 扩展与 `jobagent_app`（`NOSUPERUSER NOBYPASSRLS`）角色和默认表/序列授权。
 2. **账号与归属字段类型**：`users.id` 为 UUID；各业务表的 `user_id` 统一为 `TEXT NOT NULL`（兼容登录账号 UUID 字符串以及本地/测试画像子键），API 边界一律写入当前登录账号 `str(current_user.id)`。
-3. **双保险隔离**：Store 所有用户相关方法默认读取显式 `user_id` 或请求上下文 `request_user_id_var` 过滤 SQL；事务内设置事务级 `SET LOCAL app.user_id`。RLS 策略同时识别 `app.bypass_rls`（仅供 Store 内部不带请求身份的画像子键嵌套读写使用，外层按 `WHERE user_id = ?` 约束）。未设置任何 GUC 直连 `jobagent_app` 查询受 RLS 表返回 0 行。
+3. **双保险隔离**：Store 所有用户相关方法默认读取显式 `user_id` 或请求上下文 `request_user_id_var` 过滤 SQL；事务内设置事务级 `SET LOCAL app.user_id`。迁移 `0002_strict_rls` 后仅按事务用户匹配，原有绕过标记已失效。验收步骤见 [本地双用户验收](multi-user-postgresql.md#本地双用户验收)。
 4. **身份统一**：已登录账号的画像与记忆统一以账号 UUID 为 `user_id`（`load_memory_snapshot` 仅在非 `default-user` 账号模式下启用此行为），简历姓名不再决定跨账号记忆归属；会话 context 中持久化 `account_user_id`，后台线程也能找回所属账号。线程池统一使用 `ContextThreadPoolExecutor` 复制 `contextvars`。
 5. **认证**：`bcrypt`（cost 12）+ `PyJWT` HS256，HttpOnly Cookie 为主、`Authorization: Bearer` 同时支持；`users.token_version` 用于改密和 `logout-all` 吊销；开放注册，无邀请码逻辑。`SameSite=Lax` Cookie 配合 Cookie 来源 Origin 校验防 CSRF。
 6. **配额**：默认每账号每日 1000 次模型调用、5,000,000 Token 上限（可在 `.env` 或 `users.daily_*_quota` 列覆盖，`-1` 或管理员角色豁免），超出返回 HTTP 429 且不发起 LLM 请求；`user_llm_usage` 按天记录实际用量。

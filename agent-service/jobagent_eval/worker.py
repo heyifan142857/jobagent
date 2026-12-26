@@ -25,6 +25,11 @@ def isolate(mode):
         "DATABASE_ADMIN_URL",
         "postgresql+psycopg://jobagent_owner:jobagent_owner_pw@127.0.0.1:15432/jobagent_eval",
     )
+    from sqlalchemy.engine import make_url
+
+    for key in ("DATABASE_URL", "DATABASE_ADMIN_URL"):
+        if make_url(os.environ[key]).database != "jobagent_eval":
+            raise RuntimeError("unexpected evaluation database")
     get_settings.cache_clear()
     os.environ.update(
         JOBAGENT_AGENT_LOG_DIR=str(Path.cwd() / "logs"),
@@ -161,7 +166,9 @@ async def chat(case, stream):
         daily_token_quota=-1,
     )
     store = get_backend_store()
-    if "jobagent_eval" not in store.database_url:
+    from sqlalchemy.engine import make_url
+
+    if make_url(store.database_url).database != "jobagent_eval":
         raise RuntimeError("unexpected evaluation database")
     app.dependency_overrides[get_current_user] = make_current_user_override(eval_user)
     roles = [case["role"]] if case["role"] else []

@@ -67,7 +67,7 @@ def test_backend_store_reads_and_commits_long_term_profile(temp_store) -> None:
     reloaded = store.read_user_profile()
     assert reloaded["careerGoals"]["targetRoles"] == ["Java后端工程师"]
 
-    with store._connect() as connection:
+    with store._connect("default-user") as connection:
         row = connection.execute("select count(*) from user_profile_event").fetchone()
     assert int(row[0]) == 1
 
@@ -599,14 +599,14 @@ def test_accept_pending_profile_update_writes_audit_event(temp_store) -> None:
         confidence=0.85,
         session_id=10,
     )
-    with store._connect() as connection:
+    with store._connect("default-user") as connection:
         before_count = connection.execute("select count(*) as c from user_profile_event").fetchone()["c"]
 
     result = store.accept_pending_profile_update(update_id["id"])
     assert result is not None
     assert result["status"] == "accepted"
 
-    with store._connect() as connection:
+    with store._connect("default-user") as connection:
         after_count = connection.execute("select count(*) as c from user_profile_event").fetchone()["c"]
     assert after_count > before_count
 
@@ -813,7 +813,7 @@ def test_accept_pending_audit_event_contains_fields(temp_store) -> None:
     )
     store.accept_pending_profile_update(update_id["id"])
 
-    with store._connect() as conn:
+    with store._connect("default-user") as conn:
         event_row = conn.execute(
             "select * from user_profile_event order by id desc limit 1"
         ).fetchone()
