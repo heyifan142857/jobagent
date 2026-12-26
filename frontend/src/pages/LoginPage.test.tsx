@@ -70,4 +70,24 @@ describe('LoginPage', () => {
 
     await waitFor(() => expect(screen.getByText('记忆页')).toBeInTheDocument());
   });
+
+  it('toggles password visibility without submitting the form', async () => {
+    fetchMock.mockImplementation((input) => {
+      const url = requestUrl(input);
+      if (url.includes('/api/auth/me')) return jsonResponse({ detail: '请先登录' }, 401);
+      return jsonResponse({});
+    });
+    renderLogin();
+
+    const passwordInput = await screen.findByLabelText('密码');
+    expect(passwordInput).toHaveAttribute('type', 'password');
+
+    await userEvent.type(passwordInput, 'password123');
+    await userEvent.click(screen.getByRole('button', { name: '显示密码' }));
+    expect(passwordInput).toHaveAttribute('type', 'text');
+
+    await userEvent.click(screen.getByRole('button', { name: '隐藏密码' }));
+    expect(passwordInput).toHaveAttribute('type', 'password');
+    expect(fetchMock.mock.calls.some(([input]) => requestUrl(input).includes('/api/auth/login'))).toBe(false);
+  });
 });

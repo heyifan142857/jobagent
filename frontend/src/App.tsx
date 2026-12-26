@@ -58,7 +58,7 @@ function AuthenticatedShell() {
   if (loading) {
     return (
       <div
-        className="flex min-h-screen items-center justify-center gap-2 bg-slate-50 text-sm text-slate-500 dark:bg-slate-950"
+        className="desk-canvas flex min-h-screen items-center justify-center gap-2 text-sm text-[var(--ink-muted)]"
         role="status"
       >
         <Loader2 className="size-4 animate-spin text-brand-500" />
@@ -84,8 +84,8 @@ function AuthenticatedShell() {
   return (
     <SettingsProvider key={user.id}>
       <ChatProvider>
-        <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
-          <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">
+        <div className="desk-canvas min-h-screen">
+          <header className="sticky top-0 z-30 border-b border-[var(--paper-border-strong)] bg-[var(--paper-bg)] shadow-[0_2px_0_var(--paper-border)]">
             <div className="mx-auto w-full max-w-7xl px-4 md:px-6">
               <div className="flex items-center justify-between gap-4 py-3 lg:h-16 lg:py-0">
                 <NavLink to="/chat" className="group flex shrink-0 items-center gap-2.5">
@@ -95,12 +95,8 @@ function AuthenticatedShell() {
                     className="size-10 object-contain transition-transform duration-300 ease-out group-hover:-translate-y-0.5 group-hover:rotate-[-4deg]"
                   />
                   <div className="flex flex-col">
-                    <span className="text-base leading-tight font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-                      JobAgent
-                    </span>
-                    <span className="text-xs leading-tight text-slate-500 dark:text-slate-400">
-                      面向计算机学生的求职练习助手
-                    </span>
+                    <span className="desk-serif text-lg leading-tight font-bold text-[var(--ink)]">JobAgent</span>
+                    <span className="text-xs leading-tight text-[var(--ink-muted)]">面向计算机学生的求职练习助手</span>
                   </div>
                 </NavLink>
 
@@ -111,30 +107,27 @@ function AuthenticatedShell() {
                       to={item.to}
                       className={({ isActive }) =>
                         cn(
-                          'group flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-all duration-200 active:scale-[0.98]',
+                          'group flex items-center gap-1.5 rounded-[3px] px-3 py-2 text-sm font-medium transition-colors duration-150',
                           isActive
-                            ? 'bg-brand-50 text-brand-700 shadow-xs ring-1 ring-brand-100 dark:bg-brand-500/15 dark:text-brand-300 dark:ring-brand-500/25'
-                            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100',
+                            ? 'bg-[var(--paper-subtle)] text-[var(--ink)] ring-1 ring-inset ring-[var(--paper-border-strong)] shadow-[inset_0_-2px_0_var(--color-brand-500)]'
+                            : 'text-[var(--ink-soft)] hover:bg-[var(--paper-subtle)] hover:text-[var(--ink)]',
                         )
                       }
                     >
-                      <item.icon className="size-4 transition-transform duration-200 group-hover:-translate-y-0.5" />
+                      <item.icon className="size-4" />
                       {item.label}
                     </NavLink>
                   ))}
                 </nav>
 
                 <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-0">
-                  <span
-                    className="max-w-28 truncate text-xs font-medium text-slate-600 dark:text-slate-300"
-                    title={user.username}
-                  >
+                  <span className="max-w-28 truncate text-xs font-medium text-[var(--ink-soft)]" title={user.username}>
                     {user.displayName || user.username}
                   </span>
                   <button
                     type="button"
                     onClick={() => void logout()}
-                    className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+                    className="flex items-center gap-1 rounded-[3px] border border-[var(--paper-border)] px-2.5 py-1.5 text-xs text-[var(--ink-muted)] transition-colors hover:border-[var(--paper-border-strong)] hover:bg-[var(--paper-subtle)] hover:text-[var(--ink)]"
                     title="退出登录"
                   >
                     <LogOut className="size-3.5" />
@@ -153,10 +146,10 @@ function AuthenticatedShell() {
                     to={item.to}
                     className={({ isActive }) =>
                       cn(
-                        'group flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-all duration-200 active:scale-[0.98]',
+                        'group flex shrink-0 items-center gap-1.5 rounded-[3px] px-3 py-2 text-sm font-medium transition-colors',
                         isActive
-                          ? 'bg-brand-50 text-brand-700 shadow-xs ring-1 ring-brand-100'
-                          : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900',
+                          ? 'bg-[var(--paper-subtle)] text-[var(--ink)] ring-1 ring-inset ring-[var(--paper-border-strong)]'
+                          : 'text-[var(--ink-soft)] hover:bg-[var(--paper-subtle)]',
                       )
                     }
                   >
@@ -178,7 +171,10 @@ function AuthenticatedShell() {
             <div key={location.pathname} className="ja-page-enter">
               <Suspense
                 fallback={
-                  <div className="flex items-center justify-center gap-2 py-24 text-sm text-slate-500" role="status">
+                  <div
+                    className="flex items-center justify-center gap-2 py-24 text-sm text-[var(--ink-muted)]"
+                    role="status"
+                  >
                     <Loader2 className="size-4 animate-spin text-brand-500" />
                     页面加载中…
                   </div>

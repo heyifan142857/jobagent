@@ -27,7 +27,6 @@ import type { InterviewFlowExtra } from '@/features/chat/utils';
 import { AssistantMarkdown } from '@/features/chat/components/AssistantMarkdown';
 import { AgentTraceBlock } from '@/features/chat/components/AgentTraceBlock';
 
-
 import { useEffect, useMemo, useState, memo } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -170,10 +169,7 @@ function ResumeBubbleSection({
 }) {
   const resumeData = msg.resumeData!;
   const variant =
-    resumeData.optimizedResume ??
-    resumeData.reviewPreviewResume ??
-    resumeData.targetedResume ??
-    resumeData.baseResume;
+    resumeData.optimizedResume ?? resumeData.reviewPreviewResume ?? resumeData.targetedResume ?? resumeData.baseResume;
   const modifications = resumeData.modifications ?? [];
   const [expanded, setExpanded] = useState(false);
   const [showChanges, setShowChanges] = useState(false);
@@ -186,7 +182,12 @@ function ResumeBubbleSection({
     setExporting(format);
     setError(null);
     try {
-      const { blob, fileName } = await exportResume({ title: variant.title, markdown: variant.markdown, format, ...options });
+      const { blob, fileName } = await exportResume({
+        title: variant.title,
+        markdown: variant.markdown,
+        format,
+        ...options,
+      });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -213,7 +214,10 @@ function ResumeBubbleSection({
       for (let attempt = 0; attempt < 3 && response.status === 'needs_review'; attempt += 1) {
         const decisions = (response.reviewItems ?? []).map((item) => ({
           itemId: item.id,
-          decision: item.status === 'needs_evidence' || item.reviewType === 'fact_check' ? ('reject' as const) : ('accept' as const),
+          decision:
+            item.status === 'needs_evidence' || item.reviewType === 'fact_check'
+              ? ('reject' as const)
+              : ('accept' as const),
         }));
         response = await generateResumeStream(
           {
@@ -253,7 +257,9 @@ function ResumeBubbleSection({
       <div className="mt-3 rounded-2xl border border-slate-200 bg-white/90 p-4 text-xs dark:border-slate-800 dark:bg-slate-900">
         <div className="flex items-center justify-between gap-2">
           <p className="text-sm font-semibold text-slate-900 dark:text-white">{variant.title}</p>
-          <span className="rounded-full bg-brand-50 px-2 py-0.5 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">草稿</span>
+          <span className="rounded-full bg-brand-50 px-2 py-0.5 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">
+            草稿
+          </span>
         </div>
         <p className="mt-1.5 leading-5 text-slate-500 dark:text-slate-400">
           系统会自动保留有依据的表达、回退无证据内容，不需要你逐条点击确认。
@@ -295,7 +301,12 @@ function ResumeBubbleSection({
         )}
       </div>
 
-      <div className={cn('chat-markdown mt-3 rounded-xl bg-slate-50 p-3 text-xs leading-6 dark:bg-slate-950/60', !expanded && 'max-h-56 overflow-y-auto')}>
+      <div
+        className={cn(
+          'chat-markdown mt-3 rounded-xl bg-slate-50 p-3 text-xs leading-6 dark:bg-slate-950/60',
+          !expanded && 'max-h-56 overflow-y-auto',
+        )}
+      >
         <Markdown remarkPlugins={[remarkGfm]}>{variant.markdown}</Markdown>
       </div>
       {variant.markdown.length > 500 && (
@@ -312,7 +323,10 @@ function ResumeBubbleSection({
       {showChanges && modifications.length > 0 && (
         <div className="ja-detail-in mt-3 space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
           {modifications.slice(0, 8).map((item, index) => (
-            <div key={`${item.original}-${index}`} className="rounded-lg bg-slate-50 p-2.5 leading-5 dark:bg-slate-800/60">
+            <div
+              key={`${item.original}-${index}`}
+              className="rounded-lg bg-slate-50 p-2.5 leading-5 dark:bg-slate-800/60"
+            >
               {item.original && item.original !== item.optimized ? (
                 <p className="break-words text-slate-400 line-through">{item.original}</p>
               ) : null}
@@ -337,8 +351,11 @@ function ResumeBubbleSection({
           <Download className="size-3.5" />
           {exporting === 'DOCX' ? '导出中…' : 'DOCX'}
         </Button>
-        <PdfExportButton disabled={exporting !== null} busy={exporting === 'PDF'}
-            onExport={(options) => void handleExport('PDF', options)} />
+        <PdfExportButton
+          disabled={exporting !== null}
+          busy={exporting === 'PDF'}
+          onExport={(options) => void handleExport('PDF', options)}
+        />
         <Button size="sm" variant="ghost" onClick={() => onNavigate('generate_resume', msg)}>
           <FileText className="size-3.5" />
           完整简历
@@ -407,26 +424,29 @@ export const MessageBubble = memo(function MessageBubble({
         </Badge>
       ) : null}
 
-      {msg.actions && msg.actions.filter((action) => !(action.actionType === 'generate_resume' && msg.resumeData)).length > 0 && (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {msg.actions.filter((action) => !(action.actionType === 'generate_resume' && msg.resumeData)).map((action) => {
-            const flow = FLOW_LABELS[action.actionType];
-            return (
-              <Button
-                key={action.actionType + action.description}
-                variant="outline"
-                size="sm"
-                className="gap-1.5 rounded-full border-slate-300 text-xs transition-all hover:-translate-y-0.5"
-                onClick={() => onAction(action, msg)}
-                disabled={loading}
-              >
-                {flow ? <flow.icon className="size-3" /> : <ArrowRight className="size-3" />}
-                {actionButtonLabel(action)}
-              </Button>
-            );
-          })}
-        </div>
-      )}
+      {msg.actions &&
+        msg.actions.filter((action) => !(action.actionType === 'generate_resume' && msg.resumeData)).length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {msg.actions
+              .filter((action) => !(action.actionType === 'generate_resume' && msg.resumeData))
+              .map((action) => {
+                const flow = FLOW_LABELS[action.actionType];
+                return (
+                  <Button
+                    key={action.actionType + action.description}
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5 rounded-full border-slate-300 text-xs transition-all hover:-translate-y-0.5"
+                    onClick={() => onAction(action, msg)}
+                    disabled={loading}
+                  >
+                    {flow ? <flow.icon className="size-3" /> : <ArrowRight className="size-3" />}
+                    {actionButtonLabel(action)}
+                  </Button>
+                );
+              })}
+          </div>
+        )}
 
       {msg.matchData && msg.matchData.matches.length > 0 ? (
         <MatchResultsBubbleSection matches={msg.matchData.matches} msg={msg} onNavigate={onNavigate} />
@@ -448,7 +468,9 @@ export const MessageBubble = memo(function MessageBubble({
               }
             }}
           />
-        ) : <p className="mt-2 text-xs text-slate-500">请在最新的简历消息中继续修改。</p>
+        ) : (
+          <p className="mt-2 text-xs text-slate-500">请在最新的简历消息中继续修改。</p>
+        )
       ) : msg.resumeData ? (
         <ResumeBubbleSection
           msg={msg}
@@ -468,10 +490,10 @@ export const MessageBubble = memo(function MessageBubble({
   if (msg.role === 'user') {
     return (
       <div className="ja-bubble-user flex min-w-0 justify-end gap-3">
-        <div className="min-w-0 max-w-[80%] overflow-hidden rounded-2xl rounded-br-md bg-gradient-to-br from-slate-900 to-slate-800 px-4 py-3 text-sm leading-6 text-white shadow-sm shadow-slate-900/10">
+        <div className="min-w-0 max-w-[80%] overflow-hidden rounded-[4px] border border-[#dcc694] bg-[#f6e8c8] px-4 py-3 text-sm leading-6 text-[#2c261d] shadow-[2px_2px_0_rgba(92,64,34,0.1)] dark:border-[#594a2c] dark:bg-[#382e1d] dark:text-[#f4ecd9]">
           {bubbleContent}
         </div>
-        <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-slate-200 text-slate-600">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-[3px] border border-[var(--paper-border)] bg-[var(--paper-subtle)] text-[var(--ink-soft)]">
           <User className="size-4" />
         </span>
       </div>
@@ -480,7 +502,7 @@ export const MessageBubble = memo(function MessageBubble({
 
   return (
     <div className="ja-bubble-assistant flex min-w-0 items-start gap-3">
-      <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700 ring-1 ring-brand-100">
+      <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-[3px] border border-[var(--paper-border-strong)] bg-[var(--paper-bg)] text-brand-700 dark:text-brand-300">
         <Bot className="size-4" />
       </span>
       <div className="flex min-w-0 max-w-[calc(100%-2.75rem)] flex-1 flex-col items-stretch gap-2">
@@ -496,7 +518,7 @@ export const MessageBubble = memo(function MessageBubble({
         ) : null}
         {msg.streaming && !msg.content ? <span className="sr-only" aria-label="正在生成回复" /> : null}
         {showBubble ? (
-          <div className="min-w-0 max-w-full overflow-hidden rounded-2xl rounded-bl-md border border-slate-200 bg-white px-4 py-3 text-sm leading-6 text-slate-900 shadow-xs transition-shadow duration-300 hover:shadow-sm">
+          <div className="min-w-0 max-w-full overflow-hidden rounded-[4px] border border-[var(--paper-border)] bg-[var(--paper-bg)] px-4 py-3 text-sm leading-6 text-[var(--ink)] shadow-[2px_2px_0_var(--paper-border)]">
             {bubbleContent}
           </div>
         ) : null}

@@ -5,25 +5,25 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '../../lib/utils';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium transition-[color,background-color,border-color,box-shadow,transform] duration-200 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0',
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[3px] text-sm font-medium transition-[color,background-color,border-color,box-shadow,transform] duration-150 active:translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0',
   {
     variants: {
       variant: {
         default:
-          'bg-slate-900 text-white shadow-sm hover:bg-slate-800 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700',
+          'bg-[#2c261d] text-[#fbf7ed] shadow-[2px_2px_0_#d5c8b0] hover:bg-[#403729] dark:bg-[#ece4d3] dark:text-[#26221c] dark:shadow-[2px_2px_0_#0f0d0a] dark:hover:bg-[#fbf7ed]',
         secondary:
-          'bg-slate-100 text-slate-800 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700',
+          'bg-[var(--paper-subtle)] text-[var(--ink-soft)] hover:bg-[var(--paper-border)] hover:text-[var(--ink)]',
         outline:
-          'border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:text-slate-100',
-        ghost:
-          'bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100',
-        accent: 'bg-brand-500 text-[var(--brand-contrast)] shadow-sm hover:bg-brand-400',
+          'border border-[var(--paper-border-strong)] bg-[var(--paper-bg)] text-[var(--ink-soft)] hover:bg-[var(--paper-subtle)] hover:text-[var(--ink)]',
+        ghost: 'bg-transparent text-[var(--ink-soft)] hover:bg-[var(--paper-subtle)] hover:text-[var(--ink)]',
+        accent:
+          'bg-brand-500 text-[var(--brand-contrast)] shadow-[2px_2px_0_#2c261d] hover:bg-brand-400 dark:shadow-[2px_2px_0_#0f0d0a]',
       },
       size: {
         default: 'h-10 px-4',
         sm: 'h-8 px-3 text-xs',
         lg: 'h-11 px-5 text-sm',
-        icon: 'size-10 rounded-lg',
+        icon: 'size-10 rounded-[3px]',
       },
     },
     defaultVariants: {
